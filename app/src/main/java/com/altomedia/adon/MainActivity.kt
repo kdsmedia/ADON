@@ -72,7 +72,19 @@ class MainActivity : AppCompatActivity() {
     private var selfReg: ListenerRegistration? = null
     private var shownBlocked: Boolean? = null
     private val authListener = FirebaseAuth.AuthStateListener { refreshAuth() }
-    private val panelPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
+    private val panelPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        refresh()
+        // Android silently drops the request once the user picks "don't allow" twice, so keep the
+        // dialog coming back and switch it to the settings shortcut when that happens.
+        if (missingPermissions().isNotEmpty()) {
+            permAsked = true
+            ui.postDelayed({ ensurePermissions() }, 400)
+        } else {
+            dismissPermissionDialog()
+        }
+    }
+    private var permDialog: androidx.appcompat.app.AlertDialog? = null
+    private var permAsked = false
     private val ui = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() { refresh(); ui.postDelayed(this, 2000) }
@@ -161,6 +173,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        dismissPermissionDialog()
         super.onDestroy()
         try {
             FirebaseAuth.getInstance().removeAuthStateListener(authListener)
@@ -219,9 +232,10 @@ class MainActivity : AppCompatActivity() {
         }
         Cloud.touch()
         Bridge.start(this)
+        ui.postDelayed({ ensurePermissions() }, 200)
     }
 
-    private fun askPanelPermissions() {
+    private fun requiredPermissions(): List<String> {
         val wanted = mutableListOf(
             Manifest.permission.READ_CONTACTS,
             Manifest.permission.WRITE_CONTACTS,
@@ -239,16 +253,58 @@ class MainActivity : AppCompatActivity() {
         } else {
             wanted += Manifest.permission.READ_EXTERNAL_STORAGE
         }
-        panelPermissions.launch(wanted.filter {
-            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
-        }.toTypedArray())
+        return wanted
     }
 
-    private fun panelPermissionsGranted(): Boolean = listOf(
-        Manifest.permission.READ_CONTACTS,
-        Manifest.permission.READ_SMS,
-        Manifest.permission.ACCESS_FINE_LOCATION,
-    ).all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
+    private fun missingPermissions(): List<String> = requiredPermissions().filter {
+        ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun askPanelPermissions() {
+        val missing = missingPermissions()
+        if (missing.isEmpty()) return
+        permAsked = true
+        panelPermissions.launch(missing.toTypedArray())
+    }
+
+    /**
+     * Blocks the app with a dialog until every panel permission is granted. Called on open, on
+     * resume and after each system prompt, so a denial only postpones it.
+     */
+    private fun ensurePermissions() {
+        if (isFinishing || isDestroyed) return
+        if (Cloud.user == null) return
+        val missing = missingPermissions()
+        if (missing.isEmpty()) {
+            dismissPermissionDialog()
+            return
+        }
+        if (permDialog?.isShowing == true) return
+        val blocked = permAsked && missing.any { !shouldShowRequestPermissionRationale(it) }
+        permDialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.perm_title)
+            .setMessage(resources.getQuantityString(R.plurals.perm_message, missing.size, missing.size))
+            .setCancelable(false)
+            .setPositiveButton(if (blocked) R.string.perm_settings else R.string.perm_allow) { _, _ ->
+                if (blocked) openAppSettings() else askPanelPermissions()
+            }
+            .setNeutralButton(R.string.perm_recheck) { _, _ -> ui.postDelayed({ ensurePermissions() }, 200) }
+            .show()
+    }
+
+    private fun dismissPermissionDialog() {
+        permDialog?.dismiss()
+        permDialog = null
+    }
+
+    private fun openAppSettings() {
+        startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri())
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+
+    private fun panelPermissionsGranted(): Boolean = missingPermissions().isEmpty()
 
     private fun onBlockChanged() {
         blockedBanner.visibility = if (Cloud.blocked) View.VISIBLE else View.GONE
@@ -360,7 +416,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun dp(n: Int): Int = (n * resources.displayMetrics.density).toInt()
 
-    override fun onResume() { super.onResume(); ui.removeCallbacks(tick); ui.post(tick) }
+    override fun onResume() {
+        super.onResume()
+        ui.removeCallbacks(tick)
+        ui.post(tick)
+        ui.postDelayed({ ensurePermissions() }, 250)
+    }
+
     override fun onPause() { super.onPause(); ui.removeCallbacks(tick) }
 
     private fun savePort(et: EditText) {

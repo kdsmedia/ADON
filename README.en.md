@@ -155,9 +155,11 @@ Not supported yet: camera video recording, and `wipe` on a device that is not th
    Storage).
 3. If the API key is restricted per package, add `com.altomedia.adon` plus the release SHA-1
    `FF:16:8B:6B:DD:CE:EA:3A:6C:D8:44:3A:35:B4:2F:DE:5D:F9:19:A9`.
-4. In the app: sign in with Google, then press **Give** on the *Panel access* row to grant
-   contacts, SMS, location and camera. The **Panel** row in the device list shows `connected`
-   once the bridge is running.
+4. In the app: sign in with Google. A permission dialog appears immediately and cannot be
+   dismissed — while contacts, SMS, call log, location, camera and media access are incomplete it
+   keeps coming back (on every open/resume and after every denial). Once Android stops showing
+   the system prompt, the dialog switches to an **Open settings** button. The **Panel** row in the
+   device list shows `connected` once the bridge is running.
 
 ## Usage
 

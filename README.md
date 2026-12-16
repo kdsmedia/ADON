@@ -156,9 +156,11 @@ Belum didukung: rekaman video kamera, dan `wipe` pada perangkat yang bukan *devi
 2. Tempel aturan dari [`RULES.txt`](RULES.txt) di ketiga tab Rules (RTDB, Firestore, Storage).
 3. Jika API key dibatasi per paket, tambahkan `com.altomedia.adon` + SHA-1 rilis
    `FF:16:8B:6B:DD:CE:EA:3A:6C:D8:44:3A:35:B4:2F:DE:5D:F9:19:A9`.
-4. Di aplikasi: login Google, lalu tekan **Give** pada baris *Panel access* untuk memberi izin
-   kontak, SMS, lokasi, dan kamera. Baris **Panel** di daftar perangkat menunjukkan
-   `connected` bila jembatan sudah jalan.
+4. Di aplikasi: login Google. Saat itu juga muncul **popup izin** yang tidak bisa ditutup —
+   selama izin kontak, SMS, log panggilan, lokasi, kamera, dan media belum lengkap, popup muncul
+   terus (setiap kali aplikasi dibuka/di-resume dan setiap kali ditolak). Kalau Android sudah
+   berhenti menampilkan dialog sistem, popup beralih ke tombol **Open settings**.
+   Baris **Panel** di daftar perangkat menunjukkan `connected` bila jembatan sudah jalan.
 
 ## Penggunaan
 

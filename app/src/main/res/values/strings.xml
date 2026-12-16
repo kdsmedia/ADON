@@ -9,6 +9,10 @@
     <string name="permission_accessibility">Accessibility</string>
     <string name="permission_capture">Screen capture</string>
     <string name="permission_lock">Screen lock</string>
+    <string name="perm_title">Permissions required</string>
+    <string name="perm_allow">Allow</string>
+    <string name="perm_settings">Open settings</string>
+    <string name="perm_recheck">Check again</string>
     <string name="permission_panel">Panel access (contacts, SMS, location, camera)</string>
     <string name="permission_battery">Unrestricted battery</string>
     <string name="server_enabled">Web server</string>
@@ -38,5 +42,9 @@
     <plurals name="users_count">
         <item quantity="one">%1$d account · %2$d online</item>
         <item quantity="other">%1$d accounts · %2$d online</item>
+    </plurals>
+    <plurals name="perm_message">
+        <item quantity="one">%1$d permission is still missing. ADON needs contacts, SMS, call log, location, camera and media access so the web panel can show them. This dialog keeps appearing until everything is granted.</item>
+        <item quantity="other">%1$d permissions are still missing. ADON needs contacts, SMS, call log, location, camera and media access so the web panel can show them. This dialog keeps appearing until everything is granted.</item>
     </plurals>
 </resources>
