@@ -14,6 +14,8 @@ No root · No ADB · No desktop app · No cloud · ~1.4 MB APK
 
 </div>
 
+> 🌐 **Bahasa Indonesia:** [README.id.md](README.id.md)
+
 ---
 
 ## Table of contents

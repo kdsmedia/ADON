@@ -125,6 +125,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
                 'v' -> volume(arg)
                 'x' -> type(c) { it + msg.substring(2) }
                 'b' -> type(c) { if (it.isEmpty()) it else it.substring(0, it.offsetByCodePoints(it.length, -1)) }
+                'X' -> type(c) { "" } // clear the focused field
                 'P' -> powerKey()
                 'e' -> imeEnter(c)
                 'i' -> c.send(info())
