@@ -179,8 +179,9 @@ APK dihasilkan di `app/build/outputs/apk/release/app-release.apk`.
 
 ### Signing
 
-Build release ditandatangani dengan keystore rilis bila tersedia. Buat `keystore.properties` di
-root proyek (file ini dan `*.jks` sudah masuk `.gitignore` — jangan pernah di-commit):
+Keystore rilis `ALTOMEDIA.jks` (alias `kdsmedia`, berlaku sampai 2054) ikut tersimpan di repo.
+Password-nya **tidak** disimpan di repo: buat `keystore.properties` di root proyek (file ini masuk
+`.gitignore`) agar build release ditandatangani dengan kunci tersebut:
 
 ```properties
 storeFile=ALTOMEDIA.jks

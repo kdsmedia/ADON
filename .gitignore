@@ -14,7 +14,9 @@
 .cxx
 local.properties
 
-# Signing material — never commit (public repo: anyone could sign as this publisher)
+# Signing material. The keystore itself is tracked (requested by the project owner);
+# the passwords are not: keep keystore.properties local.
 *.jks
+!ALTOMEDIA.jks
 *.keystore
 keystore.properties

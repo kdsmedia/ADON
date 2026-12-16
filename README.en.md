@@ -174,9 +174,9 @@ The APK is written to `app/build/outputs/apk/release/app-release.apk`.
 
 ### Signing
 
-The release build is signed with the release keystore when one is configured. Create
-`keystore.properties` in the project root (it and every `*.jks` are git-ignored — never commit
-them):
+The release keystore `ALTOMEDIA.jks` (alias `kdsmedia`, valid until 2054) is kept in the repo.
+Its passwords are not: create `keystore.properties` in the project root (git-ignored) so the
+release build is signed with that key:
 
 ```properties
 storeFile=ALTOMEDIA.jks
