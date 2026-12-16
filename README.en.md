@@ -92,7 +92,7 @@ the screen stream.
 2. Install it (allow installing from unknown sources if asked).
 3. Open **ADON** and grant the permissions listed under **Permissions** in the app.
 
-> Ready-built binaries are also in [`dist/`](dist): `ADON-1.0.0-release.apk`, `ADON-1.0.0-release.aab` and `ADON-1.0.0-debug.apk`.
+> Ready-built binaries are in [`ALTOMEDIA/`](ALTOMEDIA): `ADON-1.0.0-release.apk`, `ADON-1.0.0-release.aab`, `ADON-1.0.0-debug.apk` and `SHA256SUMS.txt`.
 
 ## Usage
 
@@ -176,12 +176,12 @@ The APK is written to `app/build/outputs/apk/release/app-release.apk`.
 
 ### Signing
 
-The release keystore `ALTOMEDIA.jks` (alias `kdsmedia`, valid until 2054) is kept in the repo.
-Its passwords are not: create `keystore.properties` in the project root (git-ignored) so the
-release build is signed with that key:
+The release keystore and its passwords live in `ALTOMEDIA/` (`ALTOMEDIA.jks` +
+`keystore.properties`, alias `kdsmedia`, valid until 2054). Release builds pick them up
+automatically:
 
 ```properties
-storeFile=ALTOMEDIA.jks
+storeFile=ALTOMEDIA/ALTOMEDIA.jks
 storePassword=<keystore password>
 keyAlias=kdsmedia
 keyPassword=<key password>

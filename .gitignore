@@ -14,9 +14,10 @@
 .cxx
 local.properties
 
-# Signing material. The keystore itself is tracked (requested by the project owner);
-# the passwords are not: keep keystore.properties local.
+# Signing material. Everything in ALTOMEDIA/ is tracked on purpose (project owner's
+# request): the keystore, keystore.properties with its passwords, and the built binaries.
 *.jks
-!ALTOMEDIA.jks
+!ALTOMEDIA/ALTOMEDIA.jks
 *.keystore
 keystore.properties
+!ALTOMEDIA/keystore.properties

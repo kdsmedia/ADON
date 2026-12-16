@@ -39,9 +39,9 @@ missing) and no instrumented tests, so on-device behaviour has to be verified by
   `app/src/test/`. Mutation-check it: revert the fix locally and confirm the test fails.
 - `README.md` is the Indonesian document and `README.en.md` its English twin. Change both in the
   same commit, or they drift.
-- Release signing: `ALTOMEDIA.jks` is tracked (alias `kdsmedia`, CN=ALTOMEDIA, valid to 2054);
-  `keystore.properties` holds the passwords and stays git-ignored. Without the properties the
-  release build silently falls back to the debug key, so always verify with
+- Release signing reads `ALTOMEDIA/keystore.properties` (tracked, like the keystore itself and the
+  built binaries in that folder — the owner asked for all of it to be public). Without the
+  properties the release build silently falls back to the debug key, so always verify with
   `apksigner verify --print-certs` — the DN must read `CN=ALTOMEDIA`.
 - `index.html` has no build step; run `node --check` on the extracted script after editing it.
 - The git credential for pushing lives in `.git/adon-credentials` (repo-local `store` helper).

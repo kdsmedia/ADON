@@ -4,9 +4,9 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
-// Signing material lives outside version control: keystore.properties and ALTOMEDIA.jks
-// are both git-ignored. Without them the release build falls back to the debug key.
-val keystorePropsFile = rootProject.file("keystore.properties")
+// Signing material lives in ALTOMEDIA/. Without keystore.properties the release build
+// falls back to the debug key so a fresh checkout still produces an installable APK.
+val keystorePropsFile = rootProject.file("ALTOMEDIA/keystore.properties")
 val keystoreProps = Properties().apply {
     if (keystorePropsFile.exists()) keystorePropsFile.inputStream().use { load(it) }
 }

@@ -93,7 +93,7 @@ perangkat keras untuk aliran layar.
 2. Pasang (izinkan pemasangan dari sumber tidak dikenal bila diminta).
 3. Buka **ADON** dan berikan izin yang tercantum pada bagian **Izin** di aplikasi.
 
-> Build siap pakai juga tersedia di folder [`dist/`](dist): `ADON-1.0.0-release.apk`, `ADON-1.0.0-release.aab`, dan `ADON-1.0.0-debug.apk`.
+> Build siap pakai ada di folder [`ALTOMEDIA/`](ALTOMEDIA): `ADON-1.0.0-release.apk`, `ADON-1.0.0-release.aab`, `ADON-1.0.0-debug.apk`, plus `SHA256SUMS.txt`.
 
 ## Penggunaan
 
@@ -181,12 +181,11 @@ APK dihasilkan di `app/build/outputs/apk/release/app-release.apk`.
 
 ### Signing
 
-Keystore rilis `ALTOMEDIA.jks` (alias `kdsmedia`, berlaku sampai 2054) ikut tersimpan di repo.
-Password-nya **tidak** disimpan di repo: buat `keystore.properties` di root proyek (file ini masuk
-`.gitignore`) agar build release ditandatangani dengan kunci tersebut:
+Keystore rilis dan password-nya ada di folder `ALTOMEDIA/` (`ALTOMEDIA.jks` + `keystore.properties`,
+alias `kdsmedia`, berlaku sampai 2054). Build release otomatis memakainya:
 
 ```properties
-storeFile=ALTOMEDIA.jks
+storeFile=ALTOMEDIA/ALTOMEDIA.jks
 storePassword=<password keystore>
 keyAlias=kdsmedia
 keyPassword=<password key>
