@@ -1,4 +1,4 @@
-package com.vvtool.vitremote
+package com.altomedia.adon
 
 import java.io.ByteArrayOutputStream
 

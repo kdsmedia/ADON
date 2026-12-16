@@ -13,3 +13,8 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Signing material — never commit (public repo: anyone could sign as this publisher)
+*.jks
+*.keystore
+keystore.properties

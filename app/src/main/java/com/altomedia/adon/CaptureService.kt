@@ -1,4 +1,4 @@
-package com.vvtool.vitremote
+package com.altomedia.adon
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -102,7 +102,7 @@ class CaptureService : Service() {
         } else @Suppress("DEPRECATION") Notification.Builder(this)
         val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val n = b.setSmallIcon(R.drawable.ic_cast)
-            .setContentTitle("vitRemote")
+            .setContentTitle("ADON")
             .setContentText("Screen streaming ready")
             .setContentIntent(pi)
             .setOngoing(true)
@@ -169,7 +169,7 @@ class CaptureService : Service() {
         surface = s
         c.start()
         display = p.createVirtualDisplay(
-            "vitRemote", tw, th, resources.displayMetrics.densityDpi,
+            "ADON", tw, th, resources.displayMetrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, s, null, h
         )
     }

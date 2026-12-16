@@ -1,4 +1,4 @@
-package com.vvtool.vitremote
+package com.altomedia.adon
 
 import android.annotation.SuppressLint
 import android.app.ActivityManager

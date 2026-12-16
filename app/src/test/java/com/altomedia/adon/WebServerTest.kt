@@ -1,4 +1,4 @@
-package com.vvtool.vitremote
+package com.altomedia.adon
 
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -22,7 +22,7 @@ import java.util.zip.GZIPInputStream
  */
 class WebServerTest {
 
-    private val html = "<!doctype html><title>vitRemote</title>".toByteArray()
+    private val html = "<!doctype html><title>ADON</title>".toByteArray()
     private val pin = "305734"
     private lateinit var server: WebServer
     private var port = 0

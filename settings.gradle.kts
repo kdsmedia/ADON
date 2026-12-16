@@ -22,6 +22,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "vitRemote"
+rootProject.name = "ADON"
 include(":app")
  

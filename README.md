@@ -1,15 +1,15 @@
 <div align="center">
 
-# vitRemote
+# ADON
 
 **Lihat dan kendalikan ponsel Android Anda dari browser mana pun di jaringan lokal — dengan video H.264 latensi rendah dan sentuhan real-time.**
 
 Tanpa root · Tanpa ADB · Tanpa aplikasi desktop · Tanpa cloud · APK ~1,4 MB
 
 [![Platform](https://img.shields.io/badge/platform-Android%207.0%2B-3DDC84?logo=android&logoColor=white)](#kebutuhan)
-[![Kotlin](https://img.shields.io/badge/Kotlin-100%25-7F52FF?logo=kotlin&logoColor=white)](app/src/main/java/com/vvtool/vitremote)
+[![Kotlin](https://img.shields.io/badge/Kotlin-100%25-7F52FF?logo=kotlin&logoColor=white)](app/src/main/java/com/altomedia/adon)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/vitvu/vitRemote?include_prereleases)](https://github.com/vitvu/vitRemote/releases)
+[![Release](https://img.shields.io/github/v/release/kdsmedia/ADON?include_prereleases)](https://github.com/kdsmedia/ADON/releases)
 [![Donate](https://img.shields.io/badge/Donate-PayPal-00457C?logo=paypal&logoColor=white)](https://paypal.me/vudinhviet)
 
 </div>
@@ -39,7 +39,7 @@ Tanpa root · Tanpa ADB · Tanpa aplikasi desktop · Tanpa cloud · APK ~1,4 MB
 
 ## Ringkasan
 
-vitRemote mengubah ponsel Anda menjadi server web kecil. Buka alamat yang ditampilkan di aplikasi
+ADON mengubah ponsel Anda menjadi server web kecil. Buka alamat yang ditampilkan di aplikasi
 dari browser pada jaringan yang sama, masukkan PIN, dan Anda langsung mendapat tampilan layar
 langsung yang bisa diklik, digeser, di-scroll, dan diketik, ditambah tombol perangkat keras
 (power, volume, Back / Home / Recents) serta informasi perangkat yang lengkap.
@@ -88,10 +88,10 @@ perangkat keras untuk aliran layar.
 
 ## Instalasi
 
-1. Unduh `vitRemote-x.y.z.apk` dari [Releases](https://github.com/vitvu/vitRemote/releases)
+1. Unduh `ADON-x.y.z.apk` dari [Releases](https://github.com/kdsmedia/ADON/releases)
    (atau [build sendiri](#build-dari-sumber)).
 2. Pasang (izinkan pemasangan dari sumber tidak dikenal bila diminta).
-3. Buka **vitRemote** dan berikan izin yang tercantum pada bagian **Izin** di aplikasi.
+3. Buka **ADON** dan berikan izin yang tercantum pada bagian **Izin** di aplikasi.
 
 ## Penggunaan
 
@@ -133,7 +133,7 @@ adb forward tcp:8080 tcp:8080
 | Notifikasi | Notifikasi foreground service selama streaming | Opsional |
 | Internet / status Wi-Fi | Server web lokal dan menampilkan alamat LAN | ✅ |
 
-vitRemote tidak mengumpulkan data dan tidak pernah terhubung ke internet. Halaman web hanya
+ADON tidak mengumpulkan data dan tidak pernah terhubung ke internet. Halaman web hanya
 memuat font Roboto dan ikon Material Symbols dari Google Fonts. Aplikasi tetap bekerja tanpa itu,
 hanya ikonnya berubah menjadi teks.
 
@@ -167,8 +167,8 @@ Teknik utama:
 **Prasyarat:** Android Studio (atau JDK 17+) dan Android SDK Platform 37.
 
 ```bash
-git clone https://github.com/vitvu/vitRemote.git
-cd vitRemote
+git clone https://github.com/kdsmedia/ADON.git
+cd ADON
 ./gradlew assembleRelease        # Windows: gradlew.bat assembleRelease
 ```
 
@@ -176,6 +176,20 @@ APK dihasilkan di `app/build/outputs/apk/release/app-release.apk`.
 
 > Build type release ditandatangani dengan debug key agar bisa langsung dipasang.
 > Atur `signingConfig` Anda sendiri sebelum mempublikasikan ke store.
+
+### Signing
+
+Build release ditandatangani dengan keystore rilis bila tersedia. Buat `keystore.properties` di
+root proyek (file ini dan `*.jks` sudah masuk `.gitignore` — jangan pernah di-commit):
+
+```properties
+storeFile=ALTOMEDIA.jks
+storePassword=<password keystore>
+keyAlias=kdsmedia
+keyPassword=<password key>
+```
+
+Tanpa file tersebut, build release kembali memakai debug key supaya tetap bisa dipasang.
 
 ### Tes
 
@@ -199,7 +213,7 @@ rusak tanpa terlihat:
 
 ```
 app/src/main/
-├── java/com/vvtool/vitremote/
+├── java/com/altomedia/adon/
 │   ├── MainActivity.kt        # UI Material 3 minimal: status, alamat/PIN, izin, info perangkat
 │   ├── RemoteService.kt       # AccessibilityService: penanganan perintah, gesture real-time, fallback JPEG
 │   ├── CaptureService.kt      # MediaProjection → encoder H.264 perangkat keras (foreground service)
@@ -213,7 +227,7 @@ app/src/main/
 ├── assets/index.html          # Klien web satu file (pemutar, muxer fMP4, kontrol)
 └── res/                       # Layout, tema, konfigurasi aksesibilitas & device admin
 
-app/src/test/java/com/vvtool/vitremote/   # Unit test JVM (protokol, penulis ulang SPS, JSON)
+app/src/test/java/com/altomedia/adon/   # Unit test JVM (protokol, penulis ulang SPS, JSON)
 ```
 
 ## Protokol WebSocket
@@ -259,7 +273,7 @@ Pesan biner diawali satu byte tipe:
 
 | Masalah | Solusi |
 |---|---|
-| Status menunjukkan **Inactive** | Aktifkan vitRemote di *Settings › Accessibility* (di sebagian ponsel: *Installed apps*). |
+| Status menunjukkan **Inactive** | Aktifkan ADON di *Settings › Accessibility* (di sebagian ponsel: *Installed apps*). |
 | Layar hitam di browser | Ketuk **Start now** di ponsel, atau matikan-nyalakan **Screen capture** di aplikasi. |
 | "Port busy" | Ganti port di aplikasi (1024–65535). |
 | Halaman tidak terbuka | Ponsel dan komputer harus di jaringan yang sama. Sebagian router mengisolasi klien Wi-Fi ("AP isolation"). |
@@ -278,7 +292,7 @@ Issue dan pull request sangat diterima.
 
 ## Dukung proyek
 
-Jika vitRemote bermanfaat untuk Anda, pertimbangkan untuk mentraktir saya kopi ☕
+Jika ADON bermanfaat untuk Anda, pertimbangkan untuk mentraktir saya kopi ☕
 
 [![Donate with PayPal](https://img.shields.io/badge/Donate-PayPal-00457C?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/vudinhviet)
 

@@ -1,4 +1,4 @@
-package com.vvtool.vitremote
+package com.altomedia.adon
 
 import android.content.Context
 import androidx.core.content.edit

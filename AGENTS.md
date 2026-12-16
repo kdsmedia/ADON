@@ -1,7 +1,7 @@
 # AGENTS.md
 
-vitRemote: an Android app (Kotlin, 100%) that serves a single-page web UI over the LAN so a
-browser can view and control the phone. No root, no ADB, no cloud.
+ADON (`com.altomedia.adon`): an Android app (Kotlin, 100%) that serves a single-page web UI over
+the LAN so a browser can view and control the phone. No root, no ADB, no cloud.
 
 ## Build and verify
 
@@ -9,7 +9,7 @@ browser can view and control the phone. No root, no ADB, no cloud.
 export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64   # JDK 17+ works
 export ANDROID_HOME=$HOME/android-sdk                 # needs SDK platform 37 + build-tools 37.0.0
 ./gradlew assembleDebug testDebugUnitTest lintDebug
-./gradlew assembleRelease                             # R8; ~1.4 MB APK, signed with the debug key
+./gradlew assembleRelease bundleRelease                # R8; APK ~1.4 MB, AAB ~1.7 MB
 ```
 
 All three gates must stay green: `testDebugUnitTest` (21 JVM tests), `lintDebug` (currently
@@ -39,6 +39,9 @@ missing) and no instrumented tests, so on-device behaviour has to be verified by
   `app/src/test/`. Mutation-check it: revert the fix locally and confirm the test fails.
 - `README.md` is the Indonesian document and `README.en.md` its English twin. Change both in the
   same commit, or they drift.
+- Release signing: `keystore.properties` + `ALTOMEDIA.jks` (alias `kdsmedia`) in the project root,
+  both git-ignored. Keep them; without them the release build silently falls back to the debug
+  key. Verify with `apksigner verify --print-certs` — the DN must read `CN=ALTOMEDIA`.
 - `index.html` has no build step; run `node --check` on the extracted script after editing it.
 - The git credential for pushing lives in `.git/adon-credentials` (repo-local `store` helper).
   Never commit it and never delete it.

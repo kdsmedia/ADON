@@ -1,4 +1,4 @@
-package com.vvtool.vitremote
+package com.altomedia.adon
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
@@ -259,7 +259,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
                 dpm.isAdminActive(android.content.ComponentName(this, AdminReceiver::class.java)) -> dpm.lockNow()
                 else -> {
                     performGlobalAction(GLOBAL_ACTION_POWER_DIALOG)
-                    notifyAll("err", "Enable \"Screen lock\" in the vitRemote app to turn the screen off")
+                    notifyAll("err", "Enable \"Screen lock\" in the ADON app to turn the screen off")
                 }
             }
         } else {

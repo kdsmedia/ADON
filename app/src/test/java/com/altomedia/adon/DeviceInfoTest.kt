@@ -1,4 +1,4 @@
-package com.vvtool.vitremote
+package com.altomedia.adon
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

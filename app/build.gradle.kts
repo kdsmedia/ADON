@@ -1,19 +1,39 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
 }
 
+// Signing material lives outside version control: keystore.properties and ALTOMEDIA.jks
+// are both git-ignored. Without them the release build falls back to the debug key.
+val keystorePropsFile = rootProject.file("keystore.properties")
+val keystoreProps = Properties().apply {
+    if (keystorePropsFile.exists()) keystorePropsFile.inputStream().use { load(it) }
+}
+
 android {
-    namespace = "com.vvtool.vitremote"
+    namespace = "com.altomedia.adon"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "com.vvtool.vitremote"
+        applicationId = "com.altomedia.adon"
         minSdk = 24
         targetSdk = 37
         versionCode = 1
-        versionName = "1.0"
+        versionName = "1.0.0"
+    }
+
+    signingConfigs {
+        if (keystorePropsFile.exists()) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
@@ -21,8 +41,11 @@ android {
             optimization {
                 enable = true
             }
-            // Ký bằng debug key để cài được APK release ngay
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (keystorePropsFile.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
     compileOptions {

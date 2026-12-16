@@ -1,4 +1,4 @@
-package com.vvtool.vitremote
+package com.altomedia.adon
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -17,7 +17,7 @@ import javax.security.auth.x500.X500Principal
  * which unlocks WebCodecs in the browser for the lowest video latency.
  */
 object Tls {
-    private const val ALIAS = "vitRemote-tls"
+    private const val ALIAS = "adon-tls"
 
     val context: SSLContext? by lazy {
         try {
@@ -27,7 +27,7 @@ object Tls {
                 val spec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_SIGN)
                     .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
                     .setDigests(KeyProperties.DIGEST_NONE, KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA384, KeyProperties.DIGEST_SHA512)
-                    .setCertificateSubject(X500Principal("CN=vitRemote"))
+                    .setCertificateSubject(X500Principal("CN=ADON"))
                     .setCertificateSerialNumber(BigInteger.valueOf(now))
                     .setCertificateNotBefore(Date(now - 86_400_000L))
                     .setCertificateNotAfter(Date(now + 3650L * 86_400_000L))

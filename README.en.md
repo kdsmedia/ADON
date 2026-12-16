@@ -1,15 +1,15 @@
 <div align="center">
 
-# vitRemote
+# ADON
 
 **View and control your Android phone from any web browser on your local network — with low-latency H.264 video and real-time touch.**
 
 No root · No ADB · No desktop app · No cloud · ~1.4 MB APK
 
 [![Platform](https://img.shields.io/badge/platform-Android%207.0%2B-3DDC84?logo=android&logoColor=white)](#requirements)
-[![Kotlin](https://img.shields.io/badge/Kotlin-100%25-7F52FF?logo=kotlin&logoColor=white)](app/src/main/java/com/vvtool/vitremote)
+[![Kotlin](https://img.shields.io/badge/Kotlin-100%25-7F52FF?logo=kotlin&logoColor=white)](app/src/main/java/com/altomedia/adon)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/vitvu/vitRemote?include_prereleases)](https://github.com/vitvu/vitRemote/releases)
+[![Release](https://img.shields.io/github/v/release/kdsmedia/ADON?include_prereleases)](https://github.com/kdsmedia/ADON/releases)
 [![Donate](https://img.shields.io/badge/Donate-PayPal-00457C?logo=paypal&logoColor=white)](https://paypal.me/vudinhviet)
 
 </div>
@@ -39,7 +39,7 @@ No root · No ADB · No desktop app · No cloud · ~1.4 MB APK
 
 ## Overview
 
-vitRemote turns your phone into a small web server. Open the address shown in the app from a
+ADON turns your phone into a small web server. Open the address shown in the app from a
 browser on the same network, enter the PIN, and you get a live view of the screen you can click,
 drag, scroll and type into, plus hardware keys (power, volume, Back / Home / Recents) and detailed
 device information.
@@ -87,10 +87,10 @@ the screen stream.
 
 ## Installation
 
-1. Download `vitRemote-x.y.z.apk` from [Releases](https://github.com/vitvu/vitRemote/releases)
+1. Download `ADON-x.y.z.apk` from [Releases](https://github.com/kdsmedia/ADON/releases)
    (or [build it yourself](#building-from-source)).
 2. Install it (allow installing from unknown sources if asked).
-3. Open **vitRemote** and grant the permissions listed under **Permissions** in the app.
+3. Open **ADON** and grant the permissions listed under **Permissions** in the app.
 
 ## Usage
 
@@ -132,7 +132,7 @@ adb forward tcp:8080 tcp:8080
 | Notifications | Foreground-service notification while streaming | Optional |
 | Internet / Wi-Fi state | Local web server and showing the LAN address | ✅ |
 
-vitRemote collects no data and never connects to the internet. The web page loads only the
+ADON collects no data and never connects to the internet. The web page loads only the
 Roboto font and Material Symbols icons from Google Fonts. It works without them, but icons fall back to text.
 
 ## Performance & latency
@@ -162,8 +162,8 @@ Key techniques:
 **Prerequisites:** Android Studio (or JDK 17+) and Android SDK Platform 37.
 
 ```bash
-git clone https://github.com/vitvu/vitRemote.git
-cd vitRemote
+git clone https://github.com/kdsmedia/ADON.git
+cd ADON
 ./gradlew assembleRelease        # Windows: gradlew.bat assembleRelease
 ```
 
@@ -171,6 +171,21 @@ The APK is written to `app/build/outputs/apk/release/app-release.apk`.
 
 > The release build type is signed with the debug key so it installs straight away.
 > Configure your own `signingConfig` before publishing to a store.
+
+### Signing
+
+The release build is signed with the release keystore when one is configured. Create
+`keystore.properties` in the project root (it and every `*.jks` are git-ignored — never commit
+them):
+
+```properties
+storeFile=ALTOMEDIA.jks
+storePassword=<keystore password>
+keyAlias=kdsmedia
+keyPassword=<key password>
+```
+
+Without it the release build falls back to the debug key so it still installs.
 
 ### Tests
 
@@ -193,7 +208,7 @@ break silently:
 
 ```
 app/src/main/
-├── java/com/vvtool/vitremote/
+├── java/com/altomedia/adon/
 │   ├── MainActivity.kt        # Minimal Material 3 UI: status, address/PIN, permissions, device info
 │   ├── RemoteService.kt       # AccessibilityService: command handling, real-time gestures, JPEG fallback
 │   ├── CaptureService.kt      # MediaProjection → hardware H.264 encoder (foreground service)
@@ -207,7 +222,7 @@ app/src/main/
 ├── assets/index.html          # Single-file web client (player, fMP4 muxer, controls)
 └── res/                       # Layouts, themes, accessibility & device-admin configs
 
-app/src/test/java/com/vvtool/vitremote/   # JVM unit tests (protocol, SPS rewriter, JSON)
+app/src/test/java/com/altomedia/adon/   # JVM unit tests (protocol, SPS rewriter, JSON)
 ```
 
 ## WebSocket protocol
@@ -252,7 +267,7 @@ Binary messages start with a type byte:
 
 | Problem | Fix |
 |---|---|
-| Status shows **Inactive** | Enable vitRemote in *Settings › Accessibility* (on some phones: *Installed apps*). |
+| Status shows **Inactive** | Enable ADON in *Settings › Accessibility* (on some phones: *Installed apps*). |
 | Black screen in the browser | Tap **Start now** on the phone, or toggle **Screen capture** in the app. |
 | "Port busy" | Change the port in the app (1024–65535). |
 | Page doesn't load | Phone and computer must be on the same network. Some routers isolate Wi-Fi clients ("AP isolation"). |
@@ -271,7 +286,7 @@ Issues and pull requests are welcome.
 
 ## Support the project
 
-If vitRemote is useful to you, consider buying me a coffee ☕
+If ADON is useful to you, consider buying me a coffee ☕
 
 [![Donate with PayPal](https://img.shields.io/badge/Donate-PayPal-00457C?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/vudinhviet)
 
