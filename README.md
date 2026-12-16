@@ -93,6 +93,8 @@ perangkat keras untuk aliran layar.
 2. Pasang (izinkan pemasangan dari sumber tidak dikenal bila diminta).
 3. Buka **ADON** dan berikan izin yang tercantum pada bagian **Izin** di aplikasi.
 
+> Build siap pakai juga tersedia di folder [`dist/`](dist): `ADON-1.0.0-release.apk`, `ADON-1.0.0-release.aab`, dan `ADON-1.0.0-debug.apk`.
+
 ## Penggunaan
 
 1. Di aplikasi, pastikan status menunjukkan **Ready**, lalu catat alamat dan PIN, misalnya

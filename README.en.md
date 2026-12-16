@@ -92,6 +92,8 @@ the screen stream.
 2. Install it (allow installing from unknown sources if asked).
 3. Open **ADON** and grant the permissions listed under **Permissions** in the app.
 
+> Ready-built binaries are also in [`dist/`](dist): `ADON-1.0.0-release.apk`, `ADON-1.0.0-release.aab` and `ADON-1.0.0-debug.apk`.
+
 ## Usage
 
 1. In the app, check that the status says **Ready**, then note the address and PIN, e.g.
