@@ -19,6 +19,8 @@ import android.os.PowerManager
 import android.os.StatFs
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.format.DateUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -27,13 +29,17 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.color.DynamicColors
 import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.ListenerRegistration
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
@@ -46,6 +52,23 @@ class MainActivity : AppCompatActivity() {
     private val admin by lazy { ComponentName(this, AdminReceiver::class.java) }
     private val dpm by lazy { getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager }
     private lateinit var info: LinearLayout
+    private lateinit var loginBlock: View
+    private lateinit var content: View
+    private lateinit var adminSection: View
+    private lateinit var adminList: LinearLayout
+    private lateinit var usersCount: TextView
+    private lateinit var usersEmpty: TextView
+    private lateinit var loginError: TextView
+    private lateinit var blockedBanner: View
+    private lateinit var accName: TextView
+    private lateinit var accEmail: TextView
+    private lateinit var roleNote: View
+    private lateinit var connectCard: View
+    private lateinit var serverSection: View
+    private var usersReg: ListenerRegistration? = null
+    private var selfReg: ListenerRegistration? = null
+    private var shownBlocked: Boolean? = null
+    private val authListener = FirebaseAuth.AuthStateListener { refreshAuth() }
     private val ui = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() { refresh(); ui.postDelayed(this, 2000) }
@@ -104,7 +127,209 @@ class MainActivity : AppCompatActivity() {
             false
         }
         port.setOnFocusChangeListener { v, has -> if (!has) savePort(v as EditText) }
+
+        loginBlock = findViewById(R.id.loginBlock)
+        content = findViewById(R.id.content)
+        adminSection = findViewById(R.id.adminSection)
+        adminList = findViewById(R.id.adminList)
+        usersCount = findViewById(R.id.usersCount)
+        usersEmpty = findViewById(R.id.usersEmpty)
+        loginError = findViewById(R.id.loginError)
+        blockedBanner = findViewById(R.id.blockedBanner)
+        accName = findViewById(R.id.accName)
+        accEmail = findViewById(R.id.accEmail)
+        roleNote = findViewById(R.id.roleNote)
+        connectCard = findViewById(R.id.connectCard)
+        serverSection = findViewById(R.id.serverSection)
+
+        findViewById<MaterialButton>(R.id.btnGoogle).setOnClickListener {
+            loginError.visibility = View.GONE
+            Cloud.signIn(this) { msg -> showLoginError(msg) }
+        }
+        findViewById<MaterialButton>(R.id.btnSignOut).setOnClickListener { confirmSignOut() }
+
+        try {
+            FirebaseAuth.getInstance().addAuthStateListener(authListener)
+        } catch (e: IllegalStateException) {
+            showLoginError(e.message ?: "Firebase is not configured")
+        }
     }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == Cloud.RC_SIGN_IN) {
+            Cloud.onSignInResult(data) { msg -> showLoginError(msg) }
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        try {
+            FirebaseAuth.getInstance().removeAuthStateListener(authListener)
+        } catch (_: IllegalStateException) {
+        }
+        usersReg?.remove(); usersReg = null
+        selfReg?.remove(); selfReg = null
+    }
+
+    private fun showLoginError(msg: String) {
+        loginError.text = msg
+        loginError.visibility = View.VISIBLE
+    }
+
+    private fun confirmSignOut() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.sign_out_confirm_title)
+            .setMessage(R.string.sign_out_confirm_message)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.sign_out) { _, _ ->
+                Cloud.signOut(this)
+                RemoteService.instance?.applyConfig()
+            }
+            .show()
+    }
+
+    private fun refreshAuth() {
+        val user = Cloud.user
+        if (user == null) {
+            loginBlock.visibility = View.VISIBLE
+            content.visibility = View.GONE
+            adminList.removeAllViews()
+            usersReg?.remove(); usersReg = null
+            selfReg?.remove(); selfReg = null
+            return
+        }
+        loginBlock.visibility = View.GONE
+        content.visibility = View.VISIBLE
+        accName.text = user.displayName ?: (user.email ?: "")
+        accEmail.text = user.email
+        val admin = Cloud.isAdmin
+        adminSection.visibility = if (admin) View.VISIBLE else View.GONE
+        // Only the admin account gets the control panel: the server stays off for everyone else.
+        roleNote.visibility = if (admin) View.GONE else View.VISIBLE
+        connectCard.visibility = if (admin) View.VISIBLE else View.GONE
+        serverSection.visibility = if (admin) View.VISIBLE else View.GONE
+        if (Cloud.isAdmin && usersReg == null) {
+            usersReg = Cloud.watchUsers(
+                { rows -> renderUsers(rows) },
+                { msg -> usersEmpty.text = msg; usersEmpty.visibility = View.VISIBLE },
+            )
+        }
+        if (selfReg == null) {
+            selfReg = Cloud.watchSelf { onBlockChanged() }
+        }
+        Cloud.touch()
+    }
+
+    private fun onBlockChanged() {
+        blockedBanner.visibility = if (Cloud.blocked) View.VISIBLE else View.GONE
+        if (shownBlocked != Cloud.blocked) {
+            shownBlocked = Cloud.blocked
+            RemoteService.instance?.applyConfig()
+        }
+    }
+
+    private fun renderUsers(rows: List<UserRow>) {
+        val online = rows.count { it.online }
+        usersCount.text = resources.getQuantityString(R.plurals.users_count, rows.size, rows.size, online)
+        usersEmpty.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+        adminList.removeAllViews()
+        rows.forEach { adminList.addView(userRowView(it)) }
+    }
+
+    private fun userRowView(u: UserRow): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, dp(10))
+            isClickable = true
+            setOnClickListener { showUserDialog(u) }
+        }
+        val dot = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(getColor(if (u.online) R.color.ok else R.color.bad))
+            }
+        }
+        box.addView(dot, LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(12) })
+
+        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(TextView(this).apply {
+            text = buildString {
+                append(u.name.ifEmpty { u.email })
+                if (u.isAdmin) append(" · ").append(getString(R.string.user_admin_badge))
+                if (u.blocked) append(" · ").append(getString(R.string.user_blocked))
+            }
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextColor(attr(com.google.android.material.R.attr.colorOnSurface))
+        })
+        texts.addView(TextView(this).apply {
+            text = u.email
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(attr(com.google.android.material.R.attr.colorOnSurfaceVariant))
+        })
+        val meta = listOfNotNull(
+            u.model.takeIf { it.isNotBlank() },
+            u.android.takeIf { it.isNotBlank() }?.let { "Android $it" },
+            if (u.online) getString(R.string.user_online) else lastSeen(u.lastSeen),
+            getString(R.string.user_serving).takeIf { u.serving },
+        ).joinToString(" · ")
+        texts.addView(TextView(this).apply {
+            text = meta
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(attr(com.google.android.material.R.attr.colorOnSurfaceVariant))
+        })
+        box.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        box.addView(MaterialButton(this).apply {
+            setText(R.string.action_manage)
+            setOnClickListener { showUserDialog(u) }
+        })
+        return box
+    }
+
+    private fun lastSeen(ms: Long): String =
+        if (ms <= 0L) getString(R.string.user_never_seen)
+        else getString(
+            R.string.user_last_seen,
+            DateUtils.getRelativeTimeSpanString(ms, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS),
+        )
+
+    private fun showUserDialog(u: UserRow) {
+        val details = buildString {
+            append(u.email).append('\n')
+            if (u.model.isNotBlank()) append(u.model).append('\n')
+            if (u.android.isNotBlank()) append("Android ").append(u.android).append('\n')
+            append(if (u.online) getString(R.string.user_online) else lastSeen(u.lastSeen))
+            if (u.blocked) append(" · ").append(getString(R.string.user_blocked))
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(u.name.ifEmpty { u.email })
+            .setMessage(details)
+            .setNegativeButton(R.string.cancel, null)
+            .setNeutralButton(R.string.action_delete) { _, _ -> confirmDelete(u) }
+            .setPositiveButton(if (u.blocked) R.string.action_unblock else R.string.action_block) { _, _ ->
+                Cloud.setBlocked(u.uid, !u.blocked)
+            }
+            .show()
+    }
+
+    private fun confirmDelete(u: UserRow) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.delete_user_title)
+            .setMessage(getString(R.string.delete_user_message, u.email))
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.action_delete) { _, _ -> Cloud.deleteUser(u.uid) }
+            .show()
+    }
+
+    private fun attr(res: Int): Int {
+        val tv = TypedValue()
+        theme.resolveAttribute(res, tv, true)
+        return if (tv.resourceId != 0) ContextCompat.getColor(this, tv.resourceId) else tv.data
+    }
+
+    private fun dp(n: Int): Int = (n * resources.displayMetrics.density).toInt()
 
     override fun onResume() { super.onResume(); ui.removeCallbacks(tick); ui.post(tick) }
     override fun onPause() { super.onPause(); ui.removeCallbacks(tick) }
@@ -144,6 +369,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun refresh() {
         val svc = RemoteService.instance
+        Cloud.touch()
         val a11y = a11yEnabled()
         val running = svc?.running == true
         val (status, ok) = when {

@@ -94,6 +94,37 @@ the screen stream.
 
 > Ready-built binaries are in [`ALTOMEDIA/`](ALTOMEDIA): `ADON-1.0.0-release.apk`, `ADON-1.0.0-release.aab`, `ADON-1.0.0-debug.apk` and `SHA256SUMS.txt`.
 
+## Accounts and the admin panel
+
+The app uses **Google sign-in (Firebase Auth)**. Everybody signs in through the same form, but only
+the admin account gets the control panel:
+
+- **Admin:** `appsidhanie@gmail.com` → control panel plus the list of every user.
+- **Other accounts:** they only see their own device information. The web server is **not**
+  started for a non-admin account, so the panel cannot be reached from a regular account.
+
+The user list comes from the Firestore collection `users` (one document per account: email, name,
+device model, Android version, online flag and last-seen time). The admin can pick a user and
+**Block/Unblock** or **Delete** it. A blocked account stops its own web server automatically.
+
+### One-time setup for the project owner
+
+1. **Register the app's SHA-1** in Firebase Console → *Project settings* → *Your apps* →
+   `com.altomedia.adon` → *Add fingerprint*:
+   `FF:16:8B:6B:DD:CE:EA:3A:6C:D8:44:3A:35:B4:2F:DE:5D:F9:19:A9`
+   Without it, Google sign-in fails with `DEVELOPER_ERROR` (status 10).
+2. **Enable Firestore** (native mode) in project `cineprompt-8a29c`.
+3. **Deploy the security rules**: `firebase deploy --only firestore:rules` using
+   [`firestore.rules`](firestore.rules). Those rules — not just the app code — enforce that only
+   the admin can read other users.
+4. After adding the SHA-1, download `google-services.json` again and replace
+   [`app/google-services.json`](app/google-services.json).
+
+> The web page (the panel opened in a browser) is still protected by the PIN. The account gate
+> lives in the app: the server only runs while the device is signed in as the admin. Google
+> sign-in cannot be added to the web page because Google only accepts HTTPS domains as origins,
+> not `http://LAN-IP`.
+
 ## Usage
 
 1. In the app, check that the status says **Ready**, then note the address and PIN, e.g.

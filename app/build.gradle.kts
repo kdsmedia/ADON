@@ -2,6 +2,7 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.google.services)
 }
 
 // Signing material lives in ALTOMEDIA/. Without keystore.properties the release build
@@ -48,6 +49,13 @@ android {
             }
         }
     }
+    lint {
+        // firebase-auth 25 needs Kotlin 2.4 metadata and play-services-auth 22 dropped the classic
+        // GoogleSignIn API, so both upgrades are blocked until the auth code moves to Credential
+        // Manager. Keeping the check off avoids a permanent false alarm.
+        disable += "GradleDependency"
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
@@ -55,6 +63,11 @@ android {
 }
 
 dependencies {
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.auth)
+    implementation(libs.firebase.firestore)
+    implementation(libs.play.services.auth)
+
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.core.ktx)
     implementation(libs.material)

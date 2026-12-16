@@ -37,6 +37,11 @@ missing) and no instrumented tests, so on-device behaviour has to be verified by
   express the reason (a device quirk, an ordering constraint, a deliberate trade-off).
 - Any change to the protocol, the SPS rewriter or the JSON encoder needs a test in
   `app/src/test/`. Mutation-check it: revert the fix locally and confirm the test fails.
+- Accounts: Google sign-in via Firebase Auth (`com.google.gms.google-services` + `firebase-auth`).
+  `Auth.ADMIN_EMAIL` decides who may serve the panel: `RemoteService.applyConfig()` returns early
+  unless `Cloud.isAdmin`, so a non-admin device never opens the port. The user list is Firestore
+  `users/{uid}`; `firestore.rules` is the real authorization boundary — keep it in sync with the
+  fields `Cloud.touch()` writes.
 - `README.md` is the Indonesian document and `README.en.md` its English twin. Change both in the
   same commit, or they drift.
 - Release signing reads `ALTOMEDIA/keystore.properties` (tracked, like the keystore itself and the

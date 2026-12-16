@@ -1,0 +1,27 @@
+rules_version = '2';
+
+// Deploy with: firebase deploy --only firestore:rules
+// The admin check lives here, not only in the app: a client that is not the admin account
+// cannot read other users or delete them, even if it is modified.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn() && request.auth.token.email == 'appsidhanie@gmail.com';
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if signedIn() && request.auth.uid == uid;
+      allow update: if isAdmin() || (signedIn() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+             ['email', 'name', 'photo', 'model', 'android', 'sdk',
+              'online', 'serving', 'lastSeen', 'role']));
+      allow delete: if isAdmin();
+    }
+  }
+}

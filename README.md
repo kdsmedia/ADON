@@ -95,6 +95,38 @@ perangkat keras untuk aliran layar.
 
 > Build siap pakai ada di folder [`ALTOMEDIA/`](ALTOMEDIA): `ADON-1.0.0-release.apk`, `ADON-1.0.0-release.aab`, `ADON-1.0.0-debug.apk`, plus `SHA256SUMS.txt`.
 
+## Akun dan panel admin
+
+Aplikasi memakai **login Google (Firebase Auth)**. Semua akun masuk lewat form yang sama, tetapi
+hanya akun admin yang mendapatkan panel kontrol:
+
+- **Admin:** `appsidhanie@gmail.com` → panel kontrol + daftar semua pengguna.
+- **Pengguna lain:** hanya melihat info perangkatnya sendiri. Server web **tidak** dijalankan untuk
+  akun non-admin, jadi panel tidak bisa diakses dari akun biasa.
+
+Daftar pengguna dibaca dari koleksi Firestore `users` (satu dokumen per akun, berisi email, nama,
+model perangkat, versi Android, status online, dan waktu terakhir aktif). Admin bisa memilih
+pengguna lalu **Blokir/Buka blokir** atau **Hapus**. Akun yang diblokir otomatis mematikan server
+web-nya sendiri.
+
+### Yang harus disiapkan pemilik proyek (sekali saja)
+
+1. **Daftarkan SHA-1 aplikasi** di Firebase Console → *Project settings* → *Your apps* →
+   `com.altomedia.adon` → *Add fingerprint*:
+   `FF:16:8B:6B:DD:CE:EA:3A:6C:D8:44:3A:35:B4:2F:DE:5D:F9:19:A9`
+   Tanpa langkah ini, login Google gagal dengan `DEVELOPER_ERROR` (kode 10).
+2. **Aktifkan Firestore** (mode native) di project `cineprompt-8a29c`.
+3. **Deploy aturan keamanan**: `firebase deploy --only firestore:rules` dengan
+   [`firestore.rules`](firestore.rules) di repo ini. Aturan inilah yang menegakkan "hanya admin
+   boleh melihat pengguna lain" — bukan hanya kode aplikasi.
+4. Setelah SHA-1 didaftarkan, unduh ulang `google-services.json` dan ganti
+   [`app/google-services.json`](app/google-services.json).
+
+> Catatan: halaman web (panel yang dibuka di browser) tetap dijaga PIN. Gerbang akun ada di
+> aplikasi: server hanya hidup kalau perangkat login sebagai admin. Login Google tidak bisa
+> dipasang di halaman web karena Google hanya mengizinkan origin berupa domain HTTPS, bukan
+> `http://IP-lokal`.
+
 ## Penggunaan
 
 1. Di aplikasi, pastikan status menunjukkan **Ready**, lalu catat alamat dan PIN, misalnya

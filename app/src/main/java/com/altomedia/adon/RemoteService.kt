@@ -62,6 +62,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         instance = this
         prefs = Prefs(this)
         applyConfig()
+        heartbeat()
     }
 
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {}
@@ -69,6 +70,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        Cloud.markOffline()
         stopServer()
         capThread.quitSafely()
         main.removeCallbacksAndMessages(null)
@@ -81,6 +83,8 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
     fun applyConfig(attempt: Int = 0) {
         main.removeCallbacksAndMessages(null)
         stopServer()
+        // The panel is account-gated: only the admin account may serve it.
+        if (!Cloud.isAdmin || Cloud.blocked) return
         if (!prefs.enabled) return
         try {
             val html = assets.open("index.html").use { it.readBytes() }
@@ -97,6 +101,11 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
     private fun stopServer() {
         server?.stop()
         server = null
+    }
+
+    private fun heartbeat() {
+        Cloud.touch(serving = running)
+        main.postDelayed(::heartbeat, 60_000)
     }
 
     // ================= WebSocket =================

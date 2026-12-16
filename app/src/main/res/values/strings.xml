@@ -12,4 +12,30 @@
     <string name="permission_battery">Unrestricted battery</string>
     <string name="server_enabled">Web server</string>
     <string name="server_port">Port</string>
+    <string name="login_subtitle">Sign in with your Google account to continue. Only the administrator account can open the control panel.</string>
+    <string name="login_google">Sign in with Google</string>
+    <string name="sign_out">Sign out</string>
+    <string name="account_blocked">This account is blocked by the administrator. The web server stays off until it is unblocked.</string>
+    <string name="role_user_note">You are signed in as a user. The control panel is available to the administrator account only.</string>
+    <string name="section_users">Users</string>
+    <string name="users_empty">Nobody has signed in yet.</string>
+    <string name="user_admin_badge">admin</string>
+    <string name="user_online">online</string>
+    <string name="user_blocked">blocked</string>
+    <string name="user_serving">serving</string>
+    <string name="user_never_seen">never seen</string>
+    <string name="user_last_seen">last seen %1$s</string>
+    <string name="action_manage">Manage</string>
+    <string name="action_block">Block</string>
+    <string name="action_unblock">Unblock</string>
+    <string name="action_delete">Delete</string>
+    <string name="delete_user_title">Delete account?</string>
+    <string name="delete_user_message">%1$s will disappear from this list and will have to sign in again.</string>
+    <string name="cancel">Cancel</string>
+    <string name="sign_out_confirm_title">Sign out?</string>
+    <string name="sign_out_confirm_message">The web server stops serving this phone until you sign in again.</string>
+    <plurals name="users_count">
+        <item quantity="one">%1$d account · %2$d online</item>
+        <item quantity="other">%1$d accounts · %2$d online</item>
+    </plurals>
 </resources>
