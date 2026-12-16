@@ -145,9 +145,13 @@ Google di aplikasi sama dengan `uid` di panel. Setiap perangkat menulis dirinya 
 Perintah yang dijalankan: `backup`, `screen` (on/off/lock/screenshot), `ringtone`, `ring_mode`,
 `get_location`, `lock_app`, `send_sms`, `add/update/delete_contact`, `delete_sms`, `delete_call`,
 `sync_files`, `request_file`, `delete_file`, `upload_gallery`, `delete_gallery`,
-`camera` (foto depan/belakang), `wipe`.
+`camera` (foto dan **video** depan/belakang), `wipe`.
 
-Belum didukung: rekaman video kamera, dan `wipe` pada perangkat yang bukan *device owner*.
+Rekaman video berdurasi 10 detik, ikut bersuara bila izin mikrofon diberikan, lalu diunggah ke
+Storage dan dicatat di `camera_results` sekaligus `gallery` (supaya panel bisa memutarnya dengan
+player video). Satu rekaman pada satu waktu.
+
+Belum didukung: `wipe` pada perangkat yang bukan *device owner*.
 
 ### Yang harus disiapkan (sekali)
 

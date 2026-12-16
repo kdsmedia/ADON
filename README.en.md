@@ -143,9 +143,13 @@ uid is identical on both sides. Every device publishes itself to
 Handled commands: `backup`, `screen` (on/off/lock/screenshot), `ringtone`, `ring_mode`,
 `get_location`, `lock_app`, `send_sms`, `add/update/delete_contact`, `delete_sms`, `delete_call`,
 `sync_files`, `request_file`, `delete_file`, `upload_gallery`, `delete_gallery`,
-`camera` (front/back photo), `wipe`.
+`camera` (front/back photo **and video**), `wipe`.
 
-Not supported yet: camera video recording, and `wipe` on a device that is not the device owner.
+A clip is 10 seconds long, includes audio when the microphone permission is granted, and is
+uploaded to Storage and listed in both `camera_results` and `gallery` so the panel can play it with
+a real video player. One recording at a time.
+
+Not supported yet: `wipe` on a device that is not the device owner.
 
 ### One-time setup
 

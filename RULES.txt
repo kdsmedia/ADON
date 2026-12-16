@@ -133,8 +133,12 @@ Perintah yang dijalankan perangkat:
   delete_sms, delete_call, sync_files, request_file, delete_file,
   upload_gallery, delete_gallery, camera(photo_front/photo_back), wipe
 
+Kamera:
+  - camera photo_front / photo_back -> foto, masuk ke camera_results
+  - camera video_front / video_back -> rekaman 10 detik (bersuara bila izin mikrofon
+    diberikan), diunggah ke Storage lalu dicatat di camera_results DAN gallery
+    supaya panel bisa memutarnya dengan player video
 Belum didukung:
-  - camera video_front / video_back (rekaman video)
   - wipe pada perangkat yang bukan device owner
 
 Yang harus aktif di Firebase Console project altomedia-8f793:

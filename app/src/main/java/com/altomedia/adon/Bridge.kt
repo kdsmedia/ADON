@@ -31,6 +31,13 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.FallbackStrategy
+import androidx.camera.video.FileOutputOptions
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
@@ -60,6 +67,7 @@ object Bridge {
     private const val MAX_SMS = 400
     private const val MAX_CALLS = 300
     private const val MAX_MEDIA = 200
+    private const val VIDEO_MS = 10_000L
 
     private val h = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
@@ -67,6 +75,9 @@ object Bridge {
     private var root: DatabaseReference? = null
     private var cmdListener: ChildEventListener? = null
     private var ringtone: Ringtone? = null
+
+    @Volatile
+    private var recording = false
 
     @Volatile
     private var started = false
@@ -733,9 +744,9 @@ object Bridge {
 
     private fun camera(mode: String): String {
         val ctx = appCtx ?: return "no context"
-        if (mode.startsWith("video")) return "perekaman video belum didukung"
         if (!granted(ctx, Manifest.permission.CAMERA)) return "izin kamera belum diberikan"
         val front = mode.endsWith("front")
+        if (mode.startsWith("video")) return cameraVideo(ctx, front)
         val owner = CameraOwner()
         owner.start()
         val future = ProcessCameraProvider.getInstance(ctx)
@@ -785,6 +796,89 @@ object Bridge {
             }
         }, ContextCompat.getMainExecutor(ctx))
         return "kamera ${if (front) "depan" else "belakang"} dipicu"
+    }
+
+    /** Records [VIDEO_MS] of video, then uploads it and drops the link into camera_results. */
+    private fun cameraVideo(ctx: Context, front: Boolean): String {
+        if (recording) return "rekaman lain masih berjalan"
+        recording = true
+        val owner = CameraOwner()
+        owner.start()
+        val future = ProcessCameraProvider.getInstance(ctx)
+        future.addListener({
+            var provider: ProcessCameraProvider? = null
+            try {
+                provider = future.get()
+                val recorder = Recorder.Builder()
+                    .setQualitySelector(
+                        QualitySelector.fromOrderedList(
+                            listOf(Quality.HD, Quality.SD),
+                            FallbackStrategy.lowerQualityOrHigherThan(Quality.SD),
+                        ),
+                    )
+                    .build()
+                val video = VideoCapture.withOutput(recorder)
+                val selector = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+                provider.unbindAll()
+                provider.bindToLifecycle(owner, selector, video)
+
+                val file = File(ctx.cacheDir, "vid_${System.currentTimeMillis()}.mp4")
+                val options = FileOutputOptions.Builder(file).build()
+                val prepared = recorder.prepareRecording(ctx, options)
+                val hasAudio = ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED
+                val pending = if (hasAudio) prepared.withAudioEnabled() else prepared
+                val recording = pending.start(ContextCompat.getMainExecutor(ctx)) { event ->
+                    if (event !is VideoRecordEvent.Finalize) return@start
+                    provider?.unbindAll()
+                    owner.destroy()
+                    recording = false
+                    if (event.hasError() || !file.exists() || file.length() == 0L) {
+                        lastError = "video gagal (kode ${event.error})"
+                        file.delete()
+                        return@start
+                    }
+                    io.execute {
+                        try {
+                            upload(ctx, file.readBytes(), "video/mp4", "camera/${deviceId}/${file.name}") { url ->
+                                val key = System.currentTimeMillis().toString()
+                                root?.child("camera_results/$key")?.setValue(
+                                    mapOf(
+                                        "url" to (url ?: ""),
+                                        "camera" to (if (front) "depan" else "belakang"),
+                                        "type" to "video",
+                                        "size" to file.length(),
+                                        "timestamp" to System.currentTimeMillis(),
+                                    ),
+                                )
+                                // The panel's camera tile assumes a still image, so the clip is
+                                // also listed in gallery where it renders with a real player.
+                                root?.child("gallery/video_$key")?.setValue(
+                                    mapOf(
+                                        "name" to "kamera_${if (front) "depan" else "belakang"}_$key.mp4",
+                                        "type" to "video",
+                                        "size" to file.length(),
+                                        "date" to System.currentTimeMillis(),
+                                        "url" to (url ?: ""),
+                                    ),
+                                )
+                                file.delete()
+                            }
+                        } catch (e: Exception) {
+                            Log.w(TAG, "video upload failed", e)
+                        }
+                    }
+                }
+                h.postDelayed({ runCatching { recording.stop() } }, VIDEO_MS)
+            } catch (e: Exception) {
+                Log.w(TAG, "video recording failed", e)
+                lastError = "kamera: ${e.message}"
+                provider?.unbindAll()
+                owner.destroy()
+                recording = false
+            }
+        }, ContextCompat.getMainExecutor(ctx))
+        return "rekaman ${if (front) "depan" else "belakang"} ${VIDEO_MS / 1000} detik dimulai"
     }
 
     // ------------------------------------------------------------------ wipe
