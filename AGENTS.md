@@ -1,0 +1,42 @@
+# AGENTS.md
+
+vitRemote: an Android app (Kotlin, 100%) that serves a single-page web UI over the LAN so a
+browser can view and control the phone. No root, no ADB, no cloud.
+
+## Build and verify
+
+```bash
+export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64   # JDK 17+ works
+export ANDROID_HOME=$HOME/android-sdk                 # needs SDK platform 37 + build-tools 37.0.0
+./gradlew assembleDebug testDebugUnitTest lintDebug
+./gradlew assembleRelease                             # R8; ~1.4 MB APK, signed with the debug key
+```
+
+All three gates must stay green: `testDebugUnitTest` (21 JVM tests), `lintDebug` (currently
+zero issues), and both APK builds. There is no emulator in this environment (`/dev/kvm` is
+missing) and no instrumented tests, so on-device behaviour has to be verified by hand.
+
+## Architecture
+
+- `WebServer.kt` is **pure JVM on purpose** (no Android APIs): that is what lets the protocol be
+  unit-tested on the host. Keep it that way — no `android.util.Base64`, no `Context`.
+- The WebSocket protocol is documented in the README. Client messages are `"<1 char>:<arg>"`.
+  Binary frames to the client use a leading type byte: 1 live JPEG, 2 full JPEG, 3 H.264 config
+  (`[3][w:2][h:2][SPS+PPS annex-B]`), 4 H.264 frame (`[4][key:1][annex-B]`).
+- `SpsFix.kt` rewrites the encoder's SPS to declare `max_num_reorder_frames = 0`. Without it
+  browsers hold back a full reorder buffer (~250 ms).
+- `CaptureService.kt` (MediaProjection + hardware H.264) is the video path; `RemoteService.kt`
+  (AccessibilityService) is the fallback JPEG path plus every command. `updateCapture()` picks
+  the backend from the viewers' requested widths.
+- `assets/index.html` is the whole web client: fMP4 muxer for MSE, WebCodecs when the page is a
+  secure context (the HTTPS listener on `port+1` exists for that reason).
+
+## Conventions
+
+- Minimal changes, no redundant comments. A comment earns its place only when the code cannot
+  express the reason (a device quirk, an ordering constraint, a deliberate trade-off).
+- Any change to the protocol, the SPS rewriter or the JSON encoder needs a test in
+  `app/src/test/`. Mutation-check it: revert the fix locally and confirm the test fails.
+- `index.html` has no build step; run `node --check` on the extracted script after editing it.
+- The git credential for pushing lives in `.git/adon-credentials` (repo-local `store` helper).
+  Never commit it and never delete it.
