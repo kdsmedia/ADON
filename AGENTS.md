@@ -37,6 +37,8 @@ missing) and no instrumented tests, so on-device behaviour has to be verified by
   express the reason (a device quirk, an ordering constraint, a deliberate trade-off).
 - Any change to the protocol, the SPS rewriter or the JSON encoder needs a test in
   `app/src/test/`. Mutation-check it: revert the fix locally and confirm the test fails.
+- `README.md` is the Indonesian document and `README.en.md` its English twin. Change both in the
+  same commit, or they drift.
 - `index.html` has no build step; run `node --check` on the extracted script after editing it.
 - The git credential for pushing lives in `.git/adon-credentials` (repo-local `store` helper).
   Never commit it and never delete it.

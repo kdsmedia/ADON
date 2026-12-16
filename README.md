@@ -2,11 +2,11 @@
 
 # vitRemote
 
-**View and control your Android phone from any web browser on your local network — with low-latency H.264 video and real-time touch.**
+**Lihat dan kendalikan ponsel Android Anda dari browser mana pun di jaringan lokal — dengan video H.264 latensi rendah dan sentuhan real-time.**
 
-No root · No ADB · No desktop app · No cloud · ~1.4 MB APK
+Tanpa root · Tanpa ADB · Tanpa aplikasi desktop · Tanpa cloud · APK ~1,4 MB
 
-[![Platform](https://img.shields.io/badge/platform-Android%207.0%2B-3DDC84?logo=android&logoColor=white)](#requirements)
+[![Platform](https://img.shields.io/badge/platform-Android%207.0%2B-3DDC84?logo=android&logoColor=white)](#kebutuhan)
 [![Kotlin](https://img.shields.io/badge/Kotlin-100%25-7F52FF?logo=kotlin&logoColor=white)](app/src/main/java/com/vvtool/vitremote)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/vitvu/vitRemote?include_prereleases)](https://github.com/vitvu/vitRemote/releases)
@@ -14,152 +14,157 @@ No root · No ADB · No desktop app · No cloud · ~1.4 MB APK
 
 </div>
 
-> 🌐 **Bahasa Indonesia:** [README.id.md](README.id.md)
+> 🌐 **English:** [README.en.md](README.en.md)
 
 ---
 
-## Table of contents
+## Daftar isi
 
-- [Overview](#overview)
-- [Features](#features)
-- [How it works](#how-it-works)
-- [Requirements](#requirements)
-- [Installation](#installation)
-- [Usage](#usage)
-- [Permissions](#permissions)
-- [Performance & latency](#performance--latency)
-- [Building from source](#building-from-source)
-- [Project structure](#project-structure)
-- [WebSocket protocol](#websocket-protocol)
-- [Security](#security)
-- [Troubleshooting](#troubleshooting)
-- [Contributing](#contributing)
-- [Support the project](#support-the-project)
-- [License](#license)
+- [Ringkasan](#ringkasan)
+- [Fitur](#fitur)
+- [Cara kerja](#cara-kerja)
+- [Kebutuhan](#kebutuhan)
+- [Instalasi](#instalasi)
+- [Penggunaan](#penggunaan)
+- [Izin](#izin)
+- [Performa & latensi](#performa--latensi)
+- [Build dari sumber](#build-dari-sumber)
+- [Struktur proyek](#struktur-proyek)
+- [Protokol WebSocket](#protokol-websocket)
+- [Keamanan](#keamanan)
+- [Pemecahan masalah](#pemecahan-masalah)
+- [Kontribusi](#kontribusi)
+- [Dukung proyek](#dukung-proyek)
+- [Lisensi](#lisensi)
 
-## Overview
+## Ringkasan
 
-vitRemote turns your phone into a small web server. Open the address shown in the app from a
-browser on the same network, enter the PIN, and you get a live view of the screen you can click,
-drag, scroll and type into, plus hardware keys (power, volume, Back / Home / Recents) and detailed
-device information.
+vitRemote mengubah ponsel Anda menjadi server web kecil. Buka alamat yang ditampilkan di aplikasi
+dari browser pada jaringan yang sama, masukkan PIN, dan Anda langsung mendapat tampilan layar
+langsung yang bisa diklik, digeser, di-scroll, dan diketik, ditambah tombol perangkat keras
+(power, volume, Back / Home / Recents) serta informasi perangkat yang lengkap.
 
-Everything runs on the phone itself: a hand-written HTTP + WebSocket server with no third-party
-libraries, an Accessibility Service for input, and MediaProjection + the hardware video encoder for
-the screen stream.
+Semuanya berjalan di ponsel itu sendiri: server HTTP + WebSocket yang ditulis sendiri tanpa
+library pihak ketiga, Accessibility Service untuk input, dan MediaProjection + encoder video
+perangkat keras untuk aliran layar.
 
-## Features
+## Fitur
 
 | | |
 |---|---|
-| 🎥 **Live screen** | H.264 hardware-encoded video, up to 60 fps, adaptive quality (Auto / Low / Medium / High) |
-| 👆 **Real-time touch** | Finger follows the mouse while dragging (Android 8+); tap, long-press, swipe, mouse-wheel scroll, right-click = Back |
-| ⌨️ **Keyboard** | Type on your computer keyboard straight into the focused field on the phone; Backspace, Enter, paste |
-| 🔘 **Hardware keys** | Power (tap = screen off / wake, hold = power menu), volume ± (hold to repeat), Back / Home / Recents |
-| 📸 **Screenshot** | Full-resolution capture (Android 11+) or the current video frame |
-| 📊 **Device info** | Model, Android version, battery, RAM, storage, volume, IP, uptime, stream statistics |
-| 🔒 **Secure by default** | 6-digit PIN, LAN only, optional HTTPS with a per-device key in the Android Keystore |
-| 🪶 **Lightweight** | ~0 % CPU while idle, nothing captured when nobody is watching, ~6 KB gzipped web UI |
+| 🎥 **Layar langsung** | Video H.264 hasil encoder perangkat keras, hingga 60 fps, kualitas adaptif (Auto / Low / Medium / High) |
+| 👆 **Sentuhan real-time** | Jari mengikuti mouse saat menyeret (Android 8+); ketuk, tahan, geser, scroll dengan roda mouse, klik kanan = Back |
+| ⌨️ **Keyboard** | Ketik dari keyboard komputer langsung ke kolom yang sedang fokus di ponsel; Backspace, Enter, tempel |
+| 🔘 **Tombol perangkat keras** | Power (ketuk = matikan layar / bangunkan, tahan = menu power), volume ± (tahan untuk mengulang), Back / Home / Recents |
+| 📸 **Screenshot** | Tangkapan resolusi penuh (Android 11+) atau frame video saat ini |
+| 📊 **Info perangkat** | Model, versi Android, baterai, RAM, penyimpanan, volume, IP, uptime, statistik stream |
+| 🔒 **Aman secara bawaan** | PIN 6 digit, hanya jaringan lokal, HTTPS opsional dengan kunci per perangkat di Android Keystore |
+| 🪶 **Ringan** | CPU ~0 % saat menganggur, tidak ada yang direkam bila tidak ada yang menonton, UI web ~6 KB ter-gzip |
 
-## How it works
+## Cara kerja
 
 ```
- Phone                                                      Browser
+ Ponsel                                                     Browser
 ┌──────────────────────────────────────────────┐          ┌──────────────────────────┐
 │ MediaProjection → VirtualDisplay              │          │                          │
-│        → MediaCodec H.264 (hardware, surface) │  binary  │ WebCodecs (HTTPS)        │
-│        → SPS rewrite (no frame reordering)    │ ───────► │   or MSE + fMP4 muxer    │
-│        → per-viewer queue (drops stale frames)│    WS    │ → <canvas>/<video>       │
+│        → MediaCodec H.264 (hardware, surface) │  biner   │ WebCodecs (HTTPS)        │
+│        → penulisan ulang SPS (tanpa reorder)  │ ───────► │   atau MSE + muxer fMP4  │
+│        → antrean per penonton (buang frame    │    WS    │ → <canvas>/<video>       │
+│          yang basi)                           │          │                          │
 │                                               │          │                          │
-│ AccessibilityService                          │   text   │ pointer / keyboard events│
-│   dispatchGesture (continued strokes),        │ ◄─────── │ "d:x,y" "m:x,y" "a:home" │
-│   global actions, ACTION_SET_TEXT             │    WS    │                          │
+│ AccessibilityService                          │   teks   │ event pointer / keyboard │
+│   dispatchGesture (stroke berlanjut),         │ ◄─────── │ "d:x,y" "m:x,y" "a:home" │
+│   global action, ACTION_SET_TEXT              │    WS    │                          │
 └──────────────────────────────────────────────┘          └──────────────────────────┘
 ```
 
-## Requirements
+## Kebutuhan
 
-| | Minimum | Notes |
+| | Minimum | Catatan |
 |---|---|---|
-| Android | **7.0** (API 24) | Real-time drag requires 8.0+, full-resolution screenshots require 11+ |
-| Browser | Any modern Chrome, Edge, Firefox or Safari | Chromium-based browsers give the lowest latency (WebCodecs) |
-| Network | Phone and computer on the same LAN / hotspot, or USB via `adb forward` | |
+| Android | **7.0** (API 24) | Seret real-time perlu 8.0+, screenshot resolusi penuh perlu 11+ |
+| Browser | Chrome, Edge, Firefox, atau Safari modern apa pun | Browser berbasis Chromium memberi latensi paling rendah (WebCodecs) |
+| Jaringan | Ponsel dan komputer di LAN / hotspot yang sama, atau USB lewat `adb forward` | |
 
-## Installation
+## Instalasi
 
-1. Download `vitRemote-x.y.z.apk` from [Releases](https://github.com/vitvu/vitRemote/releases)
-   (or [build it yourself](#building-from-source)).
-2. Install it (allow installing from unknown sources if asked).
-3. Open **vitRemote** and grant the permissions listed under **Permissions** in the app.
+1. Unduh `vitRemote-x.y.z.apk` dari [Releases](https://github.com/vitvu/vitRemote/releases)
+   (atau [build sendiri](#build-dari-sumber)).
+2. Pasang (izinkan pemasangan dari sumber tidak dikenal bila diminta).
+3. Buka **vitRemote** dan berikan izin yang tercantum pada bagian **Izin** di aplikasi.
 
-## Usage
+## Penggunaan
 
-1. In the app, check that the status says **Ready**, then note the address and PIN, e.g.
-   `http://192.168.1.17:8080` and `305734`.
-2. Open the address in a browser on the same network and enter the PIN.
-3. The first time, tap **Start now** on the phone to allow screen capture
-   (tick *Don't show again* where available).
-4. For the lowest latency, click **Switch to low-latency mode (HTTPS)** on the web page
-   (port `8081`) and accept the self-signed certificate once.
+1. Di aplikasi, pastikan status menunjukkan **Ready**, lalu catat alamat dan PIN, misalnya
+   `http://192.168.1.17:8080` dan `305734`.
+2. Buka alamat tersebut di browser pada jaringan yang sama dan masukkan PIN.
+3. Saat pertama kali, ketuk **Start now** di ponsel untuk mengizinkan tangkapan layar
+   (centang *Don't show again* bila tersedia).
+4. Untuk latensi paling rendah, klik **Switch to low-latency mode (HTTPS)** di halaman web
+   (port `8081`) dan terima sertifikat self-signed satu kali.
 
-**Over USB** (no Wi-Fi needed):
+**Lewat USB** (tanpa perlu Wi-Fi):
 
 ```bash
 adb forward tcp:8080 tcp:8080
-# then open http://localhost:8080 — localhost is a secure context, so WebCodecs is used
+# lalu buka http://localhost:8080 — localhost adalah secure context, jadi WebCodecs dipakai
 ```
 
-### Controls
+### Kontrol
 
-| Action | How |
+| Aksi | Caranya |
 |---|---|
-| Tap / long-press / drag | Click / hold / drag on the screen |
-| Scroll | Mouse wheel over the screen |
-| Back | Right-click on the screen, `Esc`, or the ◀ button |
-| Type text | Tap a text field on the phone, then just type; paste with `Ctrl+V` |
-| Screen off / wake | Tap the power button |
-| Power menu | Hold the power button for 0.6 s |
-| Volume | Click or hold the volume buttons |
+| Ketuk / tahan / seret | Klik / tahan / seret pada layar |
+| Scroll | Roda mouse di atas layar |
+| Back | Klik kanan pada layar, `Esc`, atau tombol ◀ |
+| Mengetik teks | Ketuk kolom teks di ponsel, lalu langsung mengetik; tempel dengan `Ctrl+V` |
+| Matikan / bangunkan layar | Ketuk tombol power |
+| Menu power | Tahan tombol power selama 0,6 detik |
+| Volume | Klik atau tahan tombol volume |
 
-## Permissions
+## Izin
 
-| Permission | Why | Required |
+| Izin | Kegunaan | Wajib |
 |---|---|---|
-| Accessibility service | Inject touches, keys and text; global actions (Back, Home, …) | ✅ |
-| Screen capture (MediaProjection) | Video stream of the screen | ✅ (asked on first view) |
-| Screen lock (device admin) | Turn the screen off from the web on **Android < 9** only | Optional |
-| Unrestricted battery | Keep the service alive in the background | Recommended |
-| Notifications | Foreground-service notification while streaming | Optional |
-| Internet / Wi-Fi state | Local web server and showing the LAN address | ✅ |
+| Accessibility service | Menyuntikkan sentuhan, tombol, dan teks; global action (Back, Home, …) | ✅ |
+| Tangkapan layar (MediaProjection) | Aliran video layar | ✅ (diminta saat pertama melihat) |
+| Kunci layar (device admin) | Mematikan layar dari web, **hanya di Android < 9** | Opsional |
+| Baterai tanpa batas | Menjaga service tetap hidup di latar belakang | Disarankan |
+| Notifikasi | Notifikasi foreground service selama streaming | Opsional |
+| Internet / status Wi-Fi | Server web lokal dan menampilkan alamat LAN | ✅ |
 
-vitRemote collects no data and never connects to the internet. The web page loads only the
-Roboto font and Material Symbols icons from Google Fonts. It works without them, but icons fall back to text.
+vitRemote tidak mengumpulkan data dan tidak pernah terhubung ke internet. Halaman web hanya
+memuat font Roboto dan ikon Material Symbols dari Google Fonts. Aplikasi tetap bekerja tanpa itu,
+hanya ikonnya berubah menjadi teks.
 
-## Performance & latency
+## Performa & latensi
 
-Measured on a Samsung Galaxy J7 Prime (Exynos 7870, Android 8.1) over Wi-Fi:
+Diukur pada Samsung Galaxy J7 Prime (Exynos 7870, Android 8.1) melalui Wi-Fi:
 
-| Stage | Time |
+| Tahap | Waktu |
 |---|---|
-| On-phone encode (480p / 720p) | ~20 ms / ~31 ms |
-| Network round trip | 3–9 ms |
-| Browser decode → display | ~1 ms |
-| Bandwidth, static screen | ≈ 0–2 KB/s |
-| Bandwidth, scrolling (480p60) | ≈ 100–250 KB/s |
+| Encode di ponsel (480p / 720p) | ~20 ms / ~31 ms |
+| Perjalanan data di jaringan | 3–9 ms |
+| Decode browser → tampil | ~1 ms |
+| Bandwidth, layar statis | ≈ 0–2 KB/s |
+| Bandwidth, saat scroll (480p60) | ≈ 100–250 KB/s |
 
-Key techniques:
+Teknik utama:
 
-- **Zero-copy capture**: the virtual display renders directly into the encoder's input surface.
-- **SPS rewrite**: the encoder's SPS is patched to declare `max_num_reorder_frames = 0`, so
-  decoders output every frame immediately instead of buffering ~10 frames (~250 ms).
-- **Live-edge playback**: 1 ms sample durations in MSE and `optimizeForLatency` in WebCodecs.
-- **Backpressure**: each viewer has its own send queue; when it backs up, P-frames are dropped
-  until the next keyframe, so latency never accumulates.
-- **Idle cost**: the encoder is torn down when nobody watches; blocking I/O keeps the server at ~0 % CPU.
+- **Tangkapan zero-copy**: virtual display merender langsung ke input surface encoder.
+- **Penulisan ulang SPS**: SPS dari encoder dipatch agar mendeklarasikan
+  `max_num_reorder_frames = 0`, sehingga decoder langsung mengeluarkan setiap frame alih-alih
+  menahan ~10 frame (~250 ms).
+- **Pemutaran di tepi langsung (live edge)**: durasi sampel 1 ms di MSE dan `optimizeForLatency`
+  di WebCodecs.
+- **Backpressure**: setiap penonton punya antrean kirim sendiri; saat antrean menumpuk, frame P
+  dibuang sampai keyframe berikutnya, jadi latensi tidak pernah menumpuk.
+- **Biaya saat menganggur**: encoder dimatikan bila tidak ada yang menonton; I/O blocking menjaga
+  server tetap di ~0 % CPU.
 
-## Building from source
+## Build dari sumber
 
-**Prerequisites:** Android Studio (or JDK 17+) and Android SDK Platform 37.
+**Prasyarat:** Android Studio (atau JDK 17+) dan Android SDK Platform 37.
 
 ```bash
 git clone https://github.com/vitvu/vitRemote.git
@@ -167,121 +172,124 @@ cd vitRemote
 ./gradlew assembleRelease        # Windows: gradlew.bat assembleRelease
 ```
 
-The APK is written to `app/build/outputs/apk/release/app-release.apk`.
+APK dihasilkan di `app/build/outputs/apk/release/app-release.apk`.
 
-> The release build type is signed with the debug key so it installs straight away.
-> Configure your own `signingConfig` before publishing to a store.
+> Build type release ditandatangani dengan debug key agar bisa langsung dipasang.
+> Atur `signingConfig` Anda sendiri sebelum mempublikasikan ke store.
 
-### Tests
+### Tes
 
 ```bash
-./gradlew testDebugUnitTest    # JVM unit tests, no device or emulator needed
+./gradlew testDebugUnitTest    # unit test JVM, tanpa perangkat atau emulator
 ./gradlew lintDebug            # Android Lint
 ```
 
-The suite drives the real protocol over a local socket and checks the parts that are easy to
-break silently:
+Rangkaian tes menjalankan protokol sungguhan lewat socket lokal dan memeriksa bagian yang mudah
+rusak tanpa terlihat:
 
-- `WebServerTest` — HTTP page (gzip and plain), 404s, PIN rejection, the RFC 6455 accept-key
-  vector, masked / 16-bit-length / fragmented client frames, ping-pong, the close handshake,
-  1009 on oversized messages, and the length encoding of server frames.
-- `SpsFixTest` — builds SPS bitstreams and parses the rewritten ones back: the bitstream
-  restriction is added, existing VUI fields survive, and malformed input is returned unchanged.
-- `DeviceInfoTest` — JSON encoding, including the escapes that would otherwise corrupt a message.
+- `WebServerTest` — halaman HTTP (gzip dan tanpa gzip), 404, penolakan PIN, vektor accept-key
+  RFC 6455, frame klien bermasker / panjang 16-bit / terfragmentasi, ping-pong, handshake close,
+  1009 untuk pesan kebesaran, serta encoding panjang frame dari server.
+- `SpsFixTest` — membangun bitstream SPS lalu mem-parse hasil penulisan ulangnya: batasan
+  bitstream ditambahkan, field VUI yang sudah ada tetap utuh, dan input rusak dikembalikan apa
+  adanya.
+- `DeviceInfoTest` — encoding JSON, termasuk escape yang bila salah akan merusak pesan.
 
-## Project structure
+## Struktur proyek
 
 ```
 app/src/main/
 ├── java/com/vvtool/vitremote/
-│   ├── MainActivity.kt        # Minimal Material 3 UI: status, address/PIN, permissions, device info
-│   ├── RemoteService.kt       # AccessibilityService: command handling, real-time gestures, JPEG fallback
-│   ├── CaptureService.kt      # MediaProjection → hardware H.264 encoder (foreground service)
-│   ├── ProjectionActivity.kt  # Transparent activity that requests screen-capture consent
-│   ├── WebServer.kt           # HTTP + WebSocket server (RFC 6455), per-viewer video queues
-│   ├── SpsFix.kt              # H.264 SPS rewriter (adds VUI bitstream_restriction)
-│   ├── Tls.kt                 # Self-signed TLS identity in the Android Keystore
-│   ├── DeviceInfo.kt          # Device information + tiny JSON encoder
-│   ├── AdminReceiver.kt       # Device admin (screen lock on Android < 9)
-│   └── Prefs.kt               # Port, PIN, LAN addresses
-├── assets/index.html          # Single-file web client (player, fMP4 muxer, controls)
-└── res/                       # Layouts, themes, accessibility & device-admin configs
+│   ├── MainActivity.kt        # UI Material 3 minimal: status, alamat/PIN, izin, info perangkat
+│   ├── RemoteService.kt       # AccessibilityService: penanganan perintah, gesture real-time, fallback JPEG
+│   ├── CaptureService.kt      # MediaProjection → encoder H.264 perangkat keras (foreground service)
+│   ├── ProjectionActivity.kt  # Activity transparan yang meminta izin tangkapan layar
+│   ├── WebServer.kt           # Server HTTP + WebSocket (RFC 6455), antrean video per penonton
+│   ├── SpsFix.kt              # Penulis ulang SPS H.264 (menambahkan VUI bitstream_restriction)
+│   ├── Tls.kt                 # Identitas TLS self-signed di Android Keystore
+│   ├── DeviceInfo.kt          # Informasi perangkat + encoder JSON kecil
+│   ├── AdminReceiver.kt       # Device admin (kunci layar di Android < 9)
+│   └── Prefs.kt               # Port, PIN, alamat LAN
+├── assets/index.html          # Klien web satu file (pemutar, muxer fMP4, kontrol)
+└── res/                       # Layout, tema, konfigurasi aksesibilitas & device admin
 
-app/src/test/java/com/vvtool/vitremote/   # JVM unit tests (protocol, SPS rewriter, JSON)
+app/src/test/java/com/vvtool/vitremote/   # Unit test JVM (protokol, penulis ulang SPS, JSON)
 ```
 
-## WebSocket protocol
+## Protokol WebSocket
 
-Endpoint: `ws://<phone>:<port>/ws?k=<PIN>` (or `wss://<phone>:<port+1>/ws?k=<PIN>`).
+Endpoint: `ws://<ponsel>:<port>/ws?k=<PIN>` (atau `wss://<ponsel>:<port+1>/ws?k=<PIN>`).
 
-**Client → phone** (text):
+**Klien → ponsel** (teks):
 
-| Command | Meaning |
+| Perintah | Arti |
 |---|---|
-| `V:width,kbps,fps` | Start / adjust the video stream (`width` 0 = stop) |
-| `d:x,y` · `m:x,y` · `u:x,y` | Finger down / move / up (coordinates 0–10000 of the screen) |
-| `t:x,y` · `l:x,y` · `s:x1,y1,x2,y2,ms` | Tap · long-press · swipe |
+| `V:width,kbps,fps` | Mulai / sesuaikan aliran video (`width` 0 = berhenti) |
+| `d:x,y` · `m:x,y` · `u:x,y` | Jari turun / bergerak / naik (koordinat 0–10000 dari layar) |
+| `t:x,y` · `l:x,y` · `s:x1,y1,x2,y2,ms` | Ketuk · tahan · geser |
 | `a:back\|home\|recents\|notif\|qs\|power\|lock\|shot` | Global action |
-| `P` | Power key: screen off / wake |
-| `v:up\|down\|mute` | Media volume |
-| `x:text` · `b` · `X` · `e` | Type · backspace · clear field · Enter |
-| `c` | Full-resolution screenshot (Android 11+) |
-| `i` · `p` | Device info · ping |
+| `P` | Tombol power: matikan / bangunkan layar |
+| `v:up\|down\|mute` | Volume media |
+| `x:text` · `b` · `X` · `e` | Ketik · backspace · kosongkan kolom · Enter |
+| `c` | Screenshot resolusi penuh (Android 11+) |
+| `i` · `p` | Info perangkat · ping |
 
-**Phone → client:** text messages are JSON (`{"t":"info",…}`, `{"t":"err","m":…}`).
-Binary messages start with a type byte:
+**Ponsel → klien:** pesan teks berupa JSON (`{"t":"info",…}`, `{"t":"err","m":…}`).
+Pesan biner diawali satu byte tipe:
 
-| Byte | Payload |
+| Byte | Muatan |
 |---|---|
-| `3` | H.264 config: `[width:u16][height:u16][SPS+PPS, Annex-B]` |
-| `4` | H.264 access unit: `[keyframe:u8][Annex-B data]` |
-| `1` | JPEG live frame (fallback without screen-capture permission) |
-| `2` | JPEG full-resolution screenshot |
+| `3` | Config H.264: `[width:u16][height:u16][SPS+PPS, Annex-B]` |
+| `4` | Access unit H.264: `[keyframe:u8][data Annex-B]` |
+| `1` | Frame JPEG langsung (fallback tanpa izin tangkapan layar) |
+| `2` | Screenshot JPEG resolusi penuh |
 
-## Security
+## Keamanan
 
-- Access requires the 6-digit PIN (regenerate it anytime in the app).
-- The server listens on the local network only, and only while the Accessibility Service is on
-  and **Web server** is enabled.
-- Plain `http` traffic is **not encrypted**. Use the HTTPS port or USB (`adb forward`) on networks you don't fully trust.
-- The HTTPS certificate is self-signed. Its private key is generated on the device and never
-  leaves the Android Keystore.
-- Never expose the port to the internet (no port forwarding on your router).
+- Akses memerlukan PIN 6 digit (bisa dibuat ulang kapan saja di aplikasi).
+- Server hanya mendengarkan di jaringan lokal, dan hanya selama Accessibility Service aktif serta
+  **Web server** diaktifkan.
+- Lalu lintas `http` biasa **tidak terenkripsi**. Gunakan port HTTPS atau USB (`adb forward`) pada
+  jaringan yang tidak sepenuhnya Anda percaya.
+- Sertifikat HTTPS bersifat self-signed. Kunci privatnya dibuat di perangkat dan tidak pernah
+  keluar dari Android Keystore.
+- Jangan pernah mengekspos port ke internet (jangan lakukan port forwarding di router).
 
-## Troubleshooting
+## Pemecahan masalah
 
-| Problem | Fix |
+| Masalah | Solusi |
 |---|---|
-| Status shows **Inactive** | Enable vitRemote in *Settings › Accessibility* (on some phones: *Installed apps*). |
-| Black screen in the browser | Tap **Start now** on the phone, or toggle **Screen capture** in the app. |
-| "Port busy" | Change the port in the app (1024–65535). |
-| Page doesn't load | Phone and computer must be on the same network. Some routers isolate Wi-Fi clients ("AP isolation"). |
-| Service stops after a while | Allow **Unrestricted battery** and lock the app in Recents (MIUI, One UI, ColorOS…). |
-| Typing does nothing | Tap a text field on the phone first so it has focus. |
-| Power button only opens the menu (Android < 9) | Grant **Screen lock** in the app. |
+| Status menunjukkan **Inactive** | Aktifkan vitRemote di *Settings › Accessibility* (di sebagian ponsel: *Installed apps*). |
+| Layar hitam di browser | Ketuk **Start now** di ponsel, atau matikan-nyalakan **Screen capture** di aplikasi. |
+| "Port busy" | Ganti port di aplikasi (1024–65535). |
+| Halaman tidak terbuka | Ponsel dan komputer harus di jaringan yang sama. Sebagian router mengisolasi klien Wi-Fi ("AP isolation"). |
+| Service berhenti setelah beberapa saat | Izinkan **Unrestricted battery** dan kunci aplikasi di Recents (MIUI, One UI, ColorOS…). |
+| Mengetik tidak berefek | Ketuk dulu kolom teks di ponsel agar mendapat fokus. |
+| Tombol power hanya membuka menu (Android < 9) | Berikan izin **Screen lock** di aplikasi. |
 
-## Contributing
+## Kontribusi
 
-Issues and pull requests are welcome.
+Issue dan pull request sangat diterima.
 
-1. Fork the repository and create a branch: `git checkout -b feature/my-change`
-2. Keep the app dependency-free and lightweight, and follow the existing Kotlin style.
-3. Build and test on a real device: `./gradlew assembleDebug`
-4. Open a pull request that describes the change and how you tested it.
+1. Fork repositori dan buat branch: `git checkout -b feature/my-change`
+2. Jaga aplikasi tetap tanpa dependensi dan ringan, serta ikuti gaya Kotlin yang sudah ada.
+3. Build dan uji di perangkat sungguhan: `./gradlew assembleDebug`
+4. Buka pull request yang menjelaskan perubahan dan cara Anda mengujinya.
 
-## Support the project
+## Dukung proyek
 
-If vitRemote is useful to you, consider buying me a coffee ☕
+Jika vitRemote bermanfaat untuk Anda, pertimbangkan untuk mentraktir saya kopi ☕
 
 [![Donate with PayPal](https://img.shields.io/badge/Donate-PayPal-00457C?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/vudinhviet)
 
-Starring ⭐ the repository also helps others find it.
+Memberi ⭐ pada repositori ini juga membantu orang lain menemukannya.
 
-## License
+## Lisensi
 
 Copyright © 2026 Vu Dinh Viet ([@vitvu](https://github.com/vitvu)).
 
-Released under the [MIT License](LICENSE). You may use, modify and distribute this software,
-provided the copyright notice and license text are included in all copies or substantial portions.
+Dirilis di bawah [MIT License](LICENSE). Anda boleh menggunakan, mengubah, dan menyebarkan
+perangkat lunak ini selama pemberitahuan hak cipta dan teks lisensi disertakan pada semua salinan
+atau bagian besarnya.
 
-*Android is a trademark of Google LLC. This project is not affiliated with or endorsed by Google.*
+*Android adalah merek dagang Google LLC. Proyek ini tidak berafiliasi dengan atau didukung oleh Google.*
