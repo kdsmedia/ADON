@@ -1,6 +1,7 @@
 package com.vvtool.vitremote
 
 import android.content.Context
+import androidx.core.content.edit
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import kotlin.random.Random
@@ -10,18 +11,18 @@ class Prefs(ctx: Context) {
 
     var port: Int
         get() = sp.getInt("port", 8080)
-        set(v) = sp.edit().putInt("port", v).apply()
+        set(v) = sp.edit { putInt("port", v) }
 
     var enabled: Boolean
         get() = sp.getBoolean("enabled", true)
-        set(v) = sp.edit().putBoolean("enabled", v).apply()
+        set(v) = sp.edit { putBoolean("enabled", v) }
 
     val pin: String
         get() = sp.getString("pin", null) ?: newPin()
 
     fun newPin(): String {
         val p = Random.nextInt(100000, 1000000).toString()
-        sp.edit().putString("pin", p).apply()
+        sp.edit { putString("pin", p) }
         return p
     }
 

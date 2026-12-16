@@ -9,7 +9,6 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -28,12 +27,14 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.DynamicColors
 import com.google.android.material.materialswitch.MaterialSwitch
+import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
@@ -97,7 +98,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val port = findViewById<EditText>(R.id.port)
-        port.setText(prefs.port.toString())
+        port.setText(String.format(Locale.US, "%d", prefs.port))
         port.setOnEditorActionListener { v, id, _ ->
             if (id == EditorInfo.IME_ACTION_DONE) { savePort(v as EditText); v.clearFocus() }
             false
@@ -111,7 +112,7 @@ class MainActivity : AppCompatActivity() {
     private fun savePort(et: EditText) {
         val p = et.text.toString().toIntOrNull()
         if (p == null || p !in 1024..65535) {
-            et.setText(prefs.port.toString())
+            et.setText(String.format(Locale.US, "%d", prefs.port))
             Toast.makeText(this, "Port: 1024–65535", Toast.LENGTH_SHORT).show()
         } else if (p != prefs.port) { prefs.port = p; restart() }
     }
@@ -129,14 +130,13 @@ class MainActivity : AppCompatActivity() {
         return s.split(':').any { ComponentName.unflattenFromString(it) == me }
     }
 
-    private fun batteryOk() = Build.VERSION.SDK_INT < 23 ||
+    private fun batteryOk() =
         (getSystemService(POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(packageName)
 
     @SuppressLint("BatteryLife")
     private fun requestBattery() {
-        if (Build.VERSION.SDK_INT < 23) return
         try {
-            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:$packageName".toUri()))
         } catch (_: Exception) {
             startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         }
@@ -178,7 +178,7 @@ class MainActivity : AppCompatActivity() {
         val rows = ArrayList<Pair<String, String>>()
         rows += "Model" to "${Build.MANUFACTURER} ${Build.MODEL}"
         rows += "Android" to "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
-        if (Build.VERSION.SDK_INT >= 23) rows += "Security patch" to Build.VERSION.SECURITY_PATCH
+        rows += "Security patch" to Build.VERSION.SECURITY_PATCH
         rows += "CPU" to "${Build.SUPPORTED_ABIS.firstOrNull() ?: "?"} · ${Runtime.getRuntime().availableProcessors()} cores"
 
         registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let { b ->

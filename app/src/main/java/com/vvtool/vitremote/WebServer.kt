@@ -1,6 +1,5 @@
 package com.vvtool.vitremote
 
-import android.util.Base64
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.InputStream
@@ -11,21 +10,49 @@ import java.net.Socket
 import java.security.MessageDigest
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.zip.GZIPOutputStream
+import javax.net.ssl.SSLServerSocketFactory
 
 /**
  * Minimal HTTP + WebSocket server (RFC 6455), no external libraries.
  * One thread per connection, blocking I/O => ~0% CPU while idle.
+ *
+ * Pure JVM (no Android APIs) so the protocol can be unit-tested on the host.
  */
 class WebServer(
     private val port: Int,
     private val pin: String,
     indexHtml: ByteArray,
     private val listener: Listener,
+    private val tls: SSLServerSocketFactory? = null,
 ) {
     interface Listener {
         fun onOpen(c: Client)
         fun onText(c: Client, msg: String)
         fun onClose(c: Client)
+    }
+
+    companion object {
+        /** Upper bound for a single client message; anything bigger drops the connection. */
+        private const val MAX_MESSAGE = 1_000_000
+
+        private const val B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+        /** Standard Base64 with padding (no line breaks), as required by the handshake. */
+        fun base64(d: ByteArray): String {
+            val sb = StringBuilder((d.size + 2) / 3 * 4)
+            var i = 0
+            while (i < d.size) {
+                val b0 = d[i].toInt() and 0xff
+                val b1 = if (i + 1 < d.size) d[i + 1].toInt() and 0xff else 0
+                val b2 = if (i + 2 < d.size) d[i + 2].toInt() and 0xff else 0
+                sb.append(B64[b0 shr 2])
+                sb.append(B64[((b0 and 3) shl 4) or (b1 shr 4)])
+                sb.append(if (i + 1 < d.size) B64[((b1 and 0x0f) shl 2) or (b2 shr 6)] else '=')
+                sb.append(if (i + 2 < d.size) B64[b2 and 0x3f] else '=')
+                i += 3
+            }
+            return sb.toString()
+        }
     }
 
     // Gzip the page once at startup to save bandwidth
@@ -43,7 +70,7 @@ class WebServer(
         ss.bind(InetSocketAddress(port), 16)
         servers.add(ss); acceptLoop(ss)
         try {
-            Tls.context?.serverSocketFactory?.createServerSocket()?.let { ts ->
+            tls?.createServerSocket()?.let { ts ->
                 ts.reuseAddress = true
                 ts.bind(InetSocketAddress(port + 1), 16)
                 servers.add(ts); acceptLoop(ts)
@@ -92,10 +119,9 @@ class WebServer(
                     respond(out, "401 Unauthorized", "text/plain", "Wrong PIN".toByteArray())
                     return s.close()
                 }
-                val accept = Base64.encodeToString(
+                val accept = base64(
                     MessageDigest.getInstance("SHA-1")
-                        .digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray()),
-                    Base64.NO_WRAP
+                        .digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray())
                 )
                 out.write(
                     ("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
@@ -148,8 +174,10 @@ class WebServer(
     private fun wsLoop(c: Client, inp: InputStream) {
         val hdr = ByteArray(8)
         val mask = ByteArray(4)
+        val msg = ByteArrayOutputStream()
         while (true) {
             readFully(inp, hdr, 2)
+            val fin = hdr[0].toInt() and 0x80 != 0
             val op = hdr[0].toInt() and 0x0F
             val masked = hdr[1].toInt() and 0x80 != 0
             var len = (hdr[1].toInt() and 0x7F).toLong()
@@ -160,13 +188,25 @@ class WebServer(
                 readFully(inp, hdr, 8)
                 len = 0; for (i in 0 until 8) len = (len shl 8) or (hdr[i].toLong() and 0xFF)
             }
-            if (len > 1_000_000) return
+            // Reject absurd lengths before allocating, and tell the client why
+            if (len < 0 || len > MAX_MESSAGE || msg.size() + len > MAX_MESSAGE) {
+                c.sendFrame(0x8, byteArrayOf(0x03, 0xF1.toByte())) // 1009: message too big
+                return
+            }
             if (masked) readFully(inp, mask, 4)
             val data = ByteArray(len.toInt())
             readFully(inp, data, data.size)
             if (masked) for (i in data.indices) data[i] = (data[i].toInt() xor mask[i and 3].toInt()).toByte()
             when (op) {
-                0x1 -> listener.onText(c, String(data, Charsets.UTF_8))
+                // Text, binary and continuation fragments share one message buffer: browsers are
+                // allowed to split a long paste across frames, and dropping the tail loses the text.
+                0x1, 0x2, 0x0 -> {
+                    msg.write(data)
+                    if (fin) {
+                        if (op != 0x2) listener.onText(c, String(msg.toByteArray(), Charsets.UTF_8))
+                        msg.reset()
+                    }
+                }
                 0x8 -> { c.sendFrame(0x8, ByteArray(0)); return }
                 0x9 -> c.sendFrame(0xA, data)
             }

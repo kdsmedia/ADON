@@ -30,7 +30,7 @@ object DeviceInfo {
         m["device"] = Build.DEVICE
         m["android"] = Build.VERSION.RELEASE
         m["sdk"] = Build.VERSION.SDK_INT
-        m["patch"] = if (Build.VERSION.SDK_INT >= 23) Build.VERSION.SECURITY_PATCH else ""
+        m["patch"] = Build.VERSION.SECURITY_PATCH
 
         val bat = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         if (bat != null) {

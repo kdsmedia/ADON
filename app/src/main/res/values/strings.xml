@@ -2,4 +2,14 @@
     <string name="app_name">vitRemote</string>
     <string name="service_label">vitRemote remote control</string>
     <string name="service_desc">Lets you view and control this phone from a web browser on your local network: navigation keys, volume, screenshots, tap and swipe, and text input. The server only runs while this service is on and requires a PIN.</string>
+    <string name="new_pin">New PIN</string>
+    <string name="section_permissions">Permissions</string>
+    <string name="section_server">Server</string>
+    <string name="section_device">Device</string>
+    <string name="permission_accessibility">Accessibility</string>
+    <string name="permission_capture">Screen capture</string>
+    <string name="permission_lock">Screen lock</string>
+    <string name="permission_battery">Unrestricted battery</string>
+    <string name="server_enabled">Web server</string>
+    <string name="server_port">Port</string>
 </resources>

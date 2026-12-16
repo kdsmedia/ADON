@@ -79,7 +79,8 @@ class CaptureService : Service() {
         val code = intent?.getIntExtra("code", 0) ?: 0
         @Suppress("DEPRECATION")
         val data = intent?.getParcelableExtra<Intent>("data")
-        if (data == null || projection != null) return START_NOT_STICKY
+        if (data == null) { stopSelf(); return START_NOT_STICKY }
+        if (projection != null) return START_NOT_STICKY
         val mpm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val p = try { mpm.getMediaProjection(code, data) } catch (_: Exception) { null }
         if (p == null) { stopSelf(); return START_NOT_STICKY }
@@ -182,7 +183,7 @@ class CaptureService : Service() {
             // Repeat the last frame every 40 ms while idle: tiny P-frames that push the newest image
             // through encoder/decoder pipelines immediately instead of waiting for the next change
             setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 40_000)
-            if (Build.VERSION.SDK_INT >= 23) setInteger(MediaFormat.KEY_PRIORITY, 0) // realtime
+            setInteger(MediaFormat.KEY_PRIORITY, 0) // realtime
             if (Build.VERSION.SDK_INT >= 29) setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, fps.toFloat())
             if (Build.VERSION.SDK_INT >= 30) setInteger(MediaFormat.KEY_LATENCY, 1)
             if (profile) setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)

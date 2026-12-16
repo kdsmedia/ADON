@@ -17,6 +17,8 @@ import android.os.SystemClock
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.annotation.RequiresApi
+import androidx.core.graphics.scale
 import java.io.ByteArrayOutputStream
 import java.util.zip.CRC32
 
@@ -82,7 +84,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         if (!prefs.enabled) return
         try {
             val html = assets.open("index.html").use { it.readBytes() }
-            server = WebServer(prefs.port, prefs.pin, html, this).also { it.start() }
+            server = WebServer(prefs.port, prefs.pin, html, this, Tls.context?.serverSocketFactory).also { it.start() }
             lastError = null
         } catch (e: Exception) {
             server = null
@@ -112,7 +114,9 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         if (msg.isEmpty()) return
         val arg = if (msg.length > 2) msg.substring(2) else ""
         try {
-            if (msg[0] in "atlse") typedText = null // focus/content may change
+            // Anything that can move focus or change content invalidates the cached text.
+            // 'x'/'b' continue typing, 'i'/'p' are polls and must not break a typing session.
+            if (msg[0] != 'x' && msg[0] != 'b' && msg[0] != 'i' && msg[0] != 'p') typedText = null
             when (msg[0]) {
                 'a' -> globalAct(c, arg)
                 't' -> { val p = nums(arg); gesture(p[0], p[1], p[0], p[1], 40) }
@@ -236,12 +240,10 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         }
         if (n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)) {
             typedText = next; typedAt = now
-            if (Build.VERSION.SDK_INT >= 18) {
-                n.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
-                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, next.length)
-                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, next.length)
-                })
-            }
+            n.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, next.length)
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, next.length)
+            })
         } else err(c, "Could not type into this field")
     }
 
@@ -369,9 +371,15 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         if (gPending.isNotEmpty()) { gLastX = gPending[gPending.size - 2]; gLastY = gPending[gPending.size - 1] }
         gPending.clear()
         val dur = (SystemClock.uptimeMillis() - gSegAt).coerceIn(8, 200)
-        val s = gStroke!!.continueStroke(path, 0, dur, !gUp)
-        if (gUp) gActive = false
-        dispatchStroke(s)
+        try {
+            val s = gStroke!!.continueStroke(path, 0, dur, !gUp)
+            if (gUp) gActive = false
+            dispatchStroke(s)
+        } catch (_: Exception) {
+            // The system dropped the stroke (a physical touch, a rotation, a cancelled gesture):
+            // reset instead of letting the exception kill the accessibility service.
+            gActive = false; gInFlight = false; gStroke = null
+        }
     }
 
     private fun dispatchStroke(s: GestureDescription.StrokeDescription) {
@@ -421,26 +429,32 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         })
     }
 
+    @RequiresApi(Build.VERSION_CODES.R)
     private fun processShot(res: ScreenshotResult) {
+        // ScreenshotResult has no close(): the hardware buffer is the only resource to release,
+        // and it must be closed even if wrapping the bitmap fails.
         val hb = res.hardwareBuffer
-        val hw = Bitmap.wrapHardwareBuffer(hb, res.colorSpace)
-        val bmp = hw?.copy(Bitmap.Config.ARGB_8888, false)
-        hb.close(); hw?.recycle()
-        if (bmp == null) return
+        try {
+            val hw = Bitmap.wrapHardwareBuffer(hb, res.colorSpace)
+            val bmp = hw?.copy(Bitmap.Config.ARGB_8888, false)
+            hw?.recycle()
+            if (bmp == null) return
 
-        if (fullWaiters.isNotEmpty()) {
-            val data = jpeg(bmp, 88, 2)
-            fullWaiters.forEach { it.sendBin(data) }
-            fullWaiters.clear()
+            if (fullWaiters.isNotEmpty()) {
+                val data = jpeg(bmp, 88, 2)
+                fullWaiters.forEach { it.sendBin(data) }
+                fullWaiters.clear()
+            }
+            val w = if (jpegLive()) liveClients().maxOf { it.liveWidth } else 0
+            if (w > 0) {
+                val tw = minOf(w, bmp.width)
+                val scaled = bmp.scale(tw, bmp.height * tw / bmp.width)
+                broadcastLive(jpeg(scaled, 55, 1))
+                if (scaled !== bmp) scaled.recycle()
+            }
+            bmp.recycle()
+        } finally {
+            hb.close()
         }
-        val w = if (jpegLive()) liveClients().maxOf { it.liveWidth } else 0
-        if (w > 0) {
-            val tw = minOf(w, bmp.width)
-            val scaled = if (tw == bmp.width) bmp
-            else Bitmap.createScaledBitmap(bmp, tw, bmp.height * tw / bmp.width, true)
-            broadcastLive(jpeg(scaled, 55, 1))
-            if (scaled !== bmp) scaled.recycle()
-        }
-        bmp.recycle()
     }
 }
