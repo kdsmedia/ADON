@@ -1,0 +1,86 @@
+=====================================================================
+ ADON / PHONESET — RULES UNTUK FIREBASE
+ Project : altomedia-8f793  (panel admin.html — Realtime Database)
+           cineprompt-8a29c (aplikasi ADON — Firestore)
+=====================================================================
+
+=====================================================================
+ BAGIAN 1 — REALTIME DATABASE  (WAJIB untuk admin.html)
+ Firebase Console > Realtime Database > tab "Rules" > paste > Publish
+=====================================================================
+
+{
+  "rules": {
+    "phoneset": {
+      "users": {
+        ".read": "auth != null && auth.token.email === 'appsidhanie@gmail.com'",
+        "$uid": {
+          ".read": "auth != null && (auth.uid === $uid || auth.token.email === 'appsidhanie@gmail.com')",
+          ".write": "auth != null && (auth.uid === $uid || auth.token.email === 'appsidhanie@gmail.com')"
+        }
+      }
+    }
+  }
+}
+
+Catatan:
+- Panel membaca phoneset/users/<uid>/devices/<deviceId>/...
+- Admin (appsidhanie@gmail.com) boleh membaca SEMUA pengguna.
+- Setiap pengguna hanya bisa membaca/menulis subtree miliknya sendiri.
+- Semua path lain di database ini tertutup otomatis (tidak ada aturan = ditolak).
+
+
+=====================================================================
+ BAGIAN 2 — FIRESTORE  (WAJIB untuk aplikasi ADON)
+ Firebase Console > Firestore Database > tab "Rules" > paste > Publish
+=====================================================================
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn() && request.auth.token.email == 'appsidhanie@gmail.com';
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if signedIn() && request.auth.uid == uid;
+      allow update: if isAdmin() || (signedIn() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+             ['email', 'name', 'photo', 'model', 'android', 'sdk',
+              'online', 'serving', 'lastSeen', 'role']));
+      allow delete: if isAdmin();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
+
+
+=====================================================================
+ CATATAN LOGIN PANEL (tanpa password)
+=====================================================================
+
+1. Panel admin.html sekarang masuk tanpa password:
+   - Tombol MASUK        : login Google (popup), akun apa pun.
+   - Tombol Kirim tautan : mengirim tautan masuk ke email (passwordless).
+
+2. Aktifkan metodenya di Firebase Console > Authentication > Sign-in method:
+   - "Google"     -> untuk tombol MASUK
+   - "Email link" -> untuk tombol Kirim tautan masuk
+   (Email/Password tidak diperlukan lagi.)
+
+3. Domain tempat admin.html di-host harus terdaftar di
+   Authentication > Settings > Authorized domains (mis. kdsmedia.github.io).
+   Kalau panel dibuka lewat file:// atau IP lokal, Google menolak login.
+
+4. Akun admin (appsidhanie@gmail.com) otomatis masuk ke layar admin panel.
+   Akun lain masuk ke dashboard "Perangkat Saya".

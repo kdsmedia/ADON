@@ -23,5 +23,10 @@ service cloud.firestore {
               'online', 'serving', 'lastSeen', 'role']));
       allow delete: if isAdmin();
     }
+
+    // Everything else stays closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
   }
 }

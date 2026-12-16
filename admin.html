@@ -595,16 +595,15 @@
         <label>Email</label>
         <input type="email" id="login-email" class="input-field" placeholder="nama@email.com" autocomplete="email">
       </div>
-      <div class="input-group">
-        <label>Password</label>
-        <input type="password" id="login-pin" class="input-field" placeholder="Masukkan password">
-      </div>
       <div id="login-error" class="error-msg"></div>
       <button class="btn btn-green" id="btn-masuk" style="margin-top:8px">
         <i class="fa-solid fa-right-to-bracket"></i> MASUK
       </button>
+      <button class="btn" id="btn-email-link" style="margin-top:10px;background:rgba(255,255,255,0.08);color:#dddddd;border:1px solid rgba(255,255,255,0.12)">
+        <i class="fa-solid fa-envelope"></i> Kirim tautan masuk ke email
+      </button>
       <div style="text-align:center;margin-top:14px;color:#aaa;font-size:0.85rem">
-        Belum punya akun? <span class="register-link" style="display:inline;margin:0" onclick="showScreen('screen-register')">Daftar</span>
+        Tanpa password · masuk dengan akun Google Anda
       </div>
     </div>
     <div class="card" style="margin:12px 16px;background:linear-gradient(135deg,#1e0a35,#0d0020);border:1px solid #22c55e44;border-radius:18px;padding:16px">
@@ -1352,6 +1351,14 @@ function getAuthErrorMsg(code) {
     'auth/too-many-requests': 'Terlalu banyak percobaan. Coba lagi nanti.',
     'auth/network-request-failed': 'Gagal terhubung ke jaringan',
     'auth/cancelled-popup-request': '',
+    'auth/popup-closed-by-user': 'Jendela login ditutup sebelum selesai',
+    'auth/popup-blocked': 'Popup diblokir browser. Izinkan popup lalu coba lagi.',
+    'auth/operation-not-allowed': 'Metode login ini belum diaktifkan di Firebase Console',
+    'auth/unauthorized-domain': 'Domain halaman ini belum diizinkan di Firebase Console',
+    'auth/account-exists-with-different-credential': 'Email ini sudah terdaftar dengan metode login lain',
+    'auth/invalid-action-code': 'Tautan masuk sudah dipakai atau kedaluwarsa',
+    'auth/expired-action-code': 'Tautan masuk sudah kedaluwarsa',
+    'auth/missing-email': 'Isi email terlebih dahulu',
   };
   return map[code] || 'Terjadi kesalahan. Coba lagi.';
 }
@@ -1369,21 +1376,60 @@ async function saveUserProfile(user, extraName) {
 // AUTH — EMAIL / PASSWORD
 // ============================================================
 document.getElementById('btn-masuk').onclick = async function() {
-  const email = document.getElementById('login-email').value.trim();
-  const password = document.getElementById('login-pin').value;
   const errEl = document.getElementById('login-error');
   errEl.textContent = '';
-  if (!email || !password) { errEl.textContent = 'Email dan password wajib diisi'; return; }
   this.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Memuat...';
   this.disabled = true;
   try {
-    await auth.signInWithEmailAndPassword(email, password);
+    const provider = new firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    await auth.signInWithPopup(provider);
   } catch(e) {
     errEl.textContent = getAuthErrorMsg(e.code);
+  } finally {
     this.innerHTML = '<i class="fa-solid fa-right-to-bracket"></i> MASUK';
     this.disabled = false;
   }
 };
+
+// Login tanpa password: kirim tautan masuk ke email
+document.getElementById('btn-email-link').onclick = async function() {
+  const email = document.getElementById('login-email').value.trim();
+  const errEl = document.getElementById('login-error');
+  errEl.textContent = '';
+  if (!email) { errEl.textContent = 'Isi email dulu'; return; }
+  this.disabled = true;
+  try {
+    await auth.sendSignInLinkToEmail(email, {
+      url: location.href.split('#')[0].split('?')[0],
+      handleCodeInApp: true
+    });
+    localStorage.setItem('phonesetEmailForSignIn', email);
+    errEl.style.color = '#7ef0a6';
+    errEl.textContent = 'Tautan masuk dikirim ke ' + email + '. Buka tautan itu di browser ini.';
+  } catch(e) {
+    errEl.textContent = getAuthErrorMsg(e.code);
+  } finally {
+    this.disabled = false;
+  }
+};
+
+// Selesaikan login bila halaman dibuka dari tautan email
+(function completeEmailLink() {
+  if (!auth.isSignInWithEmailLink(window.location.href)) return;
+  let email = localStorage.getItem('phonesetEmailForSignIn');
+  if (!email) email = prompt('Konfirmasi email Anda untuk menyelesaikan masuk:') || '';
+  if (!email) return;
+  auth.signInWithEmailLink(email, window.location.href)
+    .then(() => {
+      localStorage.removeItem('phonesetEmailForSignIn');
+      history.replaceState(null, '', window.location.href.split('?')[0]);
+    })
+    .catch(e => {
+      const errEl = document.getElementById('login-error');
+      if (errEl) errEl.textContent = getAuthErrorMsg(e.code);
+    });
+})();
 
 document.getElementById('btn-daftar').onclick = async function() {
   const name = document.getElementById('reg-name').value.trim();
