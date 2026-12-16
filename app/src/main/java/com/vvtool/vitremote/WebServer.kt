@@ -35,6 +35,9 @@ class WebServer(
         /** Upper bound for a single client message; anything bigger drops the connection. */
         private const val MAX_MESSAGE = 1_000_000
 
+        /** A phone has no business holding hundreds of sockets; a buggy client must not kill it. */
+        private const val MAX_CONNECTIONS = 32
+
         private const val B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
         /** Standard Base64 with padding (no line breaks), as required by the handshake. */
@@ -62,6 +65,7 @@ class WebServer(
 
     val clients = CopyOnWriteArrayList<Client>()
     private val servers = ArrayList<ServerSocket>()
+    private val active = java.util.concurrent.atomic.AtomicInteger()
 
     /** http on [port]; https on port+1 (secure context => WebCodecs, lowest latency). */
     fun start() {
@@ -81,8 +85,21 @@ class WebServer(
     private fun acceptLoop(ss: ServerSocket) {
         Thread({
             while (!ss.isClosed) {
-                val s = try { ss.accept() } catch (_: Exception) { break }
-                Thread({ handle(s) }, "vit-conn").apply { isDaemon = true }.start()
+                val s = try { ss.accept() } catch (_: Exception) {
+                    if (ss.isClosed) break
+                    // A failed TLS handshake (someone opened the https port with http://) must
+                    // not kill the listener for the rest of the session; back off a little so a
+                    // persistent error cannot spin the CPU.
+                    Thread.sleep(50); continue
+                }
+                if (active.incrementAndGet() > MAX_CONNECTIONS) {
+                    active.decrementAndGet()
+                    try { s.close() } catch (_: Exception) {}
+                    continue
+                }
+                Thread({
+                    try { handle(s) } finally { active.decrementAndGet() }
+                }, "vit-conn").apply { isDaemon = true }.start()
             }
         }, "vit-accept").apply { isDaemon = true }.start()
     }
@@ -97,6 +114,7 @@ class WebServer(
     private fun handle(s: Socket) {
         try {
             s.tcpNoDelay = true
+            s.keepAlive = true
             s.soTimeout = 15000
             val inp = s.getInputStream().buffered(8192)
             val out = s.getOutputStream()

@@ -271,11 +271,13 @@ function pos(e){
  const el=cur(),nw=el.videoWidth||el.naturalWidth||el.width||1,nh=el.videoHeight||el.naturalHeight||el.height||1,r=scr.getBoundingClientRect(),
   s=Math.min(r.width/nw,r.height/nh),w=nw*s,h=nh*s,l=r.left+(r.width-w)/2,t=r.top+(r.height-h)/2;
  return[Math.round(Math.min(1,Math.max(0,(e.clientX-l)/w))*1e4),Math.round(Math.min(1,Math.max(0,(e.clientY-t)/h))*1e4),e.clientX,e.clientY]}
-let down=null,mv=null,raf=0,wheelT=0;
-scr.addEventListener('pointerdown',e=>{if(e.button)return;e.preventDefault();scr.setPointerCapture(e.pointerId);const p=pos(e);down=[...p,performance.now()];
+let down=null,mv=null,raf=0,wheelT=0,mvAt=0;
+scr.addEventListener('pointerdown',e=>{if(e.button||!showMode.m)return;e.preventDefault();scr.setPointerCapture(e.pointerId);const p=pos(e);down=[...p,performance.now()];
  if(info.touch)send(`d:${p[0]},${p[1]}`)});
-scr.addEventListener('pointermove',e=>{if(!down||!info.touch)return;mv=pos(e);
- send(`m:${mv[0]},${mv[1]}`)});
+scr.addEventListener('pointermove',e=>{if(!down||!info.touch)return;
+ // ~60 positions/s is plenty for a smooth drag; every raw event would flood the socket
+ const n=performance.now();if(n-mvAt<16)return;mvAt=n;
+ mv=pos(e);send(`m:${mv[0]},${mv[1]}`)});
 scr.addEventListener('pointerup',e=>{if(!down)return;const p=pos(e);
  if(info.touch)send(`u:${p[0]},${p[1]}`);
  else{const dt=Math.round(performance.now()-down[4]),moved=Math.hypot(p[2]-down[2],p[3]-down[3])>8;

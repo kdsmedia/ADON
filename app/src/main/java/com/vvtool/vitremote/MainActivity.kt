@@ -106,7 +106,7 @@ class MainActivity : AppCompatActivity() {
         port.setOnFocusChangeListener { v, has -> if (!has) savePort(v as EditText) }
     }
 
-    override fun onResume() { super.onResume(); ui.post(tick) }
+    override fun onResume() { super.onResume(); ui.removeCallbacks(tick); ui.post(tick) }
     override fun onPause() { super.onPause(); ui.removeCallbacks(tick) }
 
     private fun savePort(et: EditText) {

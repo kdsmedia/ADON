@@ -168,7 +168,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
     private fun captureMode() = when {
         CaptureService.instance != null -> "H.264 video"
         Build.VERSION.SDK_INT >= 30 -> "JPEG (enable Screen capture for video)"
-        else -> "Needs Screen capture permission"
+        else -> "Not supported below Android 11"
     }
 
     private fun info(): String {

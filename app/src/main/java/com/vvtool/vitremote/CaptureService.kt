@@ -193,9 +193,12 @@ class CaptureService : Service() {
             override fun onInputBufferAvailable(codec: MediaCodec, index: Int) {}
 
             override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {
+                // Most encoders put SPS and PPS in separate csd buffers, but some (several
+                // Qualcomm and Samsung builds) put both NALs in csd-0 only. Requiring csd-1
+                // silently produced no config at all => the viewer never got a picture.
                 val sps = format.getByteBuffer("csd-0") ?: return
-                val pps = format.getByteBuffer("csd-1") ?: return
-                setConfig(w, hh, bytes(sps) + bytes(pps))
+                val pps = format.getByteBuffer("csd-1")
+                setConfig(w, hh, if (pps != null) bytes(sps) + bytes(pps) else bytes(sps))
             }
 
             override fun onOutputBufferAvailable(codec: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {

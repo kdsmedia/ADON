@@ -170,6 +170,23 @@ The APK is written to `app/build/outputs/apk/release/app-release.apk`.
 > The release build type is signed with the debug key so it installs straight away.
 > Configure your own `signingConfig` before publishing to a store.
 
+### Tests
+
+```bash
+./gradlew testDebugUnitTest    # JVM unit tests, no device or emulator needed
+./gradlew lintDebug            # Android Lint
+```
+
+The suite drives the real protocol over a local socket and checks the parts that are easy to
+break silently:
+
+- `WebServerTest` — HTTP page (gzip and plain), 404s, PIN rejection, the RFC 6455 accept-key
+  vector, masked / 16-bit-length / fragmented client frames, ping-pong, the close handshake,
+  1009 on oversized messages, and the length encoding of server frames.
+- `SpsFixTest` — builds SPS bitstreams and parses the rewritten ones back: the bitstream
+  restriction is added, existing VUI fields survive, and malformed input is returned unchanged.
+- `DeviceInfoTest` — JSON encoding, including the escapes that would otherwise corrupt a message.
+
 ## Project structure
 
 ```
@@ -187,6 +204,8 @@ app/src/main/
 │   └── Prefs.kt               # Port, PIN, LAN addresses
 ├── assets/index.html          # Single-file web client (player, fMP4 muxer, controls)
 └── res/                       # Layouts, themes, accessibility & device-admin configs
+
+app/src/test/java/com/vvtool/vitremote/   # JVM unit tests (protocol, SPS rewriter, JSON)
 ```
 
 ## WebSocket protocol
