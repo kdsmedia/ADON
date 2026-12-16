@@ -127,6 +127,39 @@ web-nya sendiri.
 > dipasang di halaman web karena Google hanya mengizinkan origin berupa domain HTTPS, bukan
 > `http://IP-lokal`.
 
+## Jembatan panel (admin.html)
+
+Aplikasi dan panel web memakai **satu project Firebase: `altomedia-8f793`**, sehingga `uid` akun
+Google di aplikasi sama dengan `uid` di panel. Setiap perangkat menulis dirinya ke
+`phoneset/users/<uid>/devices/<deviceId>/` — struktur yang dibaca `admin.html`.
+
+| Node | Isi |
+|---|---|
+| `info` | model, brand, Android, baterai, IP, port, `lastSeen` (tiap 30 detik) |
+| `contacts` / `sms` / `calls` | kontak, SMS per thread, log panggilan |
+| `gallery` / `files/<folder>` | media dan file perangkat (URL muncul setelah diunggah) |
+| `location` | lat, lng, akurasi, timestamp |
+| `screenshots` / `camera_results` | hasil screenshot dan foto kamera |
+| `commands/<id>` | perintah dari panel; perangkat menulis `status: done` + `result` |
+
+Perintah yang dijalankan: `backup`, `screen` (on/off/lock/screenshot), `ringtone`, `ring_mode`,
+`get_location`, `lock_app`, `send_sms`, `add/update/delete_contact`, `delete_sms`, `delete_call`,
+`sync_files`, `request_file`, `delete_file`, `upload_gallery`, `delete_gallery`,
+`camera` (foto depan/belakang), `wipe`.
+
+Belum didukung: rekaman video kamera, dan `wipe` pada perangkat yang bukan *device owner*.
+
+### Yang harus disiapkan (sekali)
+
+1. Firebase Console project `altomedia-8f793`: aktifkan **Google** sign-in, **Realtime Database**,
+   **Firestore**, dan **Storage**.
+2. Tempel aturan dari [`RULES.txt`](RULES.txt) di ketiga tab Rules (RTDB, Firestore, Storage).
+3. Jika API key dibatasi per paket, tambahkan `com.altomedia.adon` + SHA-1 rilis
+   `FF:16:8B:6B:DD:CE:EA:3A:6C:D8:44:3A:35:B4:2F:DE:5D:F9:19:A9`.
+4. Di aplikasi: login Google, lalu tekan **Give** pada baris *Panel access* untuk memberi izin
+   kontak, SMS, lokasi, dan kamera. Baris **Panel** di daftar perangkat menunjukkan
+   `connected` bila jembatan sudah jalan.
+
 ## Penggunaan
 
 1. Di aplikasi, pastikan status menunjukkan **Ready**, lalu catat alamat dan PIN, misalnya

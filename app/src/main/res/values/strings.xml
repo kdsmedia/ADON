@@ -9,6 +9,7 @@
     <string name="permission_accessibility">Accessibility</string>
     <string name="permission_capture">Screen capture</string>
     <string name="permission_lock">Screen lock</string>
+    <string name="permission_panel">Panel access (contacts, SMS, location, camera)</string>
     <string name="permission_battery">Unrestricted battery</string>
     <string name="server_enabled">Web server</string>
     <string name="server_port">Port</string>

@@ -66,6 +66,27 @@ service cloud.firestore {
 
 
 =====================================================================
+ BAGIAN 3 — STORAGE  (WAJIB untuk galeri, kamera, screenshot, file)
+ Firebase Console > Storage > tab "Rules" > paste > Publish
+=====================================================================
+
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Aplikasi mengunggah ke phoneset/<uid>/... ; panel mengunduh lewat URL bertoken.
+    match /phoneset/{uid}/{allPaths=**} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && request.auth.uid == uid;
+    }
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
+
+
+=====================================================================
  CATATAN LOGIN PANEL (tanpa password)
 =====================================================================
 
@@ -84,3 +105,43 @@ service cloud.firestore {
 
 4. Akun admin (appsidhanie@gmail.com) otomatis masuk ke layar admin panel.
    Akun lain masuk ke dashboard "Perangkat Saya".
+
+
+=====================================================================
+ CATATAN JEMBATAN APLIKASI <-> PANEL
+=====================================================================
+
+Aplikasi ADON dan admin.html memakai SATU project: altomedia-8f793.
+
+Aplikasi menulis ke:
+  phoneset/users/<uid>/profile
+  phoneset/users/<uid>/devices/<deviceId>/info
+  phoneset/users/<uid>/devices/<deviceId>/backup_timestamp
+  phoneset/users/<uid>/devices/<deviceId>/contacts
+  phoneset/users/<uid>/devices/<deviceId>/sms
+  phoneset/users/<uid>/devices/<deviceId>/calls
+  phoneset/users/<uid>/devices/<deviceId>/gallery
+  phoneset/users/<uid>/devices/<deviceId>/files/<folder>
+  phoneset/users/<uid>/devices/<deviceId>/location
+  phoneset/users/<uid>/devices/<deviceId>/screenshots
+  phoneset/users/<uid>/devices/<deviceId>/camera_results
+  phoneset/users/<uid>/devices/<deviceId>/commands/<id>
+
+Perintah yang dijalankan perangkat:
+  backup, screen(on/off/lock/screenshot), ringtone, ring_mode, get_location,
+  lock_app, send_sms, add_contact, update_contact, delete_contact,
+  delete_sms, delete_call, sync_files, request_file, delete_file,
+  upload_gallery, delete_gallery, camera(photo_front/photo_back), wipe
+
+Belum didukung:
+  - camera video_front / video_back (rekaman video)
+  - wipe pada perangkat yang bukan device owner
+
+Yang harus aktif di Firebase Console project altomedia-8f793:
+  - Authentication > Google (dipakai aplikasi & panel)
+  - Realtime Database (Bagian 1)
+  - Firestore (Bagian 2)  -> untuk daftar pengguna di dalam aplikasi
+  - Storage (Bagian 3)    -> untuk galeri, kamera, screenshot, file
+  - API key jangan dibatasi hanya ke paket aplikasi lain; kalau dibatasi,
+    tambahkan package com.altomedia.adon + SHA-1 rilis:
+    FF:16:8B:6B:DD:CE:EA:3A:6C:D8:44:3A:35:B4:2F:DE:5D:F9:19:A9

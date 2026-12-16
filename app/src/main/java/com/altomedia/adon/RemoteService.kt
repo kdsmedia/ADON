@@ -62,6 +62,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         instance = this
         prefs = Prefs(this)
         applyConfig()
+        Bridge.start(this)
         heartbeat()
     }
 

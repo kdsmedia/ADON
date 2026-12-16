@@ -5,12 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
-import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.google.android.gms.auth.api.signin.GoogleSignInOptions
-import com.google.android.gms.common.api.ApiException
+import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.OAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
@@ -36,7 +34,6 @@ data class UserRow(
  * not only by this class.
  */
 object Cloud {
-    const val RC_SIGN_IN = 1002
     private const val TAG = "Cloud"
     private const val COLLECTION = "users"
     private const val TOUCH_INTERVAL = 30_000L
@@ -68,54 +65,33 @@ object Cloud {
     val isAdmin: Boolean get() = Auth.isAdmin(email)
 
     fun signIn(activity: Activity, onError: (String) -> Unit) {
-        try {
-            val options = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-                .requestIdToken(activity.getString(R.string.default_web_client_id))
-                .requestEmail()
-                .build()
-            activity.startActivityForResult(
-                GoogleSignIn.getClient(activity, options).signInIntent,
-                RC_SIGN_IN,
-            )
-        } catch (e: Exception) {
-            Log.w(TAG, "Cannot start Google sign-in", e)
-            onError("Google sign-in is unavailable on this device")
+        if (!Firebase.init(activity)) {
+            onError("Firebase tidak bisa diinisialisasi")
+            return
         }
-    }
-
-    fun onSignInResult(data: Intent?, onError: (String) -> Unit) {
-        val auth = auth ?: return onError("Firebase is not configured")
+        val a = auth ?: run { onError("Firebase Auth tidak tersedia"); return }
         try {
-            val account = GoogleSignIn.getSignedInAccountFromIntent(data)
-                .getResult(ApiException::class.java)
-            val credential = GoogleAuthProvider.getCredential(account?.idToken, null)
-            auth.signInWithCredential(credential).addOnCompleteListener { task ->
-                if (!task.isSuccessful) {
-                    Log.w(TAG, "signInWithCredential failed", task.exception)
-                    onError(task.exception?.message ?: "Sign-in failed")
-                }
-            }
-        } catch (e: ApiException) {
-            Log.w(TAG, "Google sign-in failed, status ${e.statusCode}", e)
-            onError(
-                if (e.statusCode == 10) {
-                    "Sign-in rejected: add this app's SHA-1 to the Firebase project"
-                } else {
-                    "Google sign-in failed (${e.statusCode})"
-                },
-            )
+            // The provider flow runs the same OAuth page the web panel uses, so no Android
+            // OAuth client id is needed in the app.
+            val provider = OAuthProvider.newBuilder("google.com")
+                .addCustomParameter("prompt", "select_account")
+                .build()
+            a.startActivityForSignInWithProvider(activity, provider)
+                .addOnFailureListener { e -> onError(signInMessage(e)) }
+        } catch (e: Exception) {
+            onError(signInMessage(e))
         }
     }
 
     fun signOut(ctx: Context) {
         markOffline()
         auth?.signOut()
-        try {
-            val options = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN).build()
-            GoogleSignIn.getClient(ctx.applicationContext, options).signOut()
-        } catch (e: Exception) {
-            Log.w(TAG, "Google sign-out failed", e)
-        }
+    }
+
+    private fun signInMessage(e: Exception): String = when {
+        e is FirebaseNetworkException -> "Tidak ada koneksi internet"
+        e.message?.contains("10") == true -> "Login Google belum aktif di Firebase Console"
+        else -> e.message ?: "Login gagal"
     }
 
     /** Publishes this device to the registry; throttled so the 2 s UI tick cannot spam Firestore. */

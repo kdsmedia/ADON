@@ -6,8 +6,10 @@ import android.app.admin.DevicePolicyManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
+import android.Manifest
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.drawable.GradientDrawable
 import android.os.BatteryManager
 import android.os.Build
@@ -28,6 +30,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
@@ -69,6 +72,7 @@ class MainActivity : AppCompatActivity() {
     private var selfReg: ListenerRegistration? = null
     private var shownBlocked: Boolean? = null
     private val authListener = FirebaseAuth.AuthStateListener { refreshAuth() }
+    private val panelPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
     private val ui = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() { refresh(); ui.postDelayed(this, 2000) }
@@ -147,18 +151,12 @@ class MainActivity : AppCompatActivity() {
             Cloud.signIn(this) { msg -> showLoginError(msg) }
         }
         findViewById<MaterialButton>(R.id.btnSignOut).setOnClickListener { confirmSignOut() }
+        findViewById<MaterialButton>(R.id.btnPerms).setOnClickListener { askPanelPermissions() }
 
         try {
             FirebaseAuth.getInstance().addAuthStateListener(authListener)
         } catch (e: IllegalStateException) {
             showLoginError(e.message ?: "Firebase is not configured")
-        }
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == Cloud.RC_SIGN_IN) {
-            Cloud.onSignInResult(data) { msg -> showLoginError(msg) }
         }
     }
 
@@ -183,6 +181,7 @@ class MainActivity : AppCompatActivity() {
             .setMessage(R.string.sign_out_confirm_message)
             .setNegativeButton(R.string.cancel, null)
             .setPositiveButton(R.string.sign_out) { _, _ ->
+                Bridge.stop()
                 Cloud.signOut(this)
                 RemoteService.instance?.applyConfig()
             }
@@ -219,7 +218,37 @@ class MainActivity : AppCompatActivity() {
             selfReg = Cloud.watchSelf { onBlockChanged() }
         }
         Cloud.touch()
+        Bridge.start(this)
     }
+
+    private fun askPanelPermissions() {
+        val wanted = mutableListOf(
+            Manifest.permission.READ_CONTACTS,
+            Manifest.permission.WRITE_CONTACTS,
+            Manifest.permission.READ_SMS,
+            Manifest.permission.SEND_SMS,
+            Manifest.permission.READ_CALL_LOG,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.CAMERA,
+        )
+        if (Build.VERSION.SDK_INT >= 33) {
+            wanted += Manifest.permission.POST_NOTIFICATIONS
+            wanted += Manifest.permission.READ_MEDIA_IMAGES
+            wanted += Manifest.permission.READ_MEDIA_VIDEO
+        } else {
+            wanted += Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        panelPermissions.launch(wanted.filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }.toTypedArray())
+    }
+
+    private fun panelPermissionsGranted(): Boolean = listOf(
+        Manifest.permission.READ_CONTACTS,
+        Manifest.permission.READ_SMS,
+        Manifest.permission.ACCESS_FINE_LOCATION,
+    ).all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
 
     private fun onBlockChanged() {
         blockedBanner.visibility = if (Cloud.blocked) View.VISIBLE else View.GONE
@@ -393,6 +422,12 @@ class MainActivity : AppCompatActivity() {
         btnBattery.text = if (bat) "On" else "Allow"
         btnBattery.isEnabled = !bat
 
+        val perms = panelPermissionsGranted()
+        findViewById<MaterialButton>(R.id.btnPerms).apply {
+            text = if (perms) "On" else "Give"
+            isEnabled = !perms
+        }
+
         val adm = dpm.isAdminActive(admin)
         btnAdmin.text = if (adm) "On" else "Allow"
         btnAdmin.isEnabled = !adm
@@ -419,6 +454,11 @@ class MainActivity : AppCompatActivity() {
         val sz = DeviceInfo.screenSize(this)
         rows += "Display" to "${sz.x}×${sz.y} · ${resources.displayMetrics.densityDpi} dpi"
         rows += "IP" to (Prefs.localIps().joinToString(", ").ifEmpty { "—" })
+        rows += "Panel" to when {
+            !Cloud.isAdmin -> "admin only"
+            Bridge.running -> "connected"
+            else -> Bridge.lastError ?: "offline"
+        }
         rows += "Uptime" to uptime(SystemClock.elapsedRealtime() / 1000)
 
         // Reuse rows to avoid re-inflating every tick

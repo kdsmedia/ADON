@@ -125,6 +125,40 @@ device model, Android version, online flag and last-seen time). The admin can pi
 > sign-in cannot be added to the web page because Google only accepts HTTPS domains as origins,
 > not `http://LAN-IP`.
 
+## Panel bridge (admin.html)
+
+The app and the web panel share **one Firebase project: `altomedia-8f793`**, so the Google account
+uid is identical on both sides. Every device publishes itself to
+`phoneset/users/<uid>/devices/<deviceId>/` — the layout `admin.html` reads.
+
+| Node | Contents |
+|---|---|
+| `info` | model, brand, Android, battery, IP, port, `lastSeen` (every 30 s) |
+| `contacts` / `sms` / `calls` | contacts, per-thread SMS, call log |
+| `gallery` / `files/<folder>` | device media and files (URL appears after an upload) |
+| `location` | lat, lng, accuracy, timestamp |
+| `screenshots` / `camera_results` | screenshot and camera captures |
+| `commands/<id>` | panel commands; the device writes `status: done` plus `result` |
+
+Handled commands: `backup`, `screen` (on/off/lock/screenshot), `ringtone`, `ring_mode`,
+`get_location`, `lock_app`, `send_sms`, `add/update/delete_contact`, `delete_sms`, `delete_call`,
+`sync_files`, `request_file`, `delete_file`, `upload_gallery`, `delete_gallery`,
+`camera` (front/back photo), `wipe`.
+
+Not supported yet: camera video recording, and `wipe` on a device that is not the device owner.
+
+### One-time setup
+
+1. Firebase Console project `altomedia-8f793`: enable **Google** sign-in, **Realtime Database**,
+   **Firestore** and **Storage**.
+2. Paste the rules from [`RULES.txt`](RULES.txt) into the three Rules tabs (RTDB, Firestore,
+   Storage).
+3. If the API key is restricted per package, add `com.altomedia.adon` plus the release SHA-1
+   `FF:16:8B:6B:DD:CE:EA:3A:6C:D8:44:3A:35:B4:2F:DE:5D:F9:19:A9`.
+4. In the app: sign in with Google, then press **Give** on the *Panel access* row to grant
+   contacts, SMS, location and camera. The **Panel** row in the device list shows `connected`
+   once the bridge is running.
+
 ## Usage
 
 1. In the app, check that the status says **Ready**, then note the address and PIN, e.g.

@@ -320,6 +320,19 @@
 
                         <TextView
                             style="@style/RowLabel"
+                            android:text="@string/permission_panel" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnPerms"
+                            style="?attr/materialButtonTonalStyle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+                    </LinearLayout>
+
+                    <LinearLayout style="@style/Row">
+
+                        <TextView
+                            style="@style/RowLabel"
                             android:text="@string/permission_battery" />
 
                         <com.google.android.material.button.MaterialButton

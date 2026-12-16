@@ -26,6 +26,14 @@ object DeviceInfo {
     fun json(ctx: Context, extra: Map<String, Any?>): String {
         val m = LinkedHashMap<String, Any?>()
         m["t"] = "info"
+        m.putAll(snapshot(ctx))
+        m.putAll(extra)
+        return toJson(m)
+    }
+
+    /** Same fields as the web panel, as a map so Realtime Database can store them as-is. */
+    fun snapshot(ctx: Context): Map<String, Any?> {
+        val m = LinkedHashMap<String, Any?>()
         m["model"] = "${Build.MANUFACTURER} ${Build.MODEL}"
         m["device"] = Build.DEVICE
         m["android"] = Build.VERSION.RELEASE
@@ -69,8 +77,7 @@ object DeviceInfo {
         m["uptime"] = SystemClock.elapsedRealtime() / 1000
         m["cpu"] = Build.SUPPORTED_ABIS.firstOrNull() ?: ""
         m["cores"] = Runtime.getRuntime().availableProcessors()
-        m.putAll(extra)
-        return toJson(m)
+        return m
     }
 
     fun toJson(m: Map<String, Any?>): String {

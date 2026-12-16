@@ -1,0 +1,867 @@
+package com.altomedia.adon
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.content.ContentProviderOperation
+import android.content.ContentUris
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.hardware.display.DisplayManager
+import android.media.AudioManager
+import android.media.Ringtone
+import android.media.RingtoneManager
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.provider.CallLog
+import android.provider.ContactsContract
+import android.provider.MediaStore
+import android.provider.Settings
+import android.telephony.SmsManager
+import android.util.Log
+import android.view.Display
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.database.ChildEventListener
+import com.google.firebase.database.DatabaseReference
+import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.storage.FirebaseStorage
+import java.io.File
+import java.util.concurrent.Executors
+
+/**
+ * Publishes this phone into the panel's Realtime Database and executes the commands the panel
+ * writes back. Everything lives under `phoneset/users/{uid}/devices/{deviceId}`, which is the
+ * layout admin.html already renders.
+ */
+@SuppressLint("StaticFieldLeak") // only the application context is stored
+object Bridge {
+    private const val TAG = "Bridge"
+    private const val INFO_MS = 30_000L
+    private const val BACKUP_MS = 5 * 60_000L
+    private const val MAX_CONTACTS = 1000
+    private const val MAX_SMS = 400
+    private const val MAX_CALLS = 300
+    private const val MAX_MEDIA = 200
+
+    private val h = Handler(Looper.getMainLooper())
+    private val io = Executors.newSingleThreadExecutor()
+    private var appCtx: Context? = null
+    private var root: DatabaseReference? = null
+    private var cmdListener: ChildEventListener? = null
+    private var ringtone: Ringtone? = null
+
+    @Volatile
+    private var started = false
+
+    /** Last error, shown in the app so a broken setup is visible without a logcat. */
+    @Volatile
+    var lastError: String? = null
+        private set
+
+    @Volatile
+    var lastSync = 0L
+        private set
+
+    val running: Boolean get() = started
+
+    @get:SuppressLint("HardwareIds")
+    val deviceId: String
+        get() {
+            val ctx = appCtx ?: return "unknown"
+            val id = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ANDROID_ID)
+            return id?.lowercase()?.take(16) ?: "android"
+        }
+
+    fun start(ctx: Context) {
+        val user = Cloud.user ?: return
+        val db = Firebase.database(ctx) ?: run {
+            lastError = "Firebase belum siap"
+            return
+        }
+        if (started && root != null) {
+            publishInfo()
+            return
+        }
+        appCtx = ctx.applicationContext
+        val device = db.getReference("phoneset/users/${user.uid}/devices/$deviceId")
+        root = device
+        writeProfile(user, db)
+        listenCommands(device)
+        publishInfo()
+        scheduleLoops()
+        started = true
+        lastError = null
+    }
+
+    fun stop() {
+        started = false
+        cmdListener?.let { root?.child("commands")?.removeEventListener(it) }
+        cmdListener = null
+        root = null
+        h.removeCallbacksAndMessages(null)
+    }
+
+    fun restart(ctx: Context) {
+        stop()
+        start(ctx)
+    }
+
+    // ------------------------------------------------------------------ identity
+
+    private fun writeProfile(user: FirebaseUser, db: FirebaseDatabase) {
+        val ref = db.getReference("phoneset/users/${user.uid}/profile")
+        ref.get().addOnSuccessListener { snap ->
+            if (!snap.exists()) {
+                ref.setValue(
+                    mapOf(
+                        "name" to (user.displayName ?: user.email ?: "ADON"),
+                        "email" to (user.email ?: ""),
+                        "createdAt" to System.currentTimeMillis(),
+                        "provider" to (user.providerData.firstOrNull()?.providerId ?: "google.com"),
+                    ),
+                )
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ info
+
+    private fun scheduleLoops() {
+        h.postDelayed(object : Runnable {
+            override fun run() {
+                if (!started) return
+                publishInfo()
+                h.postDelayed(this, INFO_MS)
+            }
+        }, INFO_MS)
+        h.postDelayed(object : Runnable {
+            override fun run() {
+                if (!started) return
+                backup(null)
+                h.postDelayed(this, BACKUP_MS)
+            }
+        }, BACKUP_MS)
+    }
+
+    private fun publishInfo() {
+        val ctx = appCtx ?: return
+        val ref = root ?: return
+        val info = LinkedHashMap<String, Any?>()
+        info.putAll(DeviceInfo.snapshot(ctx))
+        info["name"] = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
+        info["brand"] = Build.BRAND
+        info["lastSeen"] = System.currentTimeMillis()
+        info["port"] = Prefs(ctx).port
+        info["app"] = version(ctx)
+        ref.child("info").setValue(info).addOnFailureListener { e -> lastError = e.message }
+    }
+
+    private fun version(ctx: Context): String = try {
+        ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: ""
+    } catch (e: Exception) {
+        ""
+    }
+
+    // ------------------------------------------------------------------ commands
+
+    private fun listenCommands(device: DatabaseReference) {
+        val listener = object : ChildEventListener {
+            override fun onChildAdded(snapshot: com.google.firebase.database.DataSnapshot, previous: String?) {
+                val id = snapshot.key ?: return
+                val map = snapshot.value as? Map<*, *> ?: return
+                if (map["status"] == "done") return
+                io.execute { runCommand(id, map) }
+            }
+
+            override fun onChildChanged(snapshot: com.google.firebase.database.DataSnapshot, previous: String?) {}
+            override fun onChildRemoved(snapshot: com.google.firebase.database.DataSnapshot) {}
+            override fun onChildMoved(snapshot: com.google.firebase.database.DataSnapshot, previous: String?) {}
+            override fun onCancelled(error: com.google.firebase.database.DatabaseError) {
+                lastError = error.message
+            }
+        }
+        cmdListener = listener
+        device.child("commands").addChildEventListener(listener)
+    }
+
+    private fun runCommand(id: String, cmd: Map<*, *>) {
+        val type = cmd["type"]?.toString() ?: return
+        val value = cmd["value"]
+        val result = try {
+            dispatch(type, value)
+        } catch (e: Exception) {
+            Log.w(TAG, "Command $type failed", e)
+            "error: ${e.message}"
+        }
+        root?.child("commands/$id")?.updateChildren(
+            mapOf("status" to "done", "result" to result, "completedAt" to System.currentTimeMillis()),
+        )
+    }
+
+    private fun dispatch(type: String, value: Any?): String = when (type) {
+        "backup" -> { backup(null); "backup dimulai" }
+        "screen" -> screen(value?.toString() ?: "on")
+        "ringtone" -> ringtone(value?.toString() ?: "stop")
+        "ring_mode" -> ringMode(value?.toString() ?: "normal")
+        "get_location" -> { syncLocation(); "lokasi diperbarui" }
+        "lock_app" -> screen("lock")
+        "send_sms" -> sendSms(value as? Map<*, *>)
+        "add_contact" -> addContact(value as? Map<*, *>)
+        "update_contact" -> updateContact(value as? Map<*, *>)
+        "delete_contact" -> deleteContact(value?.toString())
+        "delete_sms" -> deleteSms(value?.toString())
+        "delete_call" -> deleteCall(value?.toString())
+        "sync_files" -> syncFiles(value?.toString() ?: "/")
+        "request_file" -> requestFile(value as? Map<*, *>)
+        "delete_file" -> deleteFile(value as? Map<*, *>)
+        "upload_gallery" -> uploadGallery(value as? Map<*, *>)
+        "delete_gallery" -> deleteGallery(value?.toString())
+        "camera" -> camera(value?.toString() ?: "photo_back")
+        "wipe" -> wipe()
+        else -> "perintah tidak dikenal: $type"
+    }
+
+    // ------------------------------------------------------------------ screen / audio
+
+    private fun screen(action: String): String {
+        val ctx = appCtx ?: return "no context"
+        val svc = RemoteService.instance
+        return when (action) {
+            "lock", "off" -> {
+                if (svc == null) return "aksesibilitas belum aktif"
+                if (Build.VERSION.SDK_INT < 28) return "tidak didukung di Android ini"
+                val ok = svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
+                if (ok) "layar dikunci" else "gagal mengunci layar"
+            }
+            "on" -> {
+                @Suppress("DEPRECATION")
+                val wl = (ctx.getSystemService(Context.POWER_SERVICE) as PowerManager)
+                    .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "adon:wake")
+                wl.acquire(5000)
+                "layar dinyalakan"
+            }
+            "screenshot" -> screenshot()
+            else -> "aksi layar tidak dikenal: $action"
+        }
+    }
+
+    private fun screenshot(): String {
+        val ctx = appCtx ?: return "no context"
+        val svc = RemoteService.instance ?: return "aksesibilitas belum aktif"
+        if (Build.VERSION.SDK_INT < 30) return "screenshot butuh Android 11+"
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var out = "gagal mengambil screenshot"
+        svc.takeScreenshot(Display.DEFAULT_DISPLAY, ContextCompat.getMainExecutor(ctx), object : android.accessibilityservice.AccessibilityService.TakeScreenshotCallback {
+            override fun onSuccess(screenshot: android.accessibilityservice.AccessibilityService.ScreenshotResult) {
+                try {
+                    val bmp = Bitmap.wrapHardwareBuffer(screenshot.hardwareBuffer, screenshot.colorSpace)
+                    val bytes = java.io.ByteArrayOutputStream()
+                    bmp?.compress(Bitmap.CompressFormat.JPEG, 80, bytes)
+                    screenshot.hardwareBuffer.close()
+                    val name = "shots/${deviceId}_${System.currentTimeMillis()}.jpg"
+                    upload(ctx, bytes.toByteArray(), "image/jpeg", name) { url ->
+                        if (url != null) {
+                            root?.child("screenshots/${System.currentTimeMillis()}")
+                                ?.setValue(mapOf("url" to url, "timestamp" to System.currentTimeMillis()))
+                            out = "screenshot dikirim"
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "screenshot encode failed", e)
+                } finally {
+                    latch.countDown()
+                }
+            }
+
+            override fun onFailure(errorCode: Int) {
+                out = "screenshot gagal ($errorCode)"
+                latch.countDown()
+            }
+        })
+        latch.await(6, java.util.concurrent.TimeUnit.SECONDS)
+        return out
+    }
+
+    private fun ringtone(action: String): String {
+        val ctx = appCtx ?: return "no context"
+        if (action == "stop") {
+            ringtone?.stop()
+            ringtone = null
+            return "nada dihentikan"
+        }
+        ringtone?.stop()
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
+        val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+        val r = RingtoneManager.getRingtone(ctx, uri)
+        r?.play()
+        ringtone = r
+        return "nada dibunyikan"
+    }
+
+    private fun ringMode(mode: String): String {
+        val ctx = appCtx ?: return "no context"
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val target = when (mode.lowercase()) {
+            "silent", "mute" -> AudioManager.RINGER_MODE_SILENT
+            "vibrate" -> AudioManager.RINGER_MODE_VIBRATE
+            else -> AudioManager.RINGER_MODE_NORMAL
+        }
+        return try {
+            am.ringerMode = target
+            "mode nada: $mode"
+        } catch (e: SecurityException) {
+            "butuh izin Jangan Ganggu"
+        }
+    }
+
+    // ------------------------------------------------------------------ location
+
+    private fun syncLocation() {
+        val ctx = appCtx ?: return
+        if (!granted(ctx, Manifest.permission.ACCESS_FINE_LOCATION) &&
+            !granted(ctx, Manifest.permission.ACCESS_COARSE_LOCATION)
+        ) {
+            lastError = "izin lokasi belum diberikan"
+            return
+        }
+        val client = LocationServices.getFusedLocationProviderClient(ctx)
+        try {
+            client.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
+                .addOnSuccessListener { loc ->
+                    if (loc == null) return@addOnSuccessListener
+                    root?.child("location")?.setValue(
+                        mapOf(
+                            "lat" to loc.latitude,
+                            "lng" to loc.longitude,
+                            "accuracy" to loc.accuracy.toDouble(),
+                            "timestamp" to System.currentTimeMillis(),
+                        ),
+                    )
+                }
+        } catch (e: SecurityException) {
+            lastError = "izin lokasi ditolak"
+        }
+    }
+
+    // ------------------------------------------------------------------ contacts
+
+    private fun syncContacts() {
+        val ctx = appCtx ?: return
+        if (!granted(ctx, Manifest.permission.READ_CONTACTS)) {
+            lastError = "izin kontak belum diberikan"
+            return
+        }
+        val out = LinkedHashMap<String, Any>()
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.NUMBER,
+        )
+        ctx.contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            projection,
+            null,
+            null,
+            "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC",
+        )?.use { c ->
+            while (c.moveToNext() && out.size < MAX_CONTACTS) {
+                val id = c.getString(0) ?: continue
+                if (out.containsKey(id)) continue
+                out[id] = mapOf(
+                    "name" to (c.getString(1) ?: ""),
+                    "phone" to (c.getString(2) ?: ""),
+                    "email" to "",
+                )
+            }
+        }
+        root?.child("contacts")?.setValue(out)
+        lastSync = System.currentTimeMillis()
+    }
+
+    private fun addContact(value: Map<*, *>?): String {
+        val ctx = appCtx ?: return "data kosong"
+        val name = value?.get("name")?.toString() ?: return "nama kosong"
+        val phone = value?.get("phone")?.toString() ?: return "nomor kosong"
+        val email = value?.get("email")?.toString() ?: ""
+        val ops = ArrayList<ContentProviderOperation>()
+        ops.add(
+            ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
+                .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
+                .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
+                .build(),
+        )
+        ops.add(
+            ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
+                .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, name)
+                .build(),
+        )
+        ops.add(
+            ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+                .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, phone)
+                .build(),
+        )
+        if (email.isNotBlank()) {
+            ops.add(
+                ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                    .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                    .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE)
+                    .withValue(ContactsContract.CommonDataKinds.Email.ADDRESS, email)
+                    .build(),
+            )
+        }
+        ctx.contentResolver.applyBatch(ContactsContract.AUTHORITY, ops)
+        syncContacts()
+        return "kontak ditambahkan"
+    }
+
+    private fun updateContact(value: Map<*, *>?): String {
+        val ctx = appCtx ?: return "data kosong"
+        val id = value?.get("id")?.toString() ?: return "id kosong"
+        val name = value?.get("name")?.toString() ?: ""
+        val phone = value?.get("phone")?.toString() ?: ""
+        val email = value?.get("email")?.toString() ?: ""
+        val uri = ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, id.toLong())
+        ctx.contentResolver.update(uri, android.content.ContentValues().apply {
+            if (name.isNotBlank()) put(ContactsContract.Contacts.DISPLAY_NAME, name)
+        }, null, null)
+        val dataSel = "${ContactsContract.Data.RAW_CONTACT_ID} IN " +
+            "(SELECT ${ContactsContract.RawContacts._ID} FROM ${ContactsContract.RawContacts.CONTENT_URI} " +
+            "WHERE ${ContactsContract.RawContacts.CONTACT_ID}=?)"
+        if (name.isNotBlank()) {
+            ctx.contentResolver.update(
+                ContactsContract.Data.CONTENT_URI,
+                android.content.ContentValues().apply { put(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, name) },
+                "$dataSel AND ${ContactsContract.Data.MIMETYPE}=?",
+                arrayOf(id, ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE),
+            )
+        }
+        if (phone.isNotBlank()) {
+            ctx.contentResolver.update(
+                ContactsContract.Data.CONTENT_URI,
+                android.content.ContentValues().apply { put(ContactsContract.CommonDataKinds.Phone.NUMBER, phone) },
+                "$dataSel AND ${ContactsContract.Data.MIMETYPE}=?",
+                arrayOf(id, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE),
+            )
+        }
+        if (email.isNotBlank()) {
+            ctx.contentResolver.update(
+                ContactsContract.Data.CONTENT_URI,
+                android.content.ContentValues().apply { put(ContactsContract.CommonDataKinds.Email.ADDRESS, email) },
+                "$dataSel AND ${ContactsContract.Data.MIMETYPE}=?",
+                arrayOf(id, ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE),
+            )
+        }
+        syncContacts()
+        return "kontak diperbarui"
+    }
+
+    private fun deleteContact(id: String?): String {
+        val ctx = appCtx ?: return "id kosong"
+        if (id == null) return "id kosong"
+        val uri = ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, id.toLong())
+        ctx.contentResolver.delete(uri, null, null)
+        root?.child("contacts/$id")?.removeValue()
+        return "kontak dihapus"
+    }
+
+    // ------------------------------------------------------------------ sms
+
+    private fun syncSms() {
+        val ctx = appCtx ?: return
+        if (!granted(ctx, Manifest.permission.READ_SMS)) {
+            lastError = "izin SMS belum diberikan"
+            return
+        }
+        val threads = LinkedHashMap<String, MutableMap<String, Any?>>()
+        val projection = arrayOf(
+            "_id", "thread_id", "address", "body", "date", "type",
+        )
+        ctx.contentResolver.query(
+            "content://sms".toUri(),
+            projection,
+            null,
+            null,
+            "date DESC",
+        )?.use { c ->
+            var count = 0
+            while (c.moveToNext() && count < MAX_SMS) {
+                count++
+                val threadId = c.getString(1) ?: continue
+                val address = c.getString(2) ?: ""
+                val date = c.getLong(4)
+                val thread = threads.getOrPut(threadId) {
+                    mutableMapOf<String, Any?>(
+                        "address" to address,
+                        "name" to "",
+                        "lastDate" to date,
+                        "messages" to LinkedHashMap<String, Any>(),
+                    )
+                }
+                @Suppress("UNCHECKED_CAST")
+                val messages = thread["messages"] as LinkedHashMap<String, Any>
+                messages[c.getString(0)] = mapOf(
+                    "id" to c.getString(0),
+                    "body" to (c.getString(3) ?: ""),
+                    "date" to date,
+                    "type" to c.getInt(5),
+                )
+            }
+        }
+        root?.child("sms")?.setValue(threads)
+        lastSync = System.currentTimeMillis()
+    }
+
+    private fun sendSms(value: Map<*, *>?): String {
+        val ctx = appCtx ?: return "data kosong"
+        val to = value?.get("to")?.toString() ?: return "nomor kosong"
+        val body = value?.get("body")?.toString() ?: return "pesan kosong"
+        if (!granted(ctx, Manifest.permission.SEND_SMS)) return "izin SMS belum diberikan"
+        val manager = if (Build.VERSION.SDK_INT >= 31) {
+            ctx.getSystemService(SmsManager::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            SmsManager.getDefault()
+        }
+        manager.sendTextMessage(to, null, body, null, null)
+        return "sms terkirim ke $to"
+    }
+
+    private fun deleteSms(address: String?): String {
+        val ctx = appCtx ?: return "nomor kosong"
+        if (address == null) return "nomor kosong"
+        ctx.contentResolver.delete("content://sms".toUri(), "address=?", arrayOf(address))
+        return "sms dihapus"
+    }
+
+    // ------------------------------------------------------------------ calls
+
+    private fun syncCalls() {
+        val ctx = appCtx ?: return
+        if (!granted(ctx, Manifest.permission.READ_CALL_LOG)) {
+            lastError = "izin log panggilan belum diberikan"
+            return
+        }
+        val out = LinkedHashMap<String, Any>()
+        val projection = arrayOf(CallLog.Calls._ID, CallLog.Calls.NUMBER, CallLog.Calls.CACHED_NAME, CallLog.Calls.TYPE, CallLog.Calls.DURATION, CallLog.Calls.DATE)
+        ctx.contentResolver.query(CallLog.Calls.CONTENT_URI, projection, null, null, "${CallLog.Calls.DATE} DESC")?.use { c ->
+            while (c.moveToNext() && out.size < MAX_CALLS) {
+                val type = when (c.getInt(3)) {
+                    CallLog.Calls.INCOMING_TYPE -> "incoming"
+                    CallLog.Calls.OUTGOING_TYPE -> "outgoing"
+                    CallLog.Calls.MISSED_TYPE -> "missed"
+                    else -> "incoming"
+                }
+                out[c.getString(0)] = mapOf(
+                    "number" to (c.getString(1) ?: ""),
+                    "name" to (c.getString(2) ?: ""),
+                    "type" to type,
+                    "duration" to c.getLong(4),
+                    "date" to c.getLong(5),
+                )
+            }
+        }
+        root?.child("calls")?.setValue(out)
+        lastSync = System.currentTimeMillis()
+    }
+
+    private fun deleteCall(id: String?): String {
+        val ctx = appCtx ?: return "id kosong"
+        if (id == null) return "id kosong"
+        ctx.contentResolver.delete(CallLog.Calls.CONTENT_URI, "${CallLog.Calls._ID}=?", arrayOf(id))
+        root?.child("calls/$id")?.removeValue()
+        return "log panggilan dihapus"
+    }
+
+    // ------------------------------------------------------------------ gallery
+
+    private fun syncGallery() {
+        val ctx = appCtx ?: return
+        val out = LinkedHashMap<String, Any>()
+        collectMedia(ctx, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image", out)
+        collectMedia(ctx, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "video", out)
+        root?.child("gallery")?.setValue(out)
+        lastSync = System.currentTimeMillis()
+    }
+
+    private fun collectMedia(ctx: Context, uri: Uri, type: String, out: LinkedHashMap<String, Any>) {
+        val projection = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_ADDED)
+        try {
+            ctx.contentResolver.query(uri, projection, null, null, "${MediaStore.MediaColumns.DATE_ADDED} DESC")?.use { c ->
+                var n = 0
+                while (c.moveToNext() && n < MAX_MEDIA) {
+                    n++
+                    val id = c.getLong(0)
+                    val itemUri = ContentUris.withAppendedId(uri, id)
+                    out["${type}_$id"] = mapOf(
+                        "name" to (c.getString(1) ?: "$type-$id"),
+                        "type" to type,
+                        "size" to c.getLong(2),
+                        "date" to c.getLong(3) * 1000,
+                        "uri" to itemUri.toString(),
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "media query failed for $type", e)
+        }
+    }
+
+    private fun uploadGallery(value: Map<*, *>?): String {
+        val ctx = appCtx ?: return "data kosong"
+        val id = value?.get("id")?.toString() ?: return "id kosong"
+        val uriString = value?.get("uri")?.toString() ?: ""
+        if (uriString.isBlank()) return "uri kosong"
+        val uri = uriString.toUri()
+        io.execute {
+            try {
+                val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@execute
+                val mime = ctx.contentResolver.getType(uri) ?: "application/octet-stream"
+                upload(ctx, bytes, mime, "gallery/${deviceId}/$id") { url ->
+                    if (url != null) {
+                        root?.child("gallery/$id/url")?.setValue(url)
+                        root?.child("gallery/$id/size")?.setValue(bytes.size.toLong())
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "upload gallery failed", e)
+            }
+        }
+        return "unggah media dimulai"
+    }
+
+    private fun deleteGallery(id: String?): String {
+        val ctx = appCtx ?: return "id kosong"
+        if (id == null) return "id kosong"
+        val raw = id.substringAfter('_')
+        val isVideo = id.startsWith("video")
+        val collection = if (isVideo) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val uri = ContentUris.withAppendedId(collection, raw.toLongOrNull() ?: return "id tidak valid")
+        val deleted = ctx.contentResolver.delete(uri, null, null)
+        root?.child("gallery/$id")?.removeValue()
+        return if (deleted > 0) "media dihapus" else "media tidak bisa dihapus"
+    }
+
+    // ------------------------------------------------------------------ files
+
+    private fun rootDir(ctx: Context): File =
+        if (Build.VERSION.SDK_INT >= 30) {
+            ctx.getExternalFilesDir(null) ?: Environment.getExternalStorageDirectory()
+        } else {
+            Environment.getExternalStorageDirectory()
+        }
+
+    private fun safePath(path: String): String =
+        path.replace("/", "_").trimStart('_').ifBlank { "root" }
+
+    private fun syncFiles(path: String): String {
+        val ctx = appCtx ?: return "no context"
+        val base = rootDir(ctx)
+        val dir = if (path == "/" || path.isBlank()) base else File(base, path.trimStart('/'))
+        val out = LinkedHashMap<String, Any>()
+        val kids = dir.listFiles() ?: return "folder tidak bisa dibaca"
+        kids.take(400).forEach { f ->
+            out[f.name] = mapOf(
+                "name" to f.name,
+                "isDir" to f.isDirectory,
+                "size" to (if (f.isFile) f.length() else 0L),
+                "path" to (path.trimEnd('/') + "/" + f.name),
+            )
+        }
+        root?.child("files/${safePath(path)}")?.setValue(out)
+        lastSync = System.currentTimeMillis()
+        return "folder ${path} disinkronkan (${out.size} item)"
+    }
+
+    private fun requestFile(value: Map<*, *>?): String {
+        val ctx = appCtx ?: return "data kosong"
+        val name = value?.get("id")?.toString() ?: return "nama kosong"
+        val path = value?.get("path")?.toString() ?: "/"
+        val base = rootDir(ctx)
+        val dir = if (path == "/" || path.isBlank()) base else File(base, path.trimStart('/'))
+        val file = File(dir, name)
+        if (!file.isFile) return "file tidak ada"
+        if (file.length() > 25 * 1024 * 1024) return "file terlalu besar (>25MB)"
+        io.execute {
+            try {
+                upload(ctx, file.readBytes(), "application/octet-stream", "files/${deviceId}/${safePath(path)}/$name") { url ->
+                    if (url != null) root?.child("files/${safePath(path)}/$name/url")?.setValue(url)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "upload file failed", e)
+            }
+        }
+        return "unggah file dimulai"
+    }
+
+    private fun deleteFile(value: Map<*, *>?): String {
+        val ctx = appCtx ?: return "data kosong"
+        val name = value?.get("id")?.toString() ?: return "nama kosong"
+        val path = value?.get("path")?.toString() ?: "/"
+        val base = rootDir(ctx)
+        val dir = if (path == "/" || path.isBlank()) base else File(base, path.trimStart('/'))
+        val file = File(dir, name)
+        val ok = file.delete()
+        if (ok) root?.child("files/${safePath(path)}/$name")?.removeValue()
+        return if (ok) "file dihapus" else "gagal menghapus file"
+    }
+
+    // ------------------------------------------------------------------ camera
+
+    private fun camera(mode: String): String {
+        val ctx = appCtx ?: return "no context"
+        if (mode.startsWith("video")) return "perekaman video belum didukung"
+        if (!granted(ctx, Manifest.permission.CAMERA)) return "izin kamera belum diberikan"
+        val front = mode.endsWith("front")
+        val owner = CameraOwner()
+        owner.start()
+        val future = ProcessCameraProvider.getInstance(ctx)
+        future.addListener({
+            try {
+                val provider = future.get()
+                val capture = ImageCapture.Builder()
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                    .build()
+                val selector = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+                provider.unbindAll()
+                provider.bindToLifecycle(owner, selector, capture)
+                val file = File(ctx.cacheDir, "cam_${System.currentTimeMillis()}.jpg")
+                val options = ImageCapture.OutputFileOptions.Builder(file).build()
+                capture.takePicture(options, ContextCompat.getMainExecutor(ctx), object : ImageCapture.OnImageSavedCallback {
+                    override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                        io.execute {
+                            try {
+                                upload(ctx, file.readBytes(), "image/jpeg", "camera/${deviceId}/${file.name}") { url ->
+                                    val key = System.currentTimeMillis().toString()
+                                    root?.child("camera_results/$key")?.setValue(
+                                        mapOf(
+                                            "url" to (url ?: ""),
+                                            "camera" to (if (front) "depan" else "belakang"),
+                                            "timestamp" to System.currentTimeMillis(),
+                                        ),
+                                    )
+                                    file.delete()
+                                    provider.unbindAll()
+                                    owner.destroy()
+                                }
+                            } catch (e: Exception) {
+                                Log.w(TAG, "camera upload failed", e)
+                            }
+                        }
+                    }
+
+                    override fun onError(exception: ImageCaptureException) {
+                        lastError = "kamera: ${exception.message}"
+                        provider.unbindAll()
+                        owner.destroy()
+                    }
+                })
+            } catch (e: Exception) {
+                lastError = "kamera: ${e.message}"
+                owner.destroy()
+            }
+        }, ContextCompat.getMainExecutor(ctx))
+        return "kamera ${if (front) "depan" else "belakang"} dipicu"
+    }
+
+    // ------------------------------------------------------------------ wipe
+
+    private fun wipe(): String {
+        val ctx = appCtx ?: return "no context"
+        val dpm = ctx.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        val admin = ComponentName(ctx, AdminReceiver::class.java)
+        if (!dpm.isAdminActive(admin)) return "device admin belum aktif"
+        return if (dpm.isDeviceOwnerApp(ctx.packageName)) {
+            dpm.wipeData(0)
+            "menghapus data perangkat"
+        } else {
+            "wipe butuh mode device owner"
+        }
+    }
+
+    // ------------------------------------------------------------------ backup
+
+    fun backup(onDone: ((String) -> Unit)? = null) {
+        io.execute {
+            val errors = ArrayList<String>()
+            try { syncContacts() } catch (e: Exception) { errors += "kontak" }
+            try { syncSms() } catch (e: Exception) { errors += "sms" }
+            try { syncCalls() } catch (e: Exception) { errors += "panggilan" }
+            try { syncGallery() } catch (e: Exception) { errors += "galeri" }
+            try { syncFiles("/") } catch (e: Exception) { errors += "file" }
+            syncLocation()
+            root?.child("backup_timestamp")?.setValue(System.currentTimeMillis())
+            val msg = if (errors.isEmpty()) "sinkronisasi selesai" else "sebagian gagal: ${errors.joinToString(",")}"
+            lastError = if (errors.isEmpty()) null else msg
+            h.post { onDone?.invoke(msg) }
+        }
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private fun upload(ctx: Context, bytes: ByteArray, mime: String, path: String, onUrl: (String?) -> Unit) {
+        val storage: FirebaseStorage? = Firebase.storage(ctx)
+        if (storage == null) {
+            onUrl(null)
+            return
+        }
+        val ref = storage.reference.child("phoneset/${Cloud.user?.uid ?: "anon"}/$path")
+        ref.putBytes(bytes)
+            .addOnSuccessListener {
+                ref.downloadUrl
+                    .addOnSuccessListener { uri -> onUrl(uri.toString()) }
+                    .addOnFailureListener { onUrl(null) }
+            }
+            .addOnFailureListener { e ->
+                lastError = "unggah gagal: ${e.message}"
+                onUrl(null)
+            }
+    }
+
+    private fun granted(ctx: Context, permission: String): Boolean =
+        ContextCompat.checkSelfPermission(ctx, permission) == PackageManager.PERMISSION_GRANTED
+
+    private class CameraOwner : LifecycleOwner {
+        private val registry = LifecycleRegistry(this)
+        override val lifecycle: Lifecycle get() = registry
+        fun start() {
+            registry.currentState = Lifecycle.State.STARTED
+        }
+
+        fun destroy() {
+            registry.currentState = Lifecycle.State.DESTROYED
+        }
+    }
+
+    @Suppress("unused")
+    private fun displayManager(ctx: Context) = ctx.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+
+    @Suppress("unused")
+    private fun startActivity(ctx: Context, intent: Intent) {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ctx.startActivity(intent)
+    }
+}
