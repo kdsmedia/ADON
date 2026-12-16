@@ -101,7 +101,7 @@ button:hover::after{opacity:.08}button:active::after,button.held::after{opacity:
 <script>
 const $=id=>document.getElementById(id);
 const vid=$('vid'),img=$('img'),scr=$('scr'),cv=$('cv'),cx=cv.getContext('2d');
-let ws,retry=0,timer,info={},q=localStorage.q||'auto',sent='',frames=0,bytes=0,lastJpg=null;
+let ws,retry=0,timer,info={},q=localStorage.q||"auto",sent="",frames=0,bytes=0;
 const snack=m=>{const s=$('snack');s.textContent=m;s.classList.add('show');clearTimeout(s._h);s._h=setTimeout(()=>s.classList.remove('show'),2500)};
 const send=m=>{if(ws&&ws.readyState==1)ws.send(m)};
 const a=x=>send('a:'+x);
@@ -136,6 +136,15 @@ function hex(n){return n.toString(16).padStart(2,'0')}
 // WebCodecs (lowest latency) is only exposed on secure origins: localhost / https
 const WC={dec:null,csd:null,key:false,ts:0,arr:new Map()};
 let latSum=0,latN=0;const lat=v=>{if(v>=0&&v<5000){latSum+=v;latN++}};
+// A decoder that lost frames cannot recover on its own: ask the phone for a fresh config and
+// keyframe by stopping and restarting the stream (the only resync the protocol offers).
+let resyncAt=0;
+function resync(){
+ if(document.hidden)return;
+ const n=performance.now();if(n-resyncAt<1500)return;resyncAt=n;
+ send('V:0,0,0');sent='';
+ setTimeout(()=>{sent='';stream()},120);
+}
 function onConfig(d){
  const w=d[1]<<8|d[2],h=d[3]<<8|d[4];let sps,pps;
  for(const n of nalus(d.subarray(5))){const t=n[0]&31;if(t==7)sps=n;else if(t==8)pps=n}
@@ -143,8 +152,8 @@ function onConfig(d){
  if(window.VideoDecoder){
   try{WC.dec&&WC.dec.close()}catch(e){}
   WC.csd=d.subarray(5).slice();WC.key=false;
-  WC.dec=new VideoDecoder({output:f=>{const t0=WC.arr.get(f.timestamp);if(t0){lat(performance.now()-t0);WC.arr.delete(f.timestamp)}if(cv.width!=f.displayWidth||cv.height!=f.displayHeight){cv.width=f.displayWidth;cv.height=f.displayHeight}cx.drawImage(f,0,0);f.close()},error:()=>{WC.dec=null}});
-  WC.dec.configure({codec:`avc1.${hex(sps[1])}${hex(sps[2])}${hex(sps[3])}`,optimizeForLatency:true});
+  WC.dec=new VideoDecoder({output:f=>{const t0=WC.arr.get(f.timestamp);if(t0){lat(performance.now()-t0);WC.arr.delete(f.timestamp)}if(cv.width!=f.displayWidth||cv.height!=f.displayHeight){cv.width=f.displayWidth;cv.height=f.displayHeight}cx.drawImage(f,0,0);f.close()},error:()=>{WC.dec=null;WC.key=false;resync()}});
+  try{WC.dec.configure({codec:`avc1.${hex(sps[1])}${hex(sps[2])}${hex(sps[3])}`,optimizeForLatency:true})}catch(e){WC.dec=null;return}
   return;
  }
  if(!window.MediaSource)return;
@@ -158,6 +167,7 @@ function onConfig(d){
   URL.revokeObjectURL(vid.src);
   P.sb=ms.addSourceBuffer(mime);P.sb.mode='segments';
   P.sb.addEventListener('updateend',pumpSB);
+  P.sb.addEventListener('error',()=>{P.key=false;resync()});
   P.ready=true;pumpSB();
  },{once:true});
 }
@@ -165,11 +175,13 @@ function onFrame(d){
  const key=d[1]==1;
  if(WC.dec){
   if(!WC.key&&!key)return;
-  if(WC.dec.decodeQueueSize>8&&!key)return; // decoder behind: skip until it catches up
+  // Decoder behind: drop frames and wait for the next keyframe. Keeping WC.key set here
+  // would feed it deltas whose references were dropped, corrupting the picture.
+  if(WC.dec.decodeQueueSize>8&&!key){WC.key=false;return}
   WC.key=true;
   const data=key?cat([WC.csd,d.subarray(2)]):d.subarray(2);
   const ts=(WC.ts+=16666);WC.arr.set(ts,performance.now());if(WC.arr.size>300)WC.arr.clear();
-  WC.dec.decode(new EncodedVideoChunk({type:key?'key':'delta',timestamp:ts,data}));
+  try{WC.dec.decode(new EncodedVideoChunk({type:key?'key':'delta',timestamp:ts,data}))}catch(e){WC.key=false;return}
   frames++;bytes+=d.length;showMode('canvas');return;
  }
  if(!P.ms||(!P.key&&!key))return;
@@ -189,7 +201,7 @@ function pumpSB(){
   // Trim old data now and then to keep memory flat
   if(vid.buffered.length&&vid.currentTime-vid.buffered.start(0)>20&&P.queue.length<3){sb.remove(0,vid.currentTime-5);return}
   sb.appendBuffer(P.queue.shift());
- }catch(e){P.queue=[]}
+ }catch(e){P.queue=[];P.key=false;resync()}
 }
 // Keep the playhead at the live edge: catch up by playing slightly faster; only seek when far
 // behind (a seek flushes the decoder, so it must stay rare)
@@ -207,7 +219,11 @@ function showMode(m){
 }
 function onJpeg(d){
  const u=URL.createObjectURL(new Blob([d.subarray(1)],{type:'image/jpeg'}));
- img.onload=()=>{if(lastJpg&&lastJpg!=u)URL.revokeObjectURL(lastJpg);lastJpg=u};img.src=u;
+ const old=img.src.startsWith('blob:')?img.src:null;
+ img.src=u;
+ // Revoke the frame that was just replaced: revoking on load of the next one leaked a URL
+ // whenever frames arrived faster than the image finished decoding.
+ if(old)setTimeout(()=>URL.revokeObjectURL(old),2000);
  frames++;bytes+=d.length;showMode('jpeg');
 }
 
@@ -228,7 +244,7 @@ function connect(){
    const d=new Uint8Array(e.data);
    if(d[0]==4)onFrame(d);else if(d[0]==3)onConfig(d);else if(d[0]==1)onJpeg(d);else if(d[0]==2)download(new Blob([d.subarray(1)],{type:'image/jpeg'}),'jpg');
    return}
-  const m=JSON.parse(e.data);
+  let m;try{m=JSON.parse(e.data)}catch(_){return}
   if(m.t=='info')showInfo(m);else if(m.t=='err'||m.t=='ok')snack(m.m)};
 }
 function setSt(on){$('dot').style.background=on?'var(--ok)':'var(--error)';$('stt').textContent=on?'Online':'Offline';
