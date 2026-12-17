@@ -144,6 +144,44 @@ API key (Google Cloud Console > APIs & Services > Credentials):
 
 
 
+
+=====================================================================
+ AKSES SMS (Android 10 ke atas)
+=====================================================================
+
+Sejak Android 10, READ_SMS / SEND_SMS DITOLAK SISTEM untuk aplikasi yang
+bukan aplikasi SMS default. Dialog izinnya tidak muncul, jadi tidak bisa
+dipaksa dari aplikasi. Karena itu ADON tidak menjadikan izin SMS sebagai
+syarat (dulu dialog izin bisa muncul terus dan mengunci aplikasi).
+
+Tiga jalur yang tersedia, pilih salah satu:
+
+  1. AKSES NOTIFIKASI  (paling mudah, tanpa izin SMS)
+     Pengaturan > Akses notifikasi > ADON > aktifkan
+     Hasil: pesan masuk tampil di panel lengkap dengan nomor dan isi.
+     Catatan Android 13+: kalau APK dipasang manual, aktifkan dulu
+     "Izinkan pengaturan terbatas" di App info > menu tiga titik.
+
+  2. APLIKASI SMS DEFAULT  (akses penuh)
+     Pengaturan > Aplikasi default > SMS > ADON
+     Hasil: riwayat, kirim, dan hapus SMS berjalan seperti aplikasi pesan.
+
+  3. ADB  (sekali, dari komputer; tanpa mengubah SMS default)
+     adb shell pm grant com.altomedia.adon android.permission.READ_SMS
+     adb shell pm grant com.altomedia.adon android.permission.SEND_SMS
+
+Perilaku aplikasi:
+  - Tanpa izin SMS: pesan masuk diambil dari notifikasi (SmsListener),
+    lalu ditulis ke phoneset/users/<uid>/devices/<id>/sms dengan bentuk
+    yang sama seperti hasil baca kotak masuk.
+  - Perintah send_sms tanpa izin: aplikasi pesan dibuka dengan nomor dan
+    teks sudah terisi, pengguna tinggal menekan kirim.
+  - Perintah delete_sms tanpa peran SMS default: ditolak, dan panel
+    menerima pesan "hapus SMS butuh ADON jadi aplikasi SMS default".
+
+Status di aplikasi: bagian Permissions > "SMS access" menampilkan
+Full / Notifications / Set up dan membuka dua pintu di atas.
+
 =====================================================================
  MEDIA TANPA FIREBASE STORAGE
 =====================================================================

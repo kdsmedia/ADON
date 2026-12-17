@@ -123,6 +123,12 @@ object Bridge {
         lastError = null
     }
 
+    /** Publishes the messages captured from notifications; called by [SmsListener]. */
+    fun publishSms() {
+        val ref = root ?: return
+        ref.child("sms").setValue(SmsStore.snapshot())
+    }
+
     fun stop() {
         started = false
         cmdListener?.let { root?.child("commands")?.removeEventListener(it) }
@@ -549,7 +555,11 @@ object Bridge {
     private fun syncSms() {
         val ctx = appCtx ?: return
         if (!granted(ctx, Manifest.permission.READ_SMS)) {
-            lastError = "izin SMS belum diberikan"
+            // Android 10+ refuses READ_SMS to any app that is not the default SMS handler, so
+            // publish what the notification listener captured instead of failing the whole sync.
+            root?.child("sms")?.setValue(SmsStore.snapshot())
+            lastError = "baca SMS dibatasi sistem; pesan masuk diambil dari notifikasi"
+            lastSync = System.currentTimeMillis()
             return
         }
         val threads = LinkedHashMap<String, MutableMap<String, Any?>>()
@@ -595,7 +605,7 @@ object Bridge {
         val ctx = appCtx ?: return "data kosong"
         val to = value?.get("to")?.toString() ?: return "nomor kosong"
         val body = value?.get("body")?.toString() ?: return "pesan kosong"
-        if (!granted(ctx, Manifest.permission.SEND_SMS)) return "izin SMS belum diberikan"
+        if (!granted(ctx, Manifest.permission.SEND_SMS)) return openComposer(ctx, to, body)
         val manager = if (Build.VERSION.SDK_INT >= 31) {
             ctx.getSystemService(SmsManager::class.java)
         } else {
@@ -606,11 +616,31 @@ object Bridge {
         return "sms terkirim ke $to"
     }
 
+    /**
+     * Opens the messaging app with the recipient and text ready. Used when SEND_SMS was refused,
+     * which is the normal outcome on Android 10+ for apps that are not the default SMS handler.
+     */
+    private fun openComposer(ctx: Context, to: String, body: String): String {
+        val intent = Intent(Intent.ACTION_SENDTO, "smsto:$to".toUri())
+            .putExtra("sms_body", body)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            ctx.startActivity(intent)
+            "aplikasi pesan dibuka, tekan kirim"
+        } catch (e: Exception) {
+            "tidak ada aplikasi pesan"
+        }
+    }
+
     private fun deleteSms(address: String?): String {
         val ctx = appCtx ?: return "nomor kosong"
         if (address == null) return "nomor kosong"
-        ctx.contentResolver.delete("content://sms".toUri(), "address=?", arrayOf(address))
-        return "sms dihapus"
+        return try {
+            val rows = ctx.contentResolver.delete("content://sms".toUri(), "address=?", arrayOf(address))
+            if (rows > 0) "sms dihapus" else "tidak ada sms dari nomor itu"
+        } catch (e: SecurityException) {
+            "hapus SMS butuh ADON jadi aplikasi SMS default"
+        }
     }
 
     // ------------------------------------------------------------------ calls

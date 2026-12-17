@@ -14,6 +14,16 @@
     <string name="perm_allow">Allow</string>
     <string name="perm_settings">Open settings</string>
     <string name="perm_recheck">Check again</string>
+    <string name="permission_sms">SMS access</string>
+    <string name="sms_listener_label">ADON SMS</string>
+    <string name="sms_state_full">Full</string>
+    <string name="sms_state_notif">Notifications</string>
+    <string name="sms_state_off">Set up</string>
+    <string name="sms_notif_action">Notification access</string>
+    <string name="sms_ask">Request permission</string>
+    <string name="sms_body_full">Full SMS permission is granted, so inbox history, sending and deleting all work.</string>
+    <string name="sms_body_notif">Android 10 and later refuse SMS permission to apps that are not the default SMS handler, so ADON reads incoming messages from notifications instead. History, sending and deleting need ADON to be the default SMS app.</string>
+    <string name="sms_body_off">No SMS access yet. Turn on notification access so incoming messages reach the panel without any SMS permission.</string>
     <string name="permission_panel">Panel access (contacts, SMS, location, camera)</string>
     <string name="permission_battery">Unrestricted battery</string>
     <string name="server_enabled">Web server</string>

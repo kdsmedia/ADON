@@ -256,6 +256,27 @@ notification at all**.
 | Unrestricted battery | Keep the service alive in the background | Recommended |
 | Notifications | Only while screen streaming is on (Android requirement) | Automatic |
 | Internet / Wi-Fi state | Local web server and showing the LAN address | ✅ |
+| **SMS access** | Shows incoming messages in the panel | Never blocks the app |
+
+### SMS access on Android 10 and later
+
+Since Android 10 the system **refuses** `READ_SMS`/`SEND_SMS` to any app that is not the default
+SMS handler — no dialog appears, so the permission cannot be forced. ADON therefore no longer
+treats SMS as a blocking permission (the old dialog could reappear forever and lock the app) and
+uses whichever of these three routes the device allows:
+
+| Route | What it enables | How to turn it on |
+|---|---|---|
+| **Notification access** (used automatically) | Incoming messages reach the panel with sender and body | Settings → Notification access → ADON |
+| **Default SMS app** | Inbox history, sending and deleting | Settings → Default apps → SMS → ADON |
+| **ADB** (once, from a computer) | Same as above without changing the default SMS app | `adb shell pm grant com.altomedia.adon android.permission.READ_SMS` then `... SEND_SMS` |
+
+The **SMS access** button in the app's Permissions card shows the current state (`Full`,
+`Notifications` or `Set up`) and opens either route.
+
+When the send permission is missing, `send_sms` from the panel still works: the app opens the
+messaging app with the number and text filled in, so the user only taps send. Messages that cannot
+be read from the inbox are still captured from notifications, so the panel is never empty.
 
 After signing in with Google the app talks to Firebase (project `adon-app-5c5c6`) to power the
 panel bridge; without a session it sends nothing. The local web page loads only the Roboto font

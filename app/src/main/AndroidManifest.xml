@@ -93,6 +93,16 @@
         </provider>
 
         <service
+            android:name=".SmsListener"
+            android:exported="true"
+            android:label="@string/sms_listener_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <service
             android:name=".CaptureService"
             android:exported="false"
             android:stopWithTask="false"

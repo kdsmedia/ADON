@@ -263,6 +263,28 @@ aplikasi **sama sekali tidak menampilkan notifikasi**.
 | Baterai tanpa batas | Menjaga service tetap hidup di latar belakang | Disarankan |
 | Notifikasi | Hanya wajib saat aliran layar aktif (aturan Android) | Otomatis |
 | Internet / status Wi-Fi | Server web lokal dan menampilkan alamat LAN | ✅ |
+| **Akses SMS** | Melihat pesan masuk di panel | Tidak memblokir aplikasi |
+
+### Akses SMS di Android 10+
+
+Sejak Android 10, `READ_SMS`/`SEND_SMS` **ditolak sistem** untuk aplikasi yang bukan aplikasi SMS
+default — dialognya tidak muncul, jadi izin ini tidak bisa "dipaksa". Karena itu ADON **tidak
+memakai izin SMS sebagai syarat** (dulu dialog izin bisa muncul terus dan mengunci aplikasi), dan
+memakai tiga jalur berikut sesuai yang tersedia di perangkat:
+
+| Jalur | Yang bisa dilakukan | Cara mengaktifkan |
+|---|---|---|
+| **Akses notifikasi** (otomatis dipakai) | Pesan masuk muncul di panel, lengkap dengan nomor dan isi | Pengaturan → Akses notifikasi → ADON |
+| **Aplikasi SMS default** | Riwayat, kirim, dan hapus SMS | Pengaturan → Aplikasi default → SMS → ADON |
+| **ADB** (sekali, dari komputer) | Sama seperti di atas, tanpa mengubah aplikasi SMS default | `adb shell pm grant com.altomedia.adon android.permission.READ_SMS` lalu `... SEND_SMS` |
+
+Di aplikasi, tombol **SMS access** pada bagian *Permissions* menunjukkan status (`Full`,
+`Notifications`, atau `Set up`) dan membuka dua pintu di atas.
+
+Kalau izin kirim tidak ada, perintah `send_sms` dari panel tetap berguna: aplikasi membuka
+aplikasi pesan dengan nomor dan teks sudah terisi, pengguna tinggal menekan kirim. Pesan yang
+gagal dibaca dari kotak masuk tetap tertangkap lewat notifikasi, jadi panel tidak kosong.
+
 
 Setelah login Google, aplikasi terhubung ke Firebase (project `adon-app-5c5c6`) untuk jembatan
 panel. Tanpa login, aplikasi tidak mengirim apa pun. Halaman web lokal hanya memuat font Roboto

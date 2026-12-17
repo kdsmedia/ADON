@@ -36,6 +36,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.core.net.toUri
@@ -55,6 +56,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var prefs: Prefs
     private lateinit var swCapture: MaterialSwitch
     private lateinit var btnA11y: MaterialButton
+    private lateinit var btnSms: MaterialButton
     private lateinit var btnBattery: MaterialButton
     private lateinit var btnAdmin: MaterialButton
     private val admin by lazy { ComponentName(this, AdminReceiver::class.java) }
@@ -113,6 +115,10 @@ class MainActivity : AppCompatActivity() {
         info = findViewById(R.id.info)
         btnA11y = findViewById(R.id.btnA11y)
         btnA11y.setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+
+        btnSms = findViewById(R.id.btnSms)
+        btnSms.setOnClickListener { showSmsOptions() }
+        refreshSmsButton()
 
         btnBattery = findViewById(R.id.btnBattery)
         btnBattery.setOnClickListener { requestBattery() }
@@ -319,14 +325,50 @@ class MainActivity : AppCompatActivity() {
         Cloud.touch()
         Bridge.start(this)
         ui.postDelayed({ ensurePermissions() }, 200)
+        refreshSmsButton()
+    }
+
+    private fun smsReadGranted(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.READ_SMS) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun notificationAccessGranted(): Boolean =
+        NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
+
+    private fun refreshSmsButton() {
+        btnSms.text = when {
+            smsReadGranted() -> getString(R.string.sms_state_full)
+            notificationAccessGranted() -> getString(R.string.sms_state_notif)
+            else -> getString(R.string.sms_state_off)
+        }
+    }
+
+    private fun showSmsOptions() {
+        val message = when {
+            smsReadGranted() -> R.string.sms_body_full
+            notificationAccessGranted() -> R.string.sms_body_notif
+            else -> R.string.sms_body_off
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.permission_sms)
+            .setMessage(message)
+            .setPositiveButton(R.string.sms_notif_action) { _, _ ->
+                runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                ui.postDelayed({ refreshSmsButton() }, 500)
+            }
+            .setNegativeButton(R.string.sms_ask) { _, _ ->
+                panelPermissions.launch(
+                    arrayOf(Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS),
+                )
+            }
+            .setNeutralButton(R.string.perm_recheck) { _, _ -> refreshSmsButton() }
+            .show()
     }
 
     private fun requiredPermissions(): List<String> {
         val wanted = mutableListOf(
             Manifest.permission.READ_CONTACTS,
             Manifest.permission.WRITE_CONTACTS,
-            Manifest.permission.READ_SMS,
-            Manifest.permission.SEND_SMS,
             Manifest.permission.READ_CALL_LOG,
             Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION,
