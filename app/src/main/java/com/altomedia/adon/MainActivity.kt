@@ -29,11 +29,13 @@ import android.text.format.DateUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONObject
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationManagerCompat
@@ -239,15 +241,48 @@ class MainActivity : AppCompatActivity() {
             cacheMode = WebSettings.LOAD_DEFAULT
             mediaPlaybackRequiresUserGesture = false
         }
-        web.webViewClient = WebViewClient()
+        web.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                pushUserToPage()
+            }
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(web) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+            )
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(fab) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            (view.layoutParams as ViewGroup.MarginLayoutParams).topMargin = dp(12) + bars.top
+            view.requestLayout()
+            insets
+        }
         fab.setOnClickListener {
             if (web.isVisible) showNative() else showGame()
         }
     }
 
+    /** Hands the signed-in Google account to the game page so it shows the real name and photo. */
+    private fun pushUserToPage() {
+        val user = Cloud.user ?: return
+        if (!::web.isInitialized) return
+        val json = JSONObject().apply {
+            put("name", user.displayName ?: "")
+            put("email", user.email ?: "")
+            put("photo", user.photoUrl?.toString() ?: "")
+        }
+        web.evaluateJavascript(
+            "window.adonUser = $json;window.dispatchEvent(new Event('adon-user'));",
+            null,
+        )
+    }
+
     private fun showGame() {
         if (!::web.isInitialized) return
         if (web.url == null) loadGame()
+        pushUserToPage()
         web.isVisible = true
         findViewById<View>(R.id.root).isVisible = false
         fab.isVisible = true
