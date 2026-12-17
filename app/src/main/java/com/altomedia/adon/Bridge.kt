@@ -50,6 +50,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.database.ChildEventListener
 import com.google.firebase.database.DatabaseReference
@@ -75,6 +76,16 @@ object Bridge {
     private const val VIDEO_MS = 10_000L
 
     private const val MAX_PANEL_BYTES = 5 * 1024 * 1024
+    /** Biggest clip worth pushing through the database instead of the LAN link. */
+    private const val MAX_CHUNKED_BYTES = 25L * 1024 * 1024
+    /** Chunks live beside the gallery so the panel can find them by device path. */
+    private const val CHUNK_NODE = "media"
+    /** Marker the panel turns back into a Blob instead of loading a URL. */
+    private const val CHUNK_PREFIX = "chunked:"
+    /** How many published copies stay on disk for the LAN link. */
+    private const val MAX_MEDIA_FILES = 30
+    /** Chunk sets older than this are dropped so the free database does not fill up. */
+    private const val CHUNK_TTL_MS = 48L * 60 * 60 * 1000
     private const val MAX_PANEL_EDGE = 1440
     private val IMAGE_EXT = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif")
 
@@ -741,21 +752,38 @@ object Bridge {
         val uriString = value?.get("uri")?.toString() ?: ""
         if (uriString.isBlank()) return "uri kosong"
         val uri = uriString.toUri()
+        val wanted = value?.get("name")?.toString()?.takeIf { it.isNotBlank() } ?: "gallery_$id"
         io.execute {
             try {
-                val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@execute
                 val mime = ctx.contentResolver.getType(uri) ?: "application/octet-stream"
-                publish(ctx, bytes, mime, "gallery_$id") { url ->
-                    if (url != null) {
-                        root?.child("gallery/$id/url")?.setValue(url)
-                        root?.child("gallery/$id/size")?.setValue(bytes.size.toLong())
-                    }
+                val target = File(mediaDir(ctx), safeName(wanted, mime))
+                // Streamed to disk first: a phone video never fits in a byte array.
+                ctx.contentResolver.openInputStream(uri)?.use { input ->
+                    target.outputStream().use { out -> input.copyTo(out, 64 * 1024) }
+                } ?: run {
+                    fail("media tidak bisa dibaca")
+                    return@execute
                 }
+                val link = linkFor(ctx, target, mime, wanted)
+                if (link == null) {
+                    fail("media terlalu besar untuk dikirim (maks ${MAX_CHUNKED_BYTES / (1024 * 1024)} MB)")
+                    return@execute
+                }
+                publishGalleryLink(id, link, target.length(), mime)
             } catch (e: Exception) {
                 Log.w(TAG, "upload gallery failed", e)
+                fail("gagal mengunggah media: ${e.message}")
             }
         }
         return "unggah media dimulai"
+    }
+
+    private fun publishGalleryLink(id: String, link: String, size: Long, mime: String) {
+        val node = root?.child("gallery/$id") ?: return
+        node.child("url").setValue(link).addOnFailureListener { e -> fail("gagal mengirim: ${e.message}") }
+        node.child("size").setValue(size)
+        node.child("mime").setValue(mime)
+        if (link.startsWith(CHUNK_PREFIX)) node.child("media").setValue(link.removePrefix(CHUNK_PREFIX))
     }
 
     private fun deleteGallery(id: String?): String {
@@ -766,6 +794,9 @@ object Bridge {
         val collection = if (isVideo) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         val uri = ContentUris.withAppendedId(collection, raw.toLongOrNull() ?: return "id tidak valid")
         val deleted = ctx.contentResolver.delete(uri, null, null)
+        root?.child("gallery/$id/media")?.get()?.addOnSuccessListener { snap ->
+            snap.value?.toString()?.takeIf { it.isNotBlank() }?.let { root?.child("$CHUNK_NODE/$it")?.removeValue() }
+        }
         root?.child("gallery/$id")?.removeValue()
         return if (deleted > 0) "media dihapus" else "media tidak bisa dihapus"
     }
@@ -857,7 +888,7 @@ object Bridge {
         if (file.isDirectory) return "itu folder, bukan file"
         if (!file.isFile) return "file tidak ada"
         if (file.length() > 100L * 1024 * 1024) return "file terlalu besar (>100MB)"
-        uploadForPanel(file, folder, key)
+        uploadForPanel(ctx, file, folder, key)
         return "mengirim ${file.name} ke panel…"
     }
 
@@ -866,18 +897,19 @@ object Bridge {
      * mixed content. The bytes travel as a data URL through the database instead, which needs no
      * paid storage bucket and keeps working on the free plan.
      */
-    private fun uploadForPanel(file: File, folder: String, key: String) {
+    private fun uploadForPanel(ctx: Context, file: File, folder: String, key: String) {
         io.execute {
             try {
-                val bytes = panelBytes(file)
-                if (bytes == null) {
-                    fail("file terlalu besar untuk dikirim (maks 5 MB)")
+                val link = linkFor(ctx, file, mimeOf(file), file.name)
+                if (link == null) {
+                    fail("file terlalu besar untuk dikirim (maks ${MAX_CHUNKED_BYTES / (1024 * 1024)} MB)")
                     return@execute
                 }
-                val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-                val url = "data:${mimeOf(file)};base64,$b64"
-                root?.child("files/${safePath(folder)}/$key/url")?.setValue(url)
+                root?.child("files/${safePath(folder)}/$key/url")?.setValue(link)
                     ?.addOnFailureListener { e -> fail("gagal mengirim: ${e.message}") }
+                if (link.startsWith(CHUNK_PREFIX)) {
+                    root?.child("files/${safePath(folder)}/$key/media")?.setValue(link.removePrefix(CHUNK_PREFIX))
+                }
             } catch (e: Exception) {
                 fail("gagal mengirim: ${e.message}")
             }
@@ -981,7 +1013,7 @@ object Bridge {
                     override fun onImageSaved(output: ImageCapture.OutputFileResults) {
                         io.execute {
                             try {
-                                publish(ctx, file.readBytes(), "image/jpeg", "camera_${file.name}") { url ->
+                                publishFile(ctx, file, "image/jpeg", "camera_${file.name}") { url ->
                                     val key = System.currentTimeMillis().toString()
                                     root?.child("camera_results/$key")?.setValue(
                                         mapOf(
@@ -1056,7 +1088,7 @@ object Bridge {
                     }
                     io.execute {
                         try {
-                            publish(ctx, file.readBytes(), "video/mp4", "camera_${file.name}") { url ->
+                            publishFile(ctx, file, "video/mp4", "camera_${file.name}") { url ->
                                 val key = System.currentTimeMillis().toString()
                                 root?.child("camera_results/$key")?.setValue(
                                     mapOf(
@@ -1073,9 +1105,11 @@ object Bridge {
                                     mapOf(
                                         "name" to "kamera_${if (front) "depan" else "belakang"}_$key.mp4",
                                         "type" to "video",
+                                        "mime" to "video/mp4",
                                         "size" to file.length(),
                                         "date" to System.currentTimeMillis(),
                                         "url" to (url ?: ""),
+                                        "media" to (url ?: "").removePrefix(CHUNK_PREFIX),
                                     ),
                                 )
                                 file.delete()
@@ -1382,15 +1416,98 @@ object Bridge {
     private fun publish(ctx: Context, bytes: ByteArray, mime: String, name: String, onUrl: (String?) -> Unit) {
         io.execute {
             try {
-                val dir = File(ctx.filesDir, "media").apply { mkdirs() }
-                val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
-                val file = File(dir, if (safe.contains('.')) safe else "$safe${extFor(mime)}")
+                val file = File(mediaDir(ctx), safeName(name, mime))
                 file.writeBytes(bytes)
-                onUrl(panelDataUrl(file, mime) ?: mediaUrl(ctx, file))
+                onUrl(linkFor(ctx, file, mime, name))
+                pruneMedia(ctx)
             } catch (e: Exception) {
                 lastError = "gagal menyimpan media: ${e.message}"
                 onUrl(null)
             }
+        }
+    }
+
+    /** Same as [publish] when the bytes are already on disk (camera clips, gallery picks). */
+    private fun publishFile(ctx: Context, source: File, mime: String, name: String, onUrl: (String?) -> Unit) {
+        io.execute {
+            try {
+                val target = File(mediaDir(ctx), safeName(name, mime))
+                if (source.absolutePath != target.absolutePath) source.copyTo(target, overwrite = true)
+                onUrl(linkFor(ctx, target, mime, name))
+                pruneMedia(ctx)
+            } catch (e: Exception) {
+                lastError = "gagal menyimpan media: ${e.message}"
+                onUrl(null)
+            }
+        }
+    }
+
+    private fun mediaDir(ctx: Context): File = File(ctx.filesDir, "media").apply { mkdirs() }
+
+    /** Best effort sweep of chunk sets the panel no longer needs. */
+    private fun pruneChunks(db: DatabaseReference) {
+        try {
+            val cutoff = System.currentTimeMillis() - CHUNK_TTL_MS
+            val index = db.child("${CHUNK_NODE}_index")
+            Tasks.await(index.get()).children.forEach { child ->
+                if ((child.getValue(Long::class.java) ?: 0L) < cutoff) {
+                    db.child("$CHUNK_NODE/${child.key}").removeValue()
+                    child.ref.removeValue()
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "chunk prune failed", e)
+        }
+    }
+
+    /** Copies only matter until the panel grabbed them, so the folder is capped. */
+    private fun pruneMedia(ctx: Context) {
+        try {
+            mediaDir(ctx).listFiles()?.sortedByDescending { it.lastModified() }?.drop(MAX_MEDIA_FILES)
+                ?.forEach { it.delete() }
+        } catch (e: Exception) {
+            Log.w(TAG, "media prune failed", e)
+        }
+    }
+
+    private fun safeName(name: String, mime: String): String {
+        val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        return if (safe.contains('.')) safe else "$safe${extFor(mime)}"
+    }
+
+    /** Small files travel inline, clips travel in chunks, and only the LAN link is left as a last resort. */
+    private fun linkFor(ctx: Context, file: File, mime: String, name: String): String? =
+        panelDataUrl(file, mime) ?: publishChunks(file, mime, name) ?: mediaUrl(ctx, file)
+
+    /**
+     * Firebase Storage is not provisioned here, so a clip is sliced into RTDB chunks that the
+     * panel stitches back into a Blob. Returns the "chunked:<id>" marker, or null when the file
+     * is too large or the database refused the write, so the caller can fall back to the LAN link.
+     */
+    private fun publishChunks(file: File, mime: String, name: String): String? {
+        val db = root ?: return null
+        val size = file.length()
+        if (size <= 0 || size > MAX_CHUNKED_BYTES) return null
+        pruneChunks(db)
+        val id = "m" + System.currentTimeMillis().toString(36)
+        val count = MediaChunks.count(size)
+        val node = db.child("$CHUNK_NODE/$id")
+        return try {
+            Tasks.await(
+                node.child("meta").setValue(
+                    mapOf("name" to name, "mime" to mime, "size" to size, "count" to count),
+                ),
+            )
+            MediaChunks.split(file) { index, bytes, length ->
+                val encoded = Base64.encodeToString(bytes, 0, length, Base64.NO_WRAP)
+                Tasks.await(node.child("c$index").setValue(encoded))
+            }
+            Tasks.await(db.child("${CHUNK_NODE}_index/$id").setValue(System.currentTimeMillis()))
+            "$CHUNK_PREFIX$id"
+        } catch (e: Exception) {
+            Log.w(TAG, "chunk upload failed", e)
+            runCatching { node.removeValue() }
+            null
         }
     }
 

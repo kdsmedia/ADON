@@ -28,9 +28,15 @@ missing) and no instrumented tests, so on-device behaviour has to be verified by
 - `CaptureService.kt` (MediaProjection + hardware H.264) is the video path; `RemoteService.kt`
   (AccessibilityService) is the fallback JPEG path plus every command. `updateCapture()` picks
   the backend from the viewers' requested widths.
-- The browser client is the single `index.html` at the repository root (fMP4 muxer for MSE,
-  WebCodecs when the page is a secure context — the HTTPS listener on `port+1` exists for that
-  reason). Nothing under `app/src/main/assets/` any more: the APK ships native views.
+- Two web pages, do not mix them up: `index.html` at the repository root is the browser game,
+  while `app/src/main/assets/index.html` is the remote-control client `WebServer` serves on the
+  LAN (fMP4 muxer for MSE, WebCodecs when the page is a secure context — the HTTPS listener on
+  `port+1` exists for that reason). Deleting the asset breaks the LAN server.
+
+- Media for the panel travels three ways, picked by size in `Bridge.linkFor`: a data URL up to
+  5 MB, `MediaChunks` slices under `media/<id>` up to 25 MB (the panel stitches them into a Blob,
+  see `resolveMediaUrl` in `admin.html`), and only then the LAN `/media` link. Chunk sets carry an
+  entry in `media_index/<id>` and are swept after 48 hours.
 
 ## Conventions
 

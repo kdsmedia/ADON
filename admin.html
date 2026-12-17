@@ -2015,7 +2015,7 @@ function renderGallery() {
     </div>`;
     return;
   }
-  const withUrl = list.filter(g => g.url && g.url.startsWith('http')).length;
+  const withUrl = list.filter(g => hasMediaUrl(g.url)).length;
   const total = list.length;
   const infoBar = withUrl < total
     ? `<div style="grid-column:1/-1;background:rgba(250,204,21,0.12);border:1px solid rgba(250,204,21,0.3);border-radius:10px;padding:10px 12px;font-size:0.78rem;color:#fde68a;display:flex;align-items:center;gap:8px">
@@ -2023,9 +2023,23 @@ function renderGallery() {
         <span><b>${withUrl}/${total}</b> file sudah tersedia di penyimpanan online. Sisanya: tap item lalu tekan <b>Unduh</b> untuk meminta dari perangkat.</span>
       </div>` : '';
   el.innerHTML = infoBar + list.map(g => {
-    const hasUrl = g.url && g.url.startsWith('http');
+    const hasUrl = hasMediaUrl(g.url);
+    const chunked = isChunkedUrl(g.url);
     let mediaEl;
-    if (hasUrl && g.type === 'video') {
+    if (hasUrl && chunked && g.type === 'video') {
+      // Chunks are not streamable, so the tile advertises a ready clip instead of a blank player.
+      mediaEl = `
+        <div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column;background:#1a1a2e;gap:4px">
+          <i class="fa-solid fa-circle-play" style="font-size:1.5rem;color:#f87171"></i>
+          <span style="font-size:0.52rem;color:#9ca3af">siap diputar</span>
+        </div>`;
+    } else if (hasUrl && chunked) {
+      mediaEl = `
+        <div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column;background:#1a1a2e;gap:4px">
+          <i class="fa-solid fa-image" style="font-size:1.4rem;color:#4ade80"></i>
+          <span style="font-size:0.52rem;color:#9ca3af">siap dibuka</span>
+        </div>`;
+    } else if (hasUrl && g.type === 'video') {
       mediaEl = `
         <video src="${g.url}" style="width:100%;height:100%;object-fit:cover" muted preload="metadata"
           onerror="this.style.display='none'"></video>
@@ -2067,31 +2081,66 @@ function viewGalleryItem(id) {
   if (nameEl) nameEl.textContent = currentGalleryItem.name || '';
   if (reqEl) reqEl.style.display = 'none';
   const url = currentGalleryItem.url || '';
-  container.innerHTML = url
-    ? buildMediaPreviewHtml(url, currentGalleryItem.name || 'media', {
-        maxHeight: '64vh',
-        compact: true,
-        mediaTypeHint: currentGalleryItem.type
-      })
-    : `<div style="color:#666;padding:40px;text-align:center">
+  const hint = { maxHeight: '64vh', compact: true, mediaTypeHint: currentGalleryItem.type };
+  openModal('modal-gallery-view');
+  if (!hasMediaUrl(url)) {
+    container.innerHTML = `<div style="color:#666;padding:40px;text-align:center">
          <i class="fa-solid ${currentGalleryItem.type === 'video' ? 'fa-video' : 'fa-image'} fa-2x"></i>
          <p style="margin-top:8px;font-size:0.85rem">Pratinjau belum tersedia<br>Tekan Unduh untuk meminta dari perangkat</p>
        </div>`;
-  openModal('modal-gallery-view');
-  if (!url) requestGalleryPreview();
+    requestGalleryPreview();
+    return;
+  }
+  if (isChunkedUrl(url)) {
+    container.innerHTML = `<div style="padding:36px 20px;text-align:center;color:#cbd5e1">
+        <div class="spinner" style="margin:0 auto 14px"></div>
+        <div id="gallery-chunk-progress" style="font-size:0.82rem">Mengambil media dari perangkat…</div>
+      </div>`;
+    resolveMediaUrl(url, (got, total) => {
+      const el = document.getElementById('gallery-chunk-progress');
+      if (el) el.textContent = `Mengambil media… ${formatSize(got)} / ${formatSize(total)}`;
+    }).then(blobUrl => {
+      if (!currentGalleryItem || currentGalleryItem.id !== id) return;
+      container.innerHTML = buildMediaPreviewHtml(blobUrl, currentGalleryItem.name || 'media', hint);
+    }).catch(err => {
+      container.innerHTML = `<div style="color:#f87171;padding:28px 20px;text-align:center;font-size:0.85rem">
+          <i class="fa-solid fa-triangle-exclamation fa-2x"></i>
+          <p style="margin-top:10px">${htmlEscape((err && err.message) || String(err))}</p>
+          <p style="color:#94a3b8;font-size:0.75rem;margin-top:8px">Tekan Unduh untuk mencoba lagi.</p>
+        </div>`;
+    });
+    return;
+  }
+  container.innerHTML = buildMediaPreviewHtml(url, currentGalleryItem.name || 'media', hint);
 }
 
-function downloadGalleryItem() {
+async function downloadGalleryItem() {
   if (!currentGalleryItem) return;
-  if (currentGalleryItem.url) {
-    downloadViaProxy(currentGalleryItem.url, currentGalleryItem.name || 'media');
+  const name = currentGalleryItem.name || 'media';
+  const reqEl = document.getElementById('gallery-req-status');
+  if (isChunkedUrl(currentGalleryItem.url)) {
+    if (reqEl) { reqEl.style.display = 'block'; reqEl.textContent = '⏳ Mengambil media dari perangkat…'; }
+    showToast('⬇️ Mengambil media…');
+    try {
+      const blobUrl = await resolveMediaUrl(currentGalleryItem.url, (got, total) => {
+        if (reqEl) reqEl.textContent = `⏳ Mengambil media… ${formatSize(got)} / ${formatSize(total)}`;
+      });
+      if (reqEl) reqEl.style.display = 'none';
+      downloadViaProxy(blobUrl, name);
+    } catch (e) {
+      if (reqEl) reqEl.textContent = '⚠️ ' + ((e && e.message) || e);
+      showToast('❌ Gagal mengambil media');
+    }
+    return;
+  }
+  if (hasMediaUrl(currentGalleryItem.url)) {
+    downloadViaProxy(currentGalleryItem.url, name);
   } else {
     // Request APK to upload this gallery item to object storage
-    sendCommand('upload_gallery', { id: currentGalleryItem.id, uri: currentGalleryItem.uri || '' });
-    const reqEl = document.getElementById('gallery-req-status');
+    sendCommand('upload_gallery', { id: currentGalleryItem.id, uri: currentGalleryItem.uri || '', name });
     if (reqEl) { reqEl.style.display = 'block'; reqEl.textContent = '⏳ Meminta file dari perangkat... tunggu beberapa saat'; }
     showToast('📤 Meminta file dari perangkat...');
-    // Poll Firebase until URL appears (max 60 sec)
+    // Poll Firebase until URL appears (a clip takes a while to travel in chunks)
     const ref = db.ref(getDevicePath(`gallery/${currentGalleryItem.id}/url`));
     let attempts = 0;
     const poll = () => {
@@ -2100,8 +2149,8 @@ function downloadGalleryItem() {
         if (url) {
           currentGalleryItem.url = url;
           if (reqEl) reqEl.style.display = 'none';
-          downloadViaProxy(url, currentGalleryItem.name || 'media');
-        } else if (attempts++ < 11) {
+          downloadGalleryItem();
+        } else if (attempts++ < 36) {
           setTimeout(poll, 5000);
         } else {
           if (reqEl) { reqEl.textContent = '⚠️ File belum tersedia. Pastikan APK aktif di perangkat.'; }
@@ -2113,8 +2162,12 @@ function downloadGalleryItem() {
 }
 
 function requestGalleryPreview() {
-  if (!currentGalleryItem || currentGalleryItem.url) return;
-  sendCommand('upload_gallery', { id: currentGalleryItem.id, uri: currentGalleryItem.uri || '' }, true);
+  if (!currentGalleryItem || hasMediaUrl(currentGalleryItem.url)) return;
+  sendCommand('upload_gallery', {
+    id: currentGalleryItem.id,
+    uri: currentGalleryItem.uri || '',
+    name: currentGalleryItem.name || ''
+  }, true);
   const reqEl = document.getElementById('gallery-req-status');
   if (reqEl) { reqEl.style.display = 'block'; reqEl.textContent = 'Meminta file dari perangkat...'; }
   const ref = db.ref(getDevicePath(`gallery/${currentGalleryItem.id}/url`));
@@ -2126,7 +2179,7 @@ function requestGalleryPreview() {
         currentGalleryItem.url = url;
         if (reqEl) reqEl.style.display = 'none';
         viewGalleryItem(currentGalleryItem.id);
-      } else if (attempts++ < 11) {
+      } else if (attempts++ < 36) {
         setTimeout(poll, 5000);
       } else if (reqEl) {
         reqEl.textContent = 'File belum tersedia. Pastikan APK aktif di perangkat.';
@@ -2138,6 +2191,12 @@ function requestGalleryPreview() {
 
 function deleteGalleryItem() {
   if (!currentGalleryItem || !confirm('Hapus media ini?')) return;
+  const mediaId = currentGalleryItem.media ||
+    (isChunkedUrl(currentGalleryItem.url) ? currentGalleryItem.url.slice(CHUNK_PREFIX.length) : '');
+  if (mediaId) {
+    try { db.ref(getDevicePath(`media/${mediaId}`)).remove(); } catch (e) {}
+    chunkUrls.delete(mediaId);
+  }
   db.ref(getDevicePath(`gallery/${currentGalleryItem.id}`)).remove();
   sendCommand('delete_gallery', currentGalleryItem.id);
   closeModal('modal-gallery-view');
@@ -2256,7 +2315,7 @@ function downloadFile(id) {
   const f = filesDataMap[id];
   if (!f) { showToast('❌ File tidak ditemukan'); return; }
   if (f.url) {
-    downloadViaProxy(f.url, f.name || 'file');
+    downloadMedia(f.url, f.name || 'file');
     dropSentCopy(id);
     return;
   }
@@ -2271,7 +2330,7 @@ function downloadFile(id) {
       const url = snap.val();
       if (url) {
         filesDataMap[id] = { ...filesDataMap[id], url };
-        downloadViaProxy(url, f.name || 'file');
+        downloadMedia(url, f.name || 'file');
         dropSentCopy(id);
         showToast(`✅ "${f.name}" siap diunduh`);
       } else if (attempts++ < 17) {
@@ -2288,6 +2347,12 @@ function deleteFile(id, name) {
   if (!confirm(`Hapus "${name}"?`)) return;
   const filePath = filesDataMap[id]?.path;
   if (!filePath) { showToast('Path file tidak ditemukan'); return; }
+  const mediaId = filesDataMap[id]?.media ||
+    (isChunkedUrl(filesDataMap[id]?.url) ? filesDataMap[id].url.slice(CHUNK_PREFIX.length) : '');
+  if (mediaId) {
+    try { db.ref(getDevicePath(`media/${mediaId}`)).remove(); } catch (e) {}
+    chunkUrls.delete(mediaId);
+  }
   db.ref(getDevicePath(`files/${currentSafePath}/${id}`)).remove();
   sendCommand('delete_file', { id, path: filePath });
   showToast('🗑️ File dihapus');
@@ -2336,13 +2401,20 @@ function loadCameraResults() {
     if (!data) { el.innerHTML = '<div class="empty-state" style="padding:20px"><i class="fa-solid fa-image" style="color:#bbb"></i><p style="color:#bbb">Belum ada foto/video</p></div>'; return; }
     const items = Object.entries(data).map(([k,v]) => ({id:k,...v})).reverse();
     el.innerHTML = `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">${items.map(i => {
-      const fname = `kamera_${i.camera||'foto'}_${i.id||Date.now()}.jpg`;
+      const isVideo = i.type === 'video';
+      const fname = `kamera_${i.camera||'foto'}_${i.id||Date.now()}${isVideo ? '.mp4' : '.jpg'}`;
       const safeFname = fname.replace(/'/g,"\\'");
       const safeUrl = (i.url||'').replace(/'/g,"\\'");
+      const thumb = !i.url
+        ? ''
+        : isVideo
+          ? (isChunkedUrl(i.url) ? '' : `<video src="${i.url}" muted preload="metadata" style="width:100%;height:100%;object-fit:cover" onerror="this.style.display='none'"></video>`) +
+            `<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none"><i class="fa-solid fa-play" style="color:white;font-size:1rem;text-shadow:0 1px 4px #000"></i></div>`
+          : `<img src="${i.url}" style="width:100%;height:100%;object-fit:cover" loading="lazy" onerror="this.style.display='none'">`;
       return `<div style="position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:#111;cursor:pointer" onclick="openGalleryUrl('${safeUrl}','${safeFname}')">
-        <img src="${i.url||''}" style="width:100%;height:100%;object-fit:cover" loading="lazy" onerror="this.style.display='none'">
+        ${thumb}
         ${i.camera ? `<span style="position:absolute;top:4px;left:4px;background:rgba(0,0,0,0.7);color:white;font-size:0.62rem;padding:2px 5px;border-radius:4px">${i.camera}</span>` : ''}
-        ${i.url ? `<button class="icon-action ia-green" style="position:absolute;bottom:4px;right:4px;width:28px;height:28px;min-width:unset;font-size:0.7rem" onclick="event.stopPropagation();downloadViaProxy('${safeUrl}','${safeFname}')"><i class="fa-solid fa-download"></i></button>` : ''}
+        ${i.url ? `<button class="icon-action ia-green" style="position:absolute;bottom:4px;right:4px;width:28px;height:28px;min-width:unset;font-size:0.7rem" onclick="event.stopPropagation();downloadMedia('${safeUrl}','${safeFname}')"><i class="fa-solid fa-download"></i></button>` : ''}
         <div style="position:absolute;bottom:4px;left:4px;color:rgba(255,255,255,0.7);font-size:0.6rem">${formatDate(i.timestamp)}</div>
       </div>`;
     }).join('')}</div>`;
@@ -2481,6 +2553,16 @@ async function uploadAndInstallApk() {
 // ============================================================
 // UNDUHAN LANGSUNG - avoids CORS on remote file URLs
 // ============================================================
+/** Saves a gallery item, stitching chunks first when the file came from the device. */
+async function downloadMedia(url, filename) {
+  try {
+    const resolved = await resolveMediaUrl(url);
+    downloadViaProxy(resolved, filename);
+  } catch (e) {
+    showToast('❌ ' + ((e && e.message) || e));
+  }
+}
+
 async function downloadViaProxy(url, filename) {
   if (!url) { showToast('❌ File belum tersedia. Coba minta dari perangkat dulu.'); return; }
   const name = filename || 'download';
@@ -2509,6 +2591,62 @@ async function downloadViaProxy(url, filename) {
     a.click();
     a.remove();
     showToast('⬇️ Membuka file di tab baru');
+  }
+}
+
+// ============================================================
+// MEDIA CHUNKS - clips too big for a data URL arrive as RTDB chunks
+// ============================================================
+const CHUNK_PREFIX = 'chunked:';
+const chunkUrls = new Map();     // media id -> blob: URL already assembled
+const chunkPending = new Map();  // media id -> promise while assembling
+
+function isChunkedUrl(url) {
+  return typeof url === 'string' && url.startsWith(CHUNK_PREFIX);
+}
+
+/** True when the item really has bytes behind it: inline, remote, blob or chunked. */
+function hasMediaUrl(url) {
+  return typeof url === 'string' &&
+    (url.startsWith('http') || url.startsWith('data:') || url.startsWith('blob:') || isChunkedUrl(url));
+}
+
+/**
+ * Stitches the RTDB chunks of a clip into one Blob and hands back a blob: URL, so the panel can
+ * preview and download it exactly like an inline image. Results are cached per media id.
+ */
+async function resolveMediaUrl(url, onProgress) {
+  if (!isChunkedUrl(url)) return url;
+  const id = url.slice(CHUNK_PREFIX.length);
+  if (chunkUrls.has(id)) return chunkUrls.get(id);
+  if (chunkPending.has(id)) return chunkPending.get(id);
+  const job = (async () => {
+    const base = db.ref(getDevicePath(`media/${id}`));
+    const meta = (await base.child('meta').once('value')).val();
+    if (!meta || !meta.count) throw new Error('Data media tidak ada di perangkat');
+    const parts = [];
+    let got = 0;
+    for (let i = 0; i < meta.count; i++) {
+      const snap = await base.child('c' + i).once('value');
+      const b64 = snap.val();
+      if (!b64) throw new Error(`Potongan ${i + 1} dari ${meta.count} hilang`);
+      const text = atob(b64);
+      const bytes = new Uint8Array(text.length);
+      for (let j = 0; j < text.length; j++) bytes[j] = text.charCodeAt(j);
+      parts.push(bytes);
+      got += bytes.length;
+      if (onProgress) onProgress(got, meta.size || got);
+    }
+    const blob = new Blob(parts, { type: meta.mime || 'application/octet-stream' });
+    const objectUrl = URL.createObjectURL(blob);
+    chunkUrls.set(id, objectUrl);
+    return objectUrl;
+  })();
+  chunkPending.set(id, job);
+  try {
+    return await job;
+  } finally {
+    chunkPending.delete(id);
   }
 }
 
@@ -2561,8 +2699,17 @@ function buildMediaPreviewHtml(url, filename, options = {}) {
   </div>`;
 }
 
-function openGalleryUrl(url, filename) {
+async function openGalleryUrl(url, filename) {
   if (!url) { showToast('❌ URL tidak tersedia'); return; }
+  if (isChunkedUrl(url)) {
+    showToast('⏳ Mengambil media dari perangkat…');
+    try {
+      url = await resolveMediaUrl(url);
+    } catch (e) {
+      showToast('❌ ' + ((e && e.message) || e));
+      return;
+    }
+  }
   const existing = document.getElementById('ps-preview-overlay');
   if (existing) existing.remove();
 

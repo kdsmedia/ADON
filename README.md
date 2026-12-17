@@ -168,8 +168,14 @@ Belum didukung: `wipe` pada perangkat yang bukan *device owner*.
    - Firestore -> [rules/firestore.rules](rules/firestore.rules)
 
    Storage tidak perlu dibuat. Pratinjau dan unduhan file dari panel dikirim lewat Realtime
-   Database sebagai data URL (foto dikecilkan dulu, maksimal 5 MB per file), dan APK dari panel
-   dikirim dengan cara yang sama. Jadi semua fitur jalan di paket gratis tanpa kartu kredit.
+   Database, dan APK dari panel dikirim dengan cara yang sama. Jadi semua fitur jalan di paket
+   gratis tanpa kartu kredit.
+
+   Cara media sampai ke panel: foto dikecilkan lalu dikirim sebagai **data URL** (maks 5 MB);
+   video dan file besar dipotong menjadi paket 256 KB di node `media/<id>` (maks 25 MB) dan panel
+   menyambungnya kembali menjadi Blob, sehingga **pratinjau dan unduhan video berfungsi penuh di
+   panel** — tidak lagi menunjuk ke alamat IP perangkat. Lewat 25 MB, tautan `http://<ip>:<port>/media`
+   tetap dipakai sebagai cadangan (hanya bisa dibuka dari jaringan yang sama).
 3. Jika API key dibatasi per paket, tambahkan `com.altomedia.adon` + SHA-1 rilis
    `FF:16:8B:6B:DD:CE:EA:3A:6C:D8:44:3A:35:B4:2F:DE:5D:F9:19:A9`.
 4. Di aplikasi: login Google. Saat itu juga muncul **popup izin** yang tidak bisa ditutup —
@@ -225,7 +231,8 @@ daftar aplikasi, info perangkat), plus info perangkat tiap 30 detik.
 - **Ikon aplikasi**: kepala robot lucu — mata biru menyala, pipi merah muda, antena kuning — di
   atas gradasi ungu. Ada versi adaptive icon dan monochrome untuk tema ikon Android 13.
 - **Sepenuhnya di dalam APK**: Arena tidak memanggil internet sama sekali. `index.html` di akar
-  repo tetap ada sebagai versi web (dibuka di browser), sedangkan di dalam APK game-nya native.
+  repo adalah versi web game (dibuka di browser); `app/src/main/assets/index.html` adalah halaman
+  remote-control yang disajikan `WebServer` saat Anda membuka `http://<ip>:<port>` di LAN.
 
 ## Penggunaan
 
@@ -406,6 +413,7 @@ app/src/main/
 │   ├── DeviceInfo.kt          # Informasi perangkat + encoder JSON kecil
 │   ├── AdminReceiver.kt       # Device admin (kunci layar di Android < 9)
 │   └── Prefs.kt               # Port, PIN, alamat LAN
+├── assets/index.html          # Klien web remote-control yang disajikan WebServer di LAN
 └── res/                       # Layout, tema, konfigurasi aksesibilitas & device admin
 
 app/src/test/java/com/altomedia/adon/   # Unit test JVM (protokol, SPS, JSON, aturan progres Arena)

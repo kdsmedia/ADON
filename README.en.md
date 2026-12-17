@@ -149,6 +149,12 @@ A clip is 10 seconds long, includes audio when the microphone permission is gran
 published as a media link and listed in both `camera_results` and `gallery` so the panel can play it with
 a real video player. One recording at a time.
 
+How media reaches the panel: photos are shrunk and sent as a **data URL** (5 MB cap), while videos
+and larger files are sliced into 256 KB packets under `media/<id>` (25 MB cap) that the panel joins
+back into a Blob. Video preview and download therefore work entirely inside the panel instead of
+pointing at the phone's IP address. Past 25 MB the `http://<ip>:<port>/media` link stays as the
+fallback, which only opens on the same network.
+
 Not supported yet: `wipe` on a device that is not the device owner.
 
 ### One-time setup
@@ -216,7 +222,8 @@ app list, device info), and device info every 30 seconds.
 - **App icon**: a cute robot head — glowing blue eyes, pink cheeks, yellow antenna — on a purple
   gradient, with adaptive and monochrome variants for Android 13 themed icons.
 - **Entirely inside the APK**: the arena never calls the network. `index.html` at the repository
-  root is still the browser version of the game; inside the APK the games are native.
+  root is the browser version of the game; `app/src/main/assets/index.html` is the remote-control
+  page `WebServer` serves when you open `http://<ip>:<port>` on the LAN.
 
 ## Usage
 
@@ -390,6 +397,7 @@ app/src/main/
 │   ├── DeviceInfo.kt          # Device information + tiny JSON encoder
 │   ├── AdminReceiver.kt       # Device admin (screen lock on Android < 9)
 │   └── Prefs.kt               # Port, PIN, LAN addresses
+├── assets/index.html          # Remote-control web client served by WebServer on the LAN
 └── res/                       # Layouts, themes, accessibility & device-admin configs
 
 app/src/test/java/com/altomedia/adon/   # JVM unit tests (protocol, SPS rewriter, JSON, arena rules)
