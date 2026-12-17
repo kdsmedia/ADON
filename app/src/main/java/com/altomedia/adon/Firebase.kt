@@ -16,12 +16,12 @@ import com.google.firebase.database.FirebaseDatabase
  */
 object Firebase {
     private const val TAG = "Firebase"
-    const val PROJECT = "altomedia-8f793"
+    const val PROJECT = "adon-app-5c5c6"
 
-    private const val API_KEY = "AIzaSyDGmV5ZIVsR38zyLCQ6dbtP1Fw9dV36qRk"
-    private const val APP_ID = "1:327513974065:android:d5be38ffef1bbd3f91bc10"
-    private const val SENDER_ID = "327513974065"
-    const val DATABASE_URL = "https://altomedia-8f793-default-rtdb.asia-southeast1.firebasedatabase.app"
+    private const val API_KEY = "AIzaSyCZ5MZhCPLXc0s_9iZjD1lC36UMu_IE8Tg"
+    private const val APP_ID = "1:342289398625:android:f63a406340c9dd79c26320"
+    private const val SENDER_ID = "342289398625"
+    const val DATABASE_URL = "https://adon-app-5c5c6-default-rtdb.asia-southeast1.firebasedatabase.app"
 
     @Volatile
     private var ready = false

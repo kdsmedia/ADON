@@ -127,7 +127,7 @@ device model, Android version, online flag and last-seen time). The admin can pi
 
 ## Panel bridge (admin.html)
 
-The app and the web panel share **one Firebase project: `altomedia-8f793`**, so the Google account
+The app and the web panel share **one Firebase project: `adon-app-5c5c6`**, so the Google account
 uid is identical on both sides. Every device publishes itself to
 `phoneset/users/<uid>/devices/<deviceId>/` — the layout `admin.html` reads.
 
@@ -157,7 +157,7 @@ Not supported yet: `wipe` on a device that is not the device owner.
 > (panel). This repository deliberately has no `google-services.json`, so a project belonging to
 > another product can never leak in.
 
-1. Firebase Console project `altomedia-8f793`: enable **Google** sign-in, **Realtime Database**,
+1. Firebase Console project `adon-app-5c5c6`: enable **Google** sign-in, **Realtime Database**,
    **Firestore**. Storage is not used because it now requires billing.
 2. Paste the rules from [RULES.txt](RULES.txt) — or the files in [rules/](rules/) — into the two Rules tabs (RTDB and Firestore).
 3. If the API key is restricted per package, add `com.altomedia.adon` plus the release SHA-1
@@ -257,7 +257,7 @@ notification at all**.
 | Notifications | Only while screen streaming is on (Android requirement) | Automatic |
 | Internet / Wi-Fi state | Local web server and showing the LAN address | ✅ |
 
-After signing in with Google the app talks to Firebase (project `altomedia-8f793`) to power the
+After signing in with Google the app talks to Firebase (project `adon-app-5c5c6`) to power the
 panel bridge; without a session it sends nothing. The local web page loads only the Roboto font
 and Material Symbols icons from Google Fonts — offline the icons fall back to text.
 

@@ -1,9 +1,9 @@
 =====================================================================
- ADON — CARA MEMASANG RULES DI FIREBASE  (project altomedia-8f793)
+ ADON — CARA MEMASANG RULES DI FIREBASE  (project adon-app-5c5c6)
 =====================================================================
 
 Aplikasi ADON dan panel (admin.html / index.html / kelola.html) memakai
-SATU project yang sama: altomedia-8f793.
+SATU project yang sama: adon-app-5c5c6.
 
 Ada TIGA tempat rules yang berbeda. Jangan saling tukar isinya.
 
@@ -16,7 +16,7 @@ aplikasi (lihat bagian "MEDIA TANPA FIREBASE STORAGE" di bawah).
 
 CARA PASANG (ulangi untuk kedua tempat):
 
-  1. Buka https://console.firebase.google.com/project/altomedia-8f793
+  1. Buka https://console.firebase.google.com/project/adon-app-5c5c6
   2. Pilih menu yang sesuai (Realtime Database / Firestore)
   3. Buka tab "Rules"
   4. Hapus semua isi kotak editor
@@ -97,7 +97,7 @@ Authentication > Sign-in method:
 
 Authentication > Settings > Authorized domains:
   [x] kdsmedia.github.io            (tempat panel di-hosting)
-  [x] altomedia-8f793.firebaseapp.com
+  [x] adon-app-5c5c6.firebaseapp.com
   [x] localhost                     (kalau panel dites di komputer)
 
 Realtime Database : aktif (Bagian 1)

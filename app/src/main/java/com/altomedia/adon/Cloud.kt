@@ -46,6 +46,10 @@ object Cloud {
     @Volatile
     private var lastTouch = 0L
 
+    /** Set once Firestore reports a hard failure (no database, rules, quota) to stop retrying. */
+    @Volatile
+    private var dbBroken = false
+
     private val auth: FirebaseAuth? get() = try {
         FirebaseAuth.getInstance()
     } catch (e: IllegalStateException) {
@@ -128,6 +132,7 @@ object Cloud {
 
     /** Publishes this device to the registry; throttled so the 2 s UI tick cannot spam Firestore. */
     fun touch(serving: Boolean = RemoteService.instance != null) {
+        if (dbBroken) return
         val user = user ?: return
         val db = db ?: return
         val now = System.currentTimeMillis()
@@ -147,7 +152,14 @@ object Cloud {
         )
         db.collection(COLLECTION).document(user.uid)
             .set(doc, SetOptions.merge())
-            .addOnFailureListener { Log.w(TAG, "touch failed", it) }
+            .addOnFailureListener { e ->
+                Log.w(TAG, "touch failed", e)
+                if (e is com.google.firebase.firestore.FirebaseFirestoreException &&
+                    e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.NOT_FOUND
+                ) {
+                    dbBroken = true
+                }
+            }
     }
 
     fun markOffline() {

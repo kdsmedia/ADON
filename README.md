@@ -129,7 +129,7 @@ web-nya sendiri.
 
 ## Jembatan panel (admin.html)
 
-Aplikasi dan panel web memakai **satu project Firebase: `altomedia-8f793`**, sehingga `uid` akun
+Aplikasi dan panel web memakai **satu project Firebase: `adon-app-5c5c6`**, sehingga `uid` akun
 Google di aplikasi sama dengan `uid` di panel. Setiap perangkat menulis dirinya ke
 `phoneset/users/<uid>/devices/<deviceId>/` — struktur yang dibaca `admin.html`.
 
@@ -159,7 +159,7 @@ Belum didukung: `wipe` pada perangkat yang bukan *device owner*.
 > (panel). Repo ini sengaja **tidak** memakai `google-services.json`, supaya project milik aplikasi
 > lain tidak ikut tercampur.
 
-1. Firebase Console project `altomedia-8f793`: aktifkan **Google** sign-in, **Realtime Database**,
+1. Firebase Console project `adon-app-5c5c6`: aktifkan **Google** sign-in, **Realtime Database**,
    **Firestore**. (Storage tidak dipakai karena berbayar.)
 2. Tempel aturan dari [RULES.txt](RULES.txt) — atau file di folder [rules/](rules/) — di kedua tab Rules (RTDB dan Firestore).
 3. Jika API key dibatasi per paket, tambahkan `com.altomedia.adon` + SHA-1 rilis
@@ -263,7 +263,7 @@ aplikasi **sama sekali tidak menampilkan notifikasi**.
 | Notifikasi | Hanya wajib saat aliran layar aktif (aturan Android) | Otomatis |
 | Internet / status Wi-Fi | Server web lokal dan menampilkan alamat LAN | ✅ |
 
-Setelah login Google, aplikasi terhubung ke Firebase (project `altomedia-8f793`) untuk jembatan
+Setelah login Google, aplikasi terhubung ke Firebase (project `adon-app-5c5c6`) untuk jembatan
 panel. Tanpa login, aplikasi tidak mengirim apa pun. Halaman web lokal hanya memuat font Roboto
 dan ikon Material Symbols dari Google Fonts; tanpa internet ikonnya berubah menjadi teks.
 
