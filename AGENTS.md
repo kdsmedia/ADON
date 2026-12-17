@@ -28,8 +28,9 @@ missing) and no instrumented tests, so on-device behaviour has to be verified by
 - `CaptureService.kt` (MediaProjection + hardware H.264) is the video path; `RemoteService.kt`
   (AccessibilityService) is the fallback JPEG path plus every command. `updateCapture()` picks
   the backend from the viewers' requested widths.
-- `assets/index.html` is the whole web client: fMP4 muxer for MSE, WebCodecs when the page is a
-  secure context (the HTTPS listener on `port+1` exists for that reason).
+- The browser client is the single `index.html` at the repository root (fMP4 muxer for MSE,
+  WebCodecs when the page is a secure context — the HTTPS listener on `port+1` exists for that
+  reason). Nothing under `app/src/main/assets/` any more: the APK ships native views.
 
 ## Conventions
 

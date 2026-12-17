@@ -390,7 +390,6 @@ app/src/main/
 │   ├── DeviceInfo.kt          # Device information + tiny JSON encoder
 │   ├── AdminReceiver.kt       # Device admin (screen lock on Android < 9)
 │   └── Prefs.kt               # Port, PIN, LAN addresses
-├── assets/index.html          # Single-file web client (player, fMP4 muxer, controls)
 └── res/                       # Layouts, themes, accessibility & device-admin configs
 
 app/src/test/java/com/altomedia/adon/   # JVM unit tests (protocol, SPS rewriter, JSON, arena rules)

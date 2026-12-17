@@ -406,7 +406,6 @@ app/src/main/
 │   ├── DeviceInfo.kt          # Informasi perangkat + encoder JSON kecil
 │   ├── AdminReceiver.kt       # Device admin (kunci layar di Android < 9)
 │   └── Prefs.kt               # Port, PIN, alamat LAN
-├── assets/index.html          # Klien web satu file (pemutar, muxer fMP4, kontrol)
 └── res/                       # Layout, tema, konfigurasi aksesibilitas & device admin
 
 app/src/test/java/com/altomedia/adon/   # Unit test JVM (protokol, SPS, JSON, aturan progres Arena)
