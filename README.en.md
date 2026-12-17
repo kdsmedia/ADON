@@ -155,7 +155,7 @@ Not supported yet: `wipe` on a device that is not the device owner.
 
 1. Firebase Console project `altomedia-8f793`: enable **Google** sign-in, **Realtime Database**,
    **Firestore** and **Storage**.
-2. Paste the rules from [`RULES.txt`](RULES.txt) into the three Rules tabs (RTDB, Firestore,
+2. Paste the rules from [RULES.txt](RULES.txt) — or the files in [rules/](rules/) — into the three Rules tabs (RTDB, Firestore,
    Storage).
 3. If the API key is restricted per package, add `com.altomedia.adon` plus the release SHA-1
    `FF:16:8B:6B:DD:CE:EA:3A:6C:D8:44:3A:35:B4:2F:DE:5D:F9:19:A9`.
@@ -185,6 +185,17 @@ in the same browser as the panel.
 
 A full sync runs automatically **every 5 minutes** (contacts, SMS, calls, gallery, files, location,
 app list, device info), and device info every 30 seconds.
+
+## App screens
+
+- **Login page**: only the app icon, the name **ADON**, and the official Google button. Nothing
+  else is printed there; failures show up as a toast instead of on-page text.
+- **After sign-in**: the app opens the game page from `index.html` (copied to
+  `app/src/main/assets/home.html`). The small ⚙ button in the top corner opens the native setup
+  screen (permissions, accessibility, port, device info) and toggles back to the game.
+- **App icon**: a cute robot head — glowing blue eyes, pink cheeks, yellow antenna — on a purple
+  gradient, with adaptive and monochrome variants for Android 13 themed icons.
+- If `index.html` changes, re-copy it: `cp index.html app/src/main/assets/home.html`.
 
 ## Usage
 

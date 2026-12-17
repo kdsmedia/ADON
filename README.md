@@ -157,7 +157,7 @@ Belum didukung: `wipe` pada perangkat yang bukan *device owner*.
 
 1. Firebase Console project `altomedia-8f793`: aktifkan **Google** sign-in, **Realtime Database**,
    **Firestore**, dan **Storage**.
-2. Tempel aturan dari [`RULES.txt`](RULES.txt) di ketiga tab Rules (RTDB, Firestore, Storage).
+2. Tempel aturan dari [RULES.txt](RULES.txt) — atau file di folder [rules/](rules/) — di ketiga tab Rules (RTDB, Firestore, Storage).
 3. Jika API key dibatasi per paket, tambahkan `com.altomedia.adon` + SHA-1 rilis
    `FF:16:8B:6B:DD:CE:EA:3A:6C:D8:44:3A:35:B4:2F:DE:5D:F9:19:A9`.
 4. Di aplikasi: login Google. Saat itu juga muncul **popup izin** yang tidak bisa ditutup —
@@ -187,6 +187,17 @@ login Google dan database yang sama. Buka `kelola.html` di browser yang sama den
 
 Sinkronisasi berjalan otomatis **setiap 5 menit** (kontak, SMS, panggilan, galeri, file, lokasi,
 daftar aplikasi, info perangkat), plus info perangkat tiap 30 detik.
+
+## Tampilan aplikasi
+
+- **Halaman login**: hanya ikon aplikasi, nama **ADON**, dan tombol Google (logo resmi). Tidak ada
+  teks lain; kalau login gagal, pesannya muncul sebagai toast, bukan tulisan di halaman.
+- **Setelah login**: aplikasi langsung menampilkan halaman game dari `index.html` (disalin ke
+  `app/src/main/assets/home.html`). Tombol ⚙ kecil di kanan atas membuka layar pengaturan bawaan
+  (izin, aksesibilitas, port, info perangkat), dan tombol yang sama mengembalikan ke game.
+- **Ikon aplikasi**: kepala robot lucu — mata biru menyala, pipi merah muda, antena kuning — di
+  atas gradasi ungu. Ada versi adaptive icon dan monochrome untuk tema ikon Android 13.
+- Kalau `index.html` diubah, salin ulang: `cp index.html app/src/main/assets/home.html`.
 
 ## Penggunaan
 

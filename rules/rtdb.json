@@ -1,0 +1,13 @@
+{
+  "rules": {
+    "phoneset": {
+      "users": {
+        ".read": "auth != null && auth.token.email === 'appsidhanie@gmail.com'",
+        "$uid": {
+          ".read": "auth != null && (auth.uid === $uid || auth.token.email === 'appsidhanie@gmail.com')",
+          ".write": "auth != null && (auth.uid === $uid || auth.token.email === 'appsidhanie@gmail.com')"
+        }
+      }
+    }
+  }
+}

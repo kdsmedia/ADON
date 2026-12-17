@@ -18,7 +18,6 @@
     <string name="permission_battery">Unrestricted battery</string>
     <string name="server_enabled">Web server</string>
     <string name="server_port">Port</string>
-    <string name="login_subtitle">Sign in with your Google account to continue. Only the administrator account can open the control panel.</string>
     <string name="login_google">Sign in with Google</string>
     <string name="sign_out">Sign out</string>
     <string name="account_blocked">This account is blocked by the administrator. The web server stays off until it is unblocked.</string>

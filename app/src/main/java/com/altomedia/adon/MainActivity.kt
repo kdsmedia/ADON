@@ -11,6 +11,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Environment
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.graphics.drawable.GradientDrawable
 import android.os.BatteryManager
 import android.os.Build
@@ -33,6 +36,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.isVisible
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -55,13 +59,14 @@ class MainActivity : AppCompatActivity() {
     private val admin by lazy { ComponentName(this, AdminReceiver::class.java) }
     private val dpm by lazy { getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager }
     private lateinit var info: LinearLayout
+    private lateinit var web: WebView
+    private lateinit var fab: View
     private lateinit var loginBlock: View
     private lateinit var content: View
     private lateinit var adminSection: View
     private lateinit var adminList: LinearLayout
     private lateinit var usersCount: TextView
     private lateinit var usersEmpty: TextView
-    private lateinit var loginError: TextView
     private lateinit var blockedBanner: View
     private lateinit var accName: TextView
     private lateinit var accEmail: TextView
@@ -96,6 +101,7 @@ class MainActivity : AppCompatActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
         prefs = Prefs(this)
+        setupWeb()
 
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { v, ins ->
             val b = ins.getInsets(WindowInsetsCompat.Type.systemBars())
@@ -150,7 +156,6 @@ class MainActivity : AppCompatActivity() {
         adminList = findViewById(R.id.adminList)
         usersCount = findViewById(R.id.usersCount)
         usersEmpty = findViewById(R.id.usersEmpty)
-        loginError = findViewById(R.id.loginError)
         blockedBanner = findViewById(R.id.blockedBanner)
         accName = findViewById(R.id.accName)
         accEmail = findViewById(R.id.accEmail)
@@ -158,8 +163,7 @@ class MainActivity : AppCompatActivity() {
         connectCard = findViewById(R.id.connectCard)
         serverSection = findViewById(R.id.serverSection)
 
-        findViewById<MaterialButton>(R.id.btnGoogle).setOnClickListener {
-            loginError.visibility = View.GONE
+        findViewById<View>(R.id.btnGoogle).setOnClickListener {
             Cloud.signIn(this) { msg -> showLoginError(msg) }
         }
         findViewById<MaterialButton>(R.id.btnSignOut).setOnClickListener { confirmSignOut() }
@@ -174,6 +178,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         dismissPermissionDialog()
+        if (::web.isInitialized) {
+            web.stopLoading()
+            web.destroy()
+        }
         super.onDestroy()
         try {
             FirebaseAuth.getInstance().removeAuthStateListener(authListener)
@@ -184,8 +192,47 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showLoginError(msg: String) {
-        loginError.text = msg
-        loginError.visibility = View.VISIBLE
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+    }
+
+    /** After sign-in the app becomes the game page; the gear returns to the native setup. */
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun setupWeb() {
+        web = findViewById(R.id.webHome)
+        fab = findViewById(R.id.fabSettings)
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = true
+            cacheMode = WebSettings.LOAD_DEFAULT
+            mediaPlaybackRequiresUserGesture = false
+        }
+        web.webViewClient = WebViewClient()
+        fab.setOnClickListener {
+            if (web.isVisible) showNative() else showGame()
+        }
+    }
+
+    private fun showGame() {
+        if (!::web.isInitialized) return
+        if (web.url == null) web.loadUrl("file:///android_asset/home.html")
+        web.isVisible = true
+        findViewById<View>(R.id.root).isVisible = false
+        fab.isVisible = true
+    }
+
+    private fun showLoginScreen() {
+        if (!::web.isInitialized) return
+        web.isVisible = false
+        findViewById<View>(R.id.root).isVisible = true
+        fab.isVisible = false
+    }
+
+    private fun showNative() {
+        if (!::web.isInitialized) return
+        web.isVisible = false
+        findViewById<View>(R.id.root).isVisible = true
+        fab.isVisible = true
     }
 
     private fun confirmSignOut() {
@@ -209,10 +256,12 @@ class MainActivity : AppCompatActivity() {
             adminList.removeAllViews()
             usersReg?.remove(); usersReg = null
             selfReg?.remove(); selfReg = null
+            showLoginScreen()
             return
         }
         loginBlock.visibility = View.GONE
         content.visibility = View.VISIBLE
+        showGame()
         accName.text = user.displayName ?: (user.email ?: "")
         accEmail.text = user.email
         val admin = Cloud.isAdmin

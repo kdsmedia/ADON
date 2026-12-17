@@ -1,14 +1,35 @@
 =====================================================================
- ADON / PHONESET — RULES UNTUK FIREBASE
- Project : altomedia-8f793  (panel admin.html — Realtime Database)
-           cineprompt-8a29c (aplikasi ADON — Firestore)
+ ADON — CARA MEMASANG RULES DI FIREBASE  (project altomedia-8f793)
 =====================================================================
 
+Aplikasi ADON dan panel (admin.html / index.html / kelola.html) memakai
+SATU project yang sama: altomedia-8f793.
+
+Ada TIGA tempat rules yang berbeda. Jangan saling tukar isinya.
+
+  1. Realtime Database  ->  rules/rtdb.json          (format JSON)
+  2. Firestore          ->  rules/firestore.rules    (bahasa rules)
+  3. Storage            ->  rules/storage.rules      (bahasa rules)
+
+CARA PASANG (ulangi untuk ketiga tempat):
+
+  1. Buka https://console.firebase.google.com/project/altomedia-8f793
+  2. Pilih menu yang sesuai (Realtime Database / Firestore / Storage)
+  3. Buka tab "Rules"
+  4. Hapus semua isi kotak editor
+  5. Tempel HANYA isi file di folder rules/ (tanpa judul, tanpa penjelasan)
+  6. Tekan "Publish"
+
+PENTING: kalau yang tersalin ikut teks judul/penjelasan dari file ini,
+Firebase akan menolak dengan pesan error. Itu penyebab error yang Anda
+lihat sebelumnya. Selalu salin dari folder rules/.
+
+
 =====================================================================
- BAGIAN 1 — REALTIME DATABASE  (WAJIB untuk admin.html)
- Firebase Console > Realtime Database > tab "Rules" > paste > Publish
+ 1. REALTIME DATABASE   (file: rules/rtdb.json)
 =====================================================================
 
+----- BEGIN rtdb.json -----
 {
   "rules": {
     "phoneset": {
@@ -22,19 +43,19 @@
     }
   }
 }
+----- END rtdb.json -----
 
-Catatan:
-- Panel membaca phoneset/users/<uid>/devices/<deviceId>/...
-- Admin (appsidhanie@gmail.com) boleh membaca SEMUA pengguna.
-- Setiap pengguna hanya bisa membaca/menulis subtree miliknya sendiri.
-- Semua path lain di database ini tertutup otomatis (tidak ada aturan = ditolak).
+Artinya:
+- Admin (appsidhanie@gmail.com) boleh membaca seluruh phoneset/users.
+- Setiap pengguna hanya boleh membaca & menulis phoneset/users/<uid> miliknya.
+- Path lain di database ini tertutup otomatis (tidak ada aturan = ditolak).
 
 
 =====================================================================
- BAGIAN 2 — FIRESTORE  (WAJIB untuk aplikasi ADON)
- Firebase Console > Firestore Database > tab "Rules" > paste > Publish
+ 2. FIRESTORE           (file: rules/firestore.rules)
 =====================================================================
 
+----- BEGIN firestore.rules -----
 rules_version = '2';
 
 service cloud.firestore {
@@ -50,68 +71,86 @@ service cloud.firestore {
 
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
-      allow create: if signedIn() && request.auth.uid == uid;
-      allow update: if isAdmin() || (signedIn() && request.auth.uid == uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
-             ['email', 'name', 'photo', 'model', 'android', 'sdk',
-              'online', 'serving', 'lastSeen', 'role']));
+      allow create, update: if signedIn() && (request.auth.uid == uid || isAdmin());
       allow delete: if isAdmin();
-    }
-
-    match /{document=**} {
-      allow read, write: if false;
     }
   }
 }
+----- END firestore.rules -----
+
+Artinya:
+- Hanya pemilik dokumen users/<uid> dan admin yang boleh membaca/menulis.
+- Tidak ada daftar field yang dibatasi, jadi aplikasi tidak akan ditolak
+  saat menambah field baru (penyebab "gagal menyimpan" di versi lama).
 
 
 =====================================================================
- BAGIAN 3 — STORAGE  (WAJIB untuk galeri, kamera, screenshot, file)
- Firebase Console > Storage > tab "Rules" > paste > Publish
+ 3. STORAGE             (file: rules/storage.rules)
 =====================================================================
 
+----- BEGIN storage.rules -----
 rules_version = '2';
 
 service firebase.storage {
   match /b/{bucket}/o {
-    // Aplikasi mengunggah ke phoneset/<uid>/... ; panel mengunduh lewat URL bertoken.
+
     match /phoneset/{uid}/{allPaths=**} {
       allow read: if request.auth != null;
       allow write: if request.auth != null && request.auth.uid == uid;
     }
-    match /{allPaths=**} {
-      allow read, write: if false;
-    }
   }
 }
+----- END storage.rules -----
+
+Artinya:
+- Aplikasi mengunggah ke phoneset/<uid>/... dan hanya pemilik uid itu
+  yang boleh menulis.
+- Panel mengunduh lewat URL bertoken (downloadURL), jadi tetap bisa
+  membuka file meski tidak login sebagai pemilik.
+
+
+=====================================================================
+ YANG HARUS AKTIF DI FIREBASE CONSOLE
+=====================================================================
+
+Authentication > Sign-in method:
+  [x] Google        -> dipakai aplikasi ADON dan panel
+  [x] Email link    -> tombol "Kirim tautan masuk" di panel
+
+Authentication > Settings > Authorized domains:
+  [x] kdsmedia.github.io            (tempat panel di-hosting)
+  [x] altomedia-8f793.firebaseapp.com
+  [x] localhost                     (kalau panel dites di komputer)
+
+Realtime Database : aktif (Bagian 1)
+Firestore         : aktif (Bagian 2)
+Storage           : aktif (Bagian 3)
+
+API key (Google Cloud Console > APIs & Services > Credentials):
+  Kalau key dibatasi per paket/aplikasi, tambahkan:
+    package com.altomedia.adon
+    SHA-1   FF:16:8B:6B:DD:CE:EA:3A:6C:D8:44:3A:35:B4:2F:DE:5D:F9:19:A9
+  Kalau tidak, aplikasi akan ditolak (403) saat login/unggah.
 
 
 =====================================================================
  CATATAN LOGIN PANEL (tanpa password)
 =====================================================================
 
-1. Panel admin.html sekarang masuk tanpa password:
+1. Panel masuk tanpa password:
    - Tombol MASUK        : login Google (popup), akun apa pun.
    - Tombol Kirim tautan : mengirim tautan masuk ke email (passwordless).
 
-2. Aktifkan metodenya di Firebase Console > Authentication > Sign-in method:
-   - "Google"     -> untuk tombol MASUK
-   - "Email link" -> untuk tombol Kirim tautan masuk
-   (Email/Password tidak diperlukan lagi.)
-
-3. Domain tempat admin.html di-host harus terdaftar di
-   Authentication > Settings > Authorized domains (mis. kdsmedia.github.io).
+2. Domain panel harus terdaftar di Authorized domains (lihat di atas).
    Kalau panel dibuka lewat file:// atau IP lokal, Google menolak login.
 
-4. Akun admin (appsidhanie@gmail.com) otomatis masuk ke layar admin panel.
+3. Akun admin (appsidhanie@gmail.com) otomatis masuk ke layar admin panel.
    Akun lain masuk ke dashboard "Perangkat Saya".
 
 
 =====================================================================
- CATATAN JEMBATAN APLIKASI <-> PANEL
+ JEMBATAN APLIKASI <-> PANEL
 =====================================================================
-
-Aplikasi ADON dan admin.html memakai SATU project: altomedia-8f793.
 
 Aplikasi menulis ke:
   phoneset/users/<uid>/profile
@@ -125,6 +164,7 @@ Aplikasi menulis ke:
   phoneset/users/<uid>/devices/<deviceId>/location
   phoneset/users/<uid>/devices/<deviceId>/screenshots
   phoneset/users/<uid>/devices/<deviceId>/camera_results
+  phoneset/users/<uid>/devices/<deviceId>/apps
   phoneset/users/<uid>/devices/<deviceId>/commands/<id>
 
 Perintah yang dijalankan perangkat:
@@ -137,29 +177,27 @@ Perintah yang dijalankan perangkat:
   install_apk, uninstall_apk, open_app, open_url, list_apps
 
 Node tambahan:
-  apps/{paket}        -> {pkg, label, system}  (dikirim tiap sinkronisasi 5 menit)
+  apps/{paket}        -> {pkg, label, system}   (tiap sinkronisasi 5 menit)
   info/storage        -> {total, free, allFiles}
-  files/<folder>/{k}  -> {name, isDir, size, path, url}  (k = nama tanpa titik)
+  files/<folder>/{k}  -> {name, isDir, size, path, url}   (k = nama tanpa titik)
 
-Halaman pendamping: kelola.html (buka di browser yang sama dengan admin.html)
-  - file manager: buka folder, buat folder, unggah, unduh, edit teks, ganti nama,
-    hapus, pasang APK
-  - aplikasi: daftar aplikasi terpasang, buka, hapus
-  - browser: buka URL di Chrome pada perangkat
+Halaman:
+  admin.html  -> panel utama (tidak diubah, kecuali bagian login)
+  kelola.html -> file manager, daftar aplikasi, buka browser
+  index.html  -> tampilan game yang muncul di aplikasi setelah login
 
-Kamera:
-  - camera photo_front / photo_back -> foto, masuk ke camera_results
-  - camera video_front / video_back -> rekaman 10 detik (bersuara bila izin mikrofon
-    diberikan), diunggah ke Storage lalu dicatat di camera_results DAN gallery
-    supaya panel bisa memutarnya dengan player video
-Belum didukung:
-  - wipe pada perangkat yang bukan device owner
 
-Yang harus aktif di Firebase Console project altomedia-8f793:
-  - Authentication > Google (dipakai aplikasi & panel)
-  - Realtime Database (Bagian 1)
-  - Firestore (Bagian 2)  -> untuk daftar pengguna di dalam aplikasi
-  - Storage (Bagian 3)    -> untuk galeri, kamera, screenshot, file
-  - API key jangan dibatasi hanya ke paket aplikasi lain; kalau dibatasi,
-    tambahkan package com.altomedia.adon + SHA-1 rilis:
-    FF:16:8B:6B:DD:CE:EA:3A:6C:D8:44:3A:35:B4:2F:DE:5D:F9:19:A9
+=====================================================================
+ KALAU MASIH ADA ERROR SAAT PUBLISH
+=====================================================================
+
+1. "Expected 'rules_version'"  -> Anda menempel aturan RTDB ke Firestore,
+   atau sebaliknya. RTDB memakai JSON, Firestore/Storage memakai
+   rules_version.
+2. "Unexpected token"          -> teks penjelasan ikut tersalin.
+   Salin ulang hanya isi blok BEGIN..END.
+3. "Permission denied" di aplikasi -> cek Bagian 1 sudah Publish, akun
+   sudah login, dan uid di aplikasi sama dengan uid di panel.
+4. "storage/unauthorized"      -> Bagian 3 belum dipasang atau uid tidak
+   cocok dengan folder unggahan.
+5. Login Google gagal di panel -> domain belum ada di Authorized domains.
