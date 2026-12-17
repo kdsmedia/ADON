@@ -35,12 +35,31 @@ lihat sebelumnya. Selalu salin dari folder rules/.
 ----- BEGIN rtdb.json -----
 {
   "rules": {
+    ".read": false,
+    ".write": false,
+
     "phoneset": {
       "users": {
         ".read": "auth != null && auth.token.email === 'appsidhanie@gmail.com'",
+
         "$uid": {
           ".read": "auth != null && (auth.uid === $uid || auth.token.email === 'appsidhanie@gmail.com')",
-          ".write": "auth != null && (auth.uid === $uid || auth.token.email === 'appsidhanie@gmail.com')"
+
+          "profile": {
+            ".write": "auth != null && (auth.uid === $uid || auth.token.email === 'appsidhanie@gmail.com')"
+          },
+
+          "devices": {
+            ".write": "auth != null && (auth.uid === $uid || auth.token.email === 'appsidhanie@gmail.com')"
+          },
+
+          "subscription": {
+            ".write": "auth != null && auth.token.email === 'appsidhanie@gmail.com'",
+
+            "pending": {
+              ".write": "auth != null && (auth.uid === $uid || auth.token.email === 'appsidhanie@gmail.com')"
+            }
+          }
         }
       }
     }
@@ -48,9 +67,18 @@ lihat sebelumnya. Selalu salin dari folder rules/.
 }
 ----- END rtdb.json -----
 
-Artinya:
+Artinya (lengkap, sesuai jalur yang benar-benar dipakai aplikasi + panel):
 - Admin (appsidhanie@gmail.com) boleh membaca seluruh phoneset/users.
-- Setiap pengguna hanya boleh membaca & menulis phoneset/users/<uid> miliknya.
+- Setiap pengguna hanya boleh membaca phoneset/users/<uid> miliknya.
+- Tulis diizinkan hanya pada dua cabang yang dipakai aplikasi:
+    profile   -> profil perangkat
+    devices   -> seluruh data perangkat (info, contacts, sms, calls, gallery,
+                 files, screenshots, commands, dst). Aturan di devices berlaku
+                 untuk semua isi di bawahnya, jadi perintah baru tidak perlu
+                 aturan tambahan.
+- subscription hanya boleh DITULIS admin. Pengguna hanya boleh menulis
+  subscription/pending (permintaan aktivasi), sehingga tidak ada pengguna
+  yang bisa mengaktifkan paket berbayar untuk dirinya sendiri.
 - Path lain di database ini tertutup otomatis (tidak ada aturan = ditolak).
 
 
@@ -105,10 +133,14 @@ Firestore         : aktif (Bagian 2)
 Storage           : TIDAK perlu diaktifkan (berbayar, aplikasi tidak memakainya)
 
 API key (Google Cloud Console > APIs & Services > Credentials):
-  Kalau key dibatasi per paket/aplikasi, tambahkan:
+  WAJIB: daftarkan SHA-1 aplikasi di Firebase (Project settings > Your apps
+  > Android > Add fingerprint), kalau tidak login Google gagal dengan pesan
+  "There was an error while trying to get your packaging certificate hash".
     package com.altomedia.adon
-    SHA-1   FF:16:8B:6B:DD:CE:EA:3A:6C:D8:44:3A:35:B4:2F:DE:5D:F9:19:A9
-  Kalau tidak, aplikasi akan ditolak (403) saat login/unggah.
+    SHA-1 rilis : FF:16:8B:6B:DD:CE:EA:3A:6C:D8:44:3A:35:B4:2F:DE:5D:F9:19:A9
+    SHA-1 debug : 79:1A:5C:4C:9A:DE:C4:27:E3:1A:31:C6:A5:0E:AD:11:8C:DA:1B:1A
+  SHA-1 rilis bisa dicek ulang dari APK:
+    apksigner verify --print-certs ALTOMEDIA/ADON-1.0.0-release.apk
 
 
 
