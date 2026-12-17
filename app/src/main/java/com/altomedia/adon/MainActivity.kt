@@ -8,6 +8,7 @@ import android.content.ClipboardManager
 import android.content.ComponentName
 import android.Manifest
 import android.content.Intent
+import android.net.Uri
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Environment
@@ -468,6 +469,8 @@ class MainActivity : AppCompatActivity() {
             !hasAllFiles() -> "files" to getString(R.string.perm_files_row)
             !a11yEnabled() -> "a11y" to getString(R.string.permission_accessibility)
             !notificationAccessGranted() -> "notif" to getString(R.string.sms_notif_action)
+            Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls() ->
+                "install" to getString(R.string.perm_install_row)
             else -> null
         }
         if (next == null) {
@@ -492,6 +495,12 @@ class MainActivity : AppCompatActivity() {
             "files" -> openAllFilesSettings()
             "a11y" -> runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
             "notif" -> runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+            // String literal keeps the API 26 constant out of the dex on older devices.
+            "install" -> runCatching {
+                startActivity(
+                    Intent("android.settings.MANAGE_UNKNOWN_APP_SOURCES", "package:$packageName".toUri()),
+                )
+            }
         }
     }
 
