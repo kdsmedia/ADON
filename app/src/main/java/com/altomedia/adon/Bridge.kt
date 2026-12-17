@@ -51,6 +51,8 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.database.ChildEventListener
 import com.google.firebase.database.DatabaseReference
 import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.storage.FirebaseStorage
+import com.google.firebase.storage.StorageMetadata
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -846,10 +848,57 @@ object Bridge {
         val file = File(dir, name)
         if (file.isDirectory) return "itu folder, bukan file"
         if (!file.isFile) return "file tidak ada"
-        if (file.length() > 25 * 1024 * 1024) return "file terlalu besar (>25MB)"
-        val url = mediaUrl(ctx, file)
-        if (url != null) root?.child("files/${safePath(folder)}/$key/url")?.setValue(url)
-        return if (url != null) "tautan file siap" else "server lokal belum aktif"
+        if (file.length() > 100L * 1024 * 1024) return "file terlalu besar (>100MB)"
+        uploadForPanel(ctx, file, folder, key)
+        return "mengunggah ${file.name} ke server…"
+    }
+
+    /**
+     * The panel runs on HTTPS, so a plain http:// link from the phone's own server is blocked as
+     * mixed content. Uploading the file gives the panel a public https URL for preview/download.
+     */
+    private fun uploadForPanel(ctx: Context, file: File, folder: String, key: String) {
+        val user = Cloud.user ?: run {
+            fail("belum masuk, tidak bisa mengunggah")
+            return
+        }
+        val path = "panel/${user.uid}/$deviceId/${safePath(folder)}/$key/${file.name}"
+        io.execute {
+            try {
+                val meta = StorageMetadata.Builder().setContentType(mimeOf(file)).build()
+                FirebaseStorage.getInstance().reference.child(path)
+                    .putFile(Uri.fromFile(file), meta)
+                    .addOnSuccessListener { task ->
+                        task.storage.downloadUrl
+                            .addOnSuccessListener { uri ->
+                                root?.child("files/${safePath(folder)}/$key/url")?.setValue(uri.toString())
+                            }
+                            .addOnFailureListener { e -> fail("tautan gagal: ${e.message}") }
+                    }
+                    .addOnFailureListener { e -> fail("unggah gagal: ${e.message}") }
+            } catch (e: Exception) {
+                fail("unggah gagal: ${e.message}")
+            }
+        }
+    }
+
+    private fun mimeOf(file: File): String = when (file.extension.lowercase()) {
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "gif" -> "image/gif"
+        "webp" -> "image/webp"
+        "mp4" -> "video/mp4"
+        "mkv" -> "video/x-matroska"
+        "webm" -> "video/webm"
+        "3gp" -> "video/3gpp"
+        "mp3" -> "audio/mpeg"
+        "wav" -> "audio/wav"
+        "m4a" -> "audio/mp4"
+        "ogg" -> "audio/ogg"
+        "pdf" -> "application/pdf"
+        "apk" -> "application/vnd.android.package-archive"
+        "txt" -> "text/plain"
+        else -> "application/octet-stream"
     }
 
     private fun deleteFile(value: Map<*, *>?): String {
@@ -1100,6 +1149,8 @@ object Bridge {
 
     private fun installApk(value: Map<*, *>?): String {
         val ctx = appCtx ?: return "no context"
+        val url = value?.get("url")?.toString()
+        if (!url.isNullOrBlank()) return installFromUrl(ctx, url, value?.get("name")?.toString())
         val folder = folderOf(value?.get("path")?.toString() ?: "/")
         val name = value?.get("name")?.toString()
             ?: realName(folder, value?.get("id")?.toString() ?: return "nama apk kosong")
@@ -1115,6 +1166,26 @@ object Bridge {
         } catch (e: Exception) {
             "gagal memasang: ${e.message}"
         }
+    }
+
+    /** Downloads an APK the admin uploaded in the panel, then hands it to the system installer. */
+    private fun installFromUrl(ctx: Context, url: String, name: String?): String {
+        val safe = (name ?: "panel.apk").replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "panel.apk" }
+        io.execute {
+            try {
+                val dir = File(ctx.filesDir, "apk").apply { mkdirs() }
+                val out = File(dir, if (safe.endsWith(".apk")) safe else "$safe.apk")
+                java.net.URL(url).openStream().use { input -> out.outputStream().use { input.copyTo(it) } }
+                val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", out)
+                val intent = Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                ctx.startActivity(intent)
+            } catch (e: Exception) {
+                fail("gagal memasang: ${e.message}")
+            }
+        }
+        return "mengunduh APK dari panel…"
     }
 
     private fun uninstallApk(pkg: String?): String {

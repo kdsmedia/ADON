@@ -305,23 +305,26 @@
   /* === LIST ITEMS === */
   .list-item {
     display: flex; align-items: center; gap: 12px;
-    padding: 14px 16px;
-    border-bottom: 1px solid #f0f0f0;
+    padding: 12px 14px;
+    border-bottom: 1px solid #eef2f7;
     cursor: pointer;
-    transition: background 0.1s;
+    transition: background 0.12s;
   }
   .list-item:last-child { border-bottom: none; }
-  .list-item:active { background: #f5f5f5; }
+  .list-item:active { background: #f1f5f9; }
   .list-avatar {
-    width: 44px; height: 44px; border-radius: 50%;
+    width: 46px; height: 46px; border-radius: 50%;
     display: flex; align-items: center; justify-content: center;
-    font-size: 1.2rem; flex-shrink: 0;
-    color: white; font-weight: 700;
+    font-size: 1rem; flex-shrink: 0; letter-spacing: 0.4px;
+    color: white; font-weight: 800;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.18);
   }
   .list-item-info { flex: 1; min-width: 0; }
-  .list-item-info .name { font-weight: 600; font-size: 0.95rem; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .list-item-info .sub { font-size: 0.78rem; color: var(--text-muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .list-item-info .name { font-weight: 700; font-size: 0.92rem; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .list-item-info .sub { font-size: 0.76rem; color: var(--text-muted); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.35; }
   .list-actions { display: flex; gap: 6px; flex-shrink: 0; }
+  .list-meta { flex-shrink: 0; text-align: right; font-size: 0.7rem; color: var(--text-muted); }
+  .list-header { padding: 9px 14px; background: #f8fafc; border-bottom: 1px solid #eef2f7; font-size: 0.7rem; font-weight: 800; letter-spacing: 0.4px; text-transform: uppercase; color: #64748b; }
   .icon-action {
     width: 34px; height: 34px; border-radius: 50%;
     border: none; cursor: pointer;
@@ -439,15 +442,25 @@
   .ctrl-btn:active { transform: scale(0.95); }
 
   /* === SMS DETAIL === */
-  .chat-container { flex: 1; padding: 12px 16px; overflow-y: auto; }
+  .chat-container {
+    flex: 1; padding: 16px 14px 8px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 8px;
+    background: linear-gradient(180deg, rgba(15,23,42,0.55), rgba(15,23,42,0.85));
+  }
+  .chat-row { display: flex; width: 100%; }
+  .chat-row.in { justify-content: flex-start; }
+  .chat-row.out { justify-content: flex-end; }
   .chat-bubble {
-    max-width: 80%; padding: 10px 14px; border-radius: 18px;
-    margin-bottom: 8px; font-size: 0.9rem; line-height: 1.4;
+    max-width: 82%; padding: 9px 13px; border-radius: 16px; text-align: left;
+    font-size: 0.88rem; line-height: 1.45;
+    white-space: pre-wrap; word-break: break-word;
     position: relative;
   }
-  .bubble-in { background: white; color: var(--text); border-bottom-left-radius: 5px; margin-right: auto; box-shadow: 0 2px 8px rgba(0,0,0,0.15); }
-  .bubble-out { background: linear-gradient(135deg, #4dc44d, #2d8a2d); color: white; border-bottom-right-radius: 5px; margin-left: auto; }
-  .bubble-time { font-size: 0.68rem; opacity: 0.6; margin-top: 4px; text-align: right; }
+  .bubble-in { background: #ffffff; color: #111827; border-bottom-left-radius: 5px; box-shadow: 0 2px 10px rgba(0,0,0,0.25); }
+  .bubble-out { background: linear-gradient(135deg, #4dc44d, #2d8a2d); color: #fff; border-bottom-right-radius: 5px; box-shadow: 0 2px 10px rgba(45,138,45,0.35); }
+  .bubble-time { font-size: 0.66rem; opacity: 0.65; margin-top: 4px; text-align: right; }
+  .chat-day { align-self: center; background: rgba(255,255,255,0.14); color: #e2e8f0; font-size: 0.68rem; font-weight: 700; padding: 4px 12px; border-radius: 999px; margin: 6px 0; }
+  .chat-empty { margin: auto; text-align: center; color: rgba(255,255,255,0.55); font-size: 0.85rem; }
   .chat-input-bar {
     padding: 10px 12px;
     background: rgba(0,0,0,0.4);
@@ -462,6 +475,29 @@
   }
   .chat-input::placeholder { color: rgba(255,255,255,0.4); }
   .chat-send { width: 44px; height: 44px; border-radius: 50%; border: none; background: var(--green); color: white; font-size: 1rem; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 12px rgba(45,138,45,0.5); }
+
+  /* === NAVIGASI BAWAH === */
+  #bottom-nav {
+    position: fixed; left: 50%; transform: translateX(-50%);
+    bottom: 0; width: 100%; max-width: 480px;
+    display: none; grid-template-columns: repeat(6, 1fr);
+    gap: 2px; padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+    background: rgba(18, 8, 32, 0.96);
+    backdrop-filter: blur(14px);
+    border-top: 1px solid rgba(255,255,255,0.12);
+    box-shadow: 0 -6px 20px rgba(0,0,0,0.35);
+    z-index: 900;
+  }
+  #bottom-nav.show { display: grid; }
+  #bottom-nav button {
+    background: none; border: none; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    padding: 7px 2px; border-radius: 12px;
+    color: rgba(255,255,255,0.55); font-size: 0.58rem; font-weight: 700;
+    transition: background 0.15s, color 0.15s;
+  }
+  #bottom-nav button i { font-size: 1rem; }
+  #bottom-nav button.active { color: #86efac; background: rgba(34,197,94,0.16); }
 
   /* === CAMERA === */
   .camera-preview {
@@ -700,22 +736,6 @@
     </div>
   </div>
 
-  <!-- ========== ADMIN SUBSCRIPTIONS ========== -->
-  <div id="screen-admin" class="screen">
-    <div class="topbar">
-      <h2><i class="fa-solid fa-shield-halved" style="color:#fbbf24;margin-right:6px"></i> Admin Langganan</h2>
-      <button class="topbar-action" onclick="logout()">Keluar</button>
-    </div>
-    <div class="card-sm" style="background:rgba(255,255,255,0.1);color:white">
-      <div style="font-size:0.8rem;color:rgba(255,255,255,0.7)">Login admin</div>
-      <div id="admin-email" style="font-weight:700;margin-top:2px">-</div>
-    </div>
-    <div class="section-header">Permintaan Pembelian Paket</div>
-    <div id="admin-subscription-list" style="margin:0 16px 16px">
-      <div class="loader"><div class="spinner"></div></div>
-    </div>
-  </div>
-
   <!-- ========== DEVICE HOME ========== -->
   <div id="screen-device-home" class="screen">
     <div class="topbar">
@@ -742,14 +762,6 @@
       <span id="dh-sync-text">Terhubung ke Firebase</span>
     </div>
 
-    <div class="subscription-box">
-      <div class="sub-title">Status Langganan Download</div>
-      <div class="sub-status" id="subscription-status">Belum aktif</div>
-      <button class="btn btn-green btn-sm" style="margin-top:10px" onclick="openSubscriptionModal()">
-        <i class="fa-solid fa-credit-card"></i> Beli Paket
-      </button>
-    </div>
-
     <!-- Kontrol ikon launcher -->
     <!-- Kontrol keamanan aplikasi -->
     <div style="margin:10px 16px 4px;display:flex;gap:8px">
@@ -771,6 +783,10 @@
       <button class="feature-btn" onclick="showFeature('gallery')">
         <div class="f-icon ic-purple"><i class="fa-solid fa-images" style="color:white"></i></div>
         <span class="f-label">Galeri</span>
+      </button>
+      <button class="feature-btn" onclick="showFeature('apps')">
+        <i class="fa-solid fa-cubes" style="color:#38bdf8"></i>
+        <span>Aplikasi</span>
       </button>
       <button class="feature-btn" onclick="showFeature('files')">
         <div class="f-icon ic-orange"><i class="fa-solid fa-folder-open" style="color:white"></i></div>
@@ -878,6 +894,35 @@
     <div class="breadcrumb" id="file-breadcrumb"><span>📂 Internal Storage</span></div>
     <div id="file-list" style="background:white;margin:0 16px 16px;border-radius:18px;overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,0.2)">
       <div class="loader"><div class="spinner" style="border-top-color:#fb923c"></div></div>
+    </div>
+  </div>
+
+  <!-- ========== APLIKASI (PASANG & HAPUS) ========== -->
+  <div id="screen-apps" class="screen">
+    <div class="topbar">
+      <button class="back-btn" onclick="showScreen('screen-device-home')"><i class="fa-solid fa-arrow-left"></i></button>
+      <h2><i class="fa-solid fa-cubes" style="color:#38bdf8;margin-right:6px"></i> Aplikasi</h2>
+      <button class="topbar-action" onclick="refreshApps()"><i class="fa-solid fa-rotate"></i></button>
+    </div>
+    <div class="card-sm" style="margin:12px 16px;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.3);color:#bae6fd">
+      <div style="font-size:0.78rem;line-height:1.5">
+        <b>Pasang APK</b> — pilih file .apk, panel mengunggahnya lalu perangkat menampilkan dialog pemasangan.
+      </div>
+      <input type="file" id="apk-input" accept=".apk,application/vnd.android.package-archive"
+        style="margin-top:10px;width:100%;font-size:0.76rem;color:#e2e8f0">
+      <button class="btn btn-green btn-sm" id="btn-upload-apk" style="margin-top:8px;width:100%" onclick="uploadAndInstallApk()">
+        <i class="fa-solid fa-upload"></i> UNGGAH &amp; PASANG
+      </button>
+      <div id="apk-progress" style="display:none;margin-top:8px;font-size:0.74rem;color:#bae6fd"></div>
+    </div>
+    <div class="search-bar">
+      <div class="search-wrap">
+        <i class="fa-solid fa-magnifying-glass search-icon"></i>
+        <input type="search" id="app-search" placeholder="Cari aplikasi..." oninput="filterApps(this.value)">
+      </div>
+    </div>
+    <div id="apps-list" style="background:white;margin:12px 16px;border-radius:18px;overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,0.2)">
+      <div class="loader"><div class="spinner" style="border-top-color:#38bdf8"></div></div>
     </div>
   </div>
 
@@ -1137,43 +1182,14 @@
   </div>
 </div>
 
-<div class="modal-overlay" id="modal-subscription">
-  <div class="modal-sheet">
-    <div class="modal-handle"></div>
-    <div class="modal-title">Beli Paket Langganan</div>
-    <div class="plan-grid">
-      <button class="btn-nominal" onclick="setNominal(25000,7,this)">7 hari<br>Rp25.000</button>
-      <button class="btn-nominal" onclick="setNominal(75000,14,this)">14 hari<br>Rp75.000</button>
-      <button class="btn-nominal" onclick="setNominal(150000,30,this)">30 hari<br>Rp150.000</button>
-    </div>
-    <input type="number" id="amount-input" class="input-field" placeholder="Pilih paket di atas..." readonly>
-    <button class="btn btn-green" style="margin-top:10px" onclick="generateQR()">BELI PAKET</button>
-
-    <div id="qr-container">
-      <div id="pay-timer" style="font-size:11px;color:#e74c3c;font-weight:800;margin-bottom:8px;">Selesaikan dalam 03:00</div>
-      <div id="capture-area">
-        <div id="qrcode"></div>
-        <div id="total-display"></div>
-        <div style="margin-top:10px;padding-top:8px;border-top:1px dashed #ddd;">
-          <p id="tr-id" style="font-size:9px;font-weight:800;color:#999;margin:0;"></p>
-        </div>
-      </div>
-      <div class="payment-instructions">
-        <h4>Cara Pembayaran:</h4>
-        <ol>
-          <li>Klik tombol <b>SIMPAN QR CODE</b>.</li>
-          <li>Buka aplikasi <b>BCA, Dana, Gojek</b>, dll.</li>
-          <li>Pilih menu <b>Scan / QRIS</b>.</li>
-          <li>Klik ikon <b>Galeri</b> dan pilih gambar tadi.</li>
-          <li>Nominal muncul otomatis, bayar sekarang.</li>
-        </ol>
-      </div>
-      <button class="btn btn-blue" style="margin-top:12px" onclick="downloadQR()">SIMPAN QR CODE</button>
-      <button class="btn btn-green" style="margin-top:8px" onclick="confirmSubscriptionPayment()">KONFIRMASI</button>
-    </div>
-    <button class="btn btn-outline" onclick="closeModal('modal-subscription')" style="margin-top:8px">Tutup</button>
-  </div>
-</div>
+<nav id="bottom-nav">
+  <button data-screen="screen-dashboard" onclick="navGo('screen-dashboard')"><i class="fa-solid fa-house"></i><span>Beranda</span></button>
+  <button data-screen="screen-device-home" onclick="navGo('screen-device-home')"><i class="fa-solid fa-mobile-screen"></i><span>Perangkat</span></button>
+  <button data-screen="screen-contacts" onclick="navGo('screen-contacts')"><i class="fa-solid fa-address-book"></i><span>Kontak</span></button>
+  <button data-screen="screen-sms" onclick="navGo('screen-sms')"><i class="fa-solid fa-comment-dots"></i><span>SMS</span></button>
+  <button data-screen="screen-files" onclick="navGo('screen-files')"><i class="fa-solid fa-folder-open"></i><span>File</span></button>
+  <button data-screen="screen-apps" onclick="navGo('screen-apps')"><i class="fa-solid fa-cubes"></i><span>Aplikasi</span></button>
+</nav>
 
 <div id="toast"></div>
 
@@ -1182,7 +1198,6 @@
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-storage-compat.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 
 <script>
@@ -1208,12 +1223,7 @@ let contactsMap = {}, filesDataMap = {};
 let currentSmsThread = null;
 let currentGalleryItem = null;
 let fileHistory = [];
-let subscriptionData = null;
-let selectedPlanDays = null;
-let selectedPlanAmount = null;
-let currentSubscriptionTrxId = null;
 let qrisTimer;
-const QRIS_BASE = "00020101021126610014COM.GO-JEK.WWW01189360091439663050810210G9663050810303UMI51440014ID.CO.QRIS.WWW0215ID10254671365660303UMI5204549953033605802ID5917ALTOMEDIA, Grosir6008KARAWANG61054136162070703A016304D21A";
 const ADMIN_EMAIL = 'altomediaindonesia@gmail.com';
 
 // ── REAL-TIME LISTENER MANAGEMENT ──────────────────────────────────────
@@ -1265,6 +1275,7 @@ function showScreen(id) {
   }
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   document.getElementById(id).classList.add('active');
+  updateBottomNav(id);
   window.scrollTo(0, 0);
 }
 
@@ -1274,6 +1285,7 @@ function showFeature(feature) {
     'sms': 'screen-sms',
     'gallery': 'screen-gallery',
     'files': 'screen-files',
+    'apps': 'screen-apps',
     'camera': 'screen-camera',
     'gps': 'screen-gps',
     'calls': 'screen-calls',
@@ -1474,20 +1486,12 @@ auth.onAuthStateChanged(user => {
     currentUser = user;
     const displayName = user.displayName || user.email;
     document.getElementById('dash-user-email').textContent = displayName;
-    if (user.email === ADMIN_EMAIL) {
-      document.getElementById('admin-email').textContent = user.email;
-      showScreen('screen-admin');
-      loadAdminSubscriptions();
-    } else {
-      showScreen('screen-dashboard');
-      loadDevices();
-      listenSubscription();
-    }
+    showScreen('screen-dashboard');
+    loadDevices();
   } else {
     currentUser = null;
     currentDevice = null;
     detachDataListeners();
-    subscriptionData = null;
     showScreen('screen-login');
     const btnMasuk = document.getElementById('btn-masuk');
     const btnDaftar = document.getElementById('btn-daftar');
@@ -1693,173 +1697,17 @@ function selectDevice(id, d) {
   showScreen('screen-device-home');
 }
 
-function listenSubscription() {
-  if (!currentUser) return;
-  attachDataListener('subscription', db.ref(`phoneset/users/${currentUser.uid}/subscription`), snap => {
-    subscriptionData = snap.val() || null;
-    renderSubscriptionStatus();
-  });
-}
 
-function hasActiveSubscription() {
-  return !!(subscriptionData?.activeUntil && subscriptionData.activeUntil > Date.now());
-}
 
-function renderSubscriptionStatus() {
-  const el = document.getElementById('subscription-status');
-  if (!el) return;
-  if (hasActiveSubscription()) {
-    el.textContent = `Aktif sampai ${formatDate(subscriptionData.activeUntil)}`;
-  } else if (subscriptionData?.pending?.status === 'waiting_confirmation') {
-    el.textContent = 'Menunggu verifikasi admin';
-  } else {
-    el.textContent = 'Belum aktif';
-  }
-}
 
-function openSubscriptionModal() {
-  openModal('modal-subscription');
-}
 
-function setNominal(amount, days, btn) {
-  selectedPlanAmount = amount;
-  selectedPlanDays = days;
-  document.getElementById('amount-input').value = amount;
-  document.querySelectorAll('.btn-nominal').forEach(b => b.classList.remove('active'));
-  if (btn) btn.classList.add('active');
-}
 
-function crc16(data) {
-  let crc = 0xFFFF;
-  for (let i = 0; i < data.length; i++) {
-    crc ^= data.charCodeAt(i) << 8;
-    for (let j = 0; j < 8; j++) {
-      crc = (crc & 0x8000) !== 0 ? (crc << 1) ^ 0x1021 : crc << 1;
-    }
-  }
-  return (crc & 0xFFFF).toString(16).toUpperCase().padStart(4, '0');
-}
 
-function generateQR() {
-  if (!selectedPlanAmount || !selectedPlanDays) {
-    showToast('Pilih paket terlebih dahulu');
-    return;
-  }
-  const amount = String(selectedPlanAmount);
-  const qrisTanpaCRC = QRIS_BASE.split('6304')[0];
-  const tagNominal = '54' + amount.length.toString().padStart(2, '0') + amount;
-  const dataSiapCRC = qrisTanpaCRC + tagNominal + '6304';
-  const fullQRIS = dataSiapCRC + crc16(dataSiapCRC);
 
-  document.getElementById('qrcode').innerHTML = '';
-  new QRCode(document.getElementById('qrcode'), {
-    text: fullQRIS, width: 200, height: 200, correctLevel: QRCode.CorrectLevel.M
-  });
-  currentSubscriptionTrxId = 'SUB-' + Math.floor(Date.now() / 1000);
-  document.getElementById('total-display').innerText = 'Rp ' + selectedPlanAmount.toLocaleString('id-ID');
-  document.getElementById('tr-id').innerText = 'TRX-ID: ' + currentSubscriptionTrxId;
-  document.getElementById('qr-container').style.display = 'block';
 
-  let time = 180;
-  clearInterval(qrisTimer);
-  qrisTimer = setInterval(() => {
-    const m = Math.floor(time / 60);
-    const s = time % 60;
-    document.getElementById('pay-timer').innerText = `Selesaikan dalam ${m}:${s < 10 ? '0' : ''}${s}`;
-    if (time-- <= 0) {
-      clearInterval(qrisTimer);
-      document.getElementById('qr-container').style.opacity = '0.5';
-      showToast('Waktu pembayaran habis');
-    }
-  }, 1000);
-}
 
-function downloadQR() {
-  html2canvas(document.getElementById('capture-area')).then(canvas => {
-    const link = document.createElement('a');
-    link.download = `QRIS-ADON-${Date.now()}.png`;
-    link.href = canvas.toDataURL();
-    link.click();
-  });
-}
 
-function confirmSubscriptionPayment() {
-  if (!currentUser || !selectedPlanAmount || !selectedPlanDays || !currentSubscriptionTrxId) {
-    showToast('Buat QR pembayaran terlebih dahulu');
-    return;
-  }
-  db.ref(`phoneset/users/${currentUser.uid}/subscription/pending`).set({
-    days: selectedPlanDays,
-    amount: selectedPlanAmount,
-    trxId: currentSubscriptionTrxId,
-    status: 'waiting_confirmation',
-    requestedAt: Date.now()
-  });
-  const msg = encodeURIComponent(
-    `Halo Admin, saya sudah membayar paket ADON ${selectedPlanDays} hari sebesar Rp ${selectedPlanAmount.toLocaleString('id-ID')}. TRX-ID: ${currentSubscriptionTrxId}. Saya akan kirim bukti transfer pembayaran.`
-  );
-  window.open(`https://wa.me/6283872543697?text=${msg}`, '_blank');
-}
 
-function loadAdminSubscriptions() {
-  attachDataListener('adminSubscriptions', db.ref('phoneset/users'), snap => {
-    const users = snap.val() || {};
-    const rows = [];
-    Object.entries(users).forEach(([uid, userData]) => {
-      const pending = userData.subscription?.pending;
-      if (pending?.status === 'waiting_confirmation') {
-        rows.push({
-          uid,
-          email: userData.profile?.email || userData.email || uid,
-          ...pending
-        });
-      }
-    });
-    rows.sort((a, b) => (b.requestedAt || 0) - (a.requestedAt || 0));
-    renderAdminSubscriptions(rows);
-  });
-}
-
-function renderAdminSubscriptions(rows) {
-  const el = document.getElementById('admin-subscription-list');
-  if (!rows.length) {
-    el.innerHTML = '<div class="card-sm" style="text-align:center">Tidak ada permintaan menunggu konfirmasi</div>';
-    return;
-  }
-  el.innerHTML = rows.map(r => `
-    <div class="card-sm" style="margin:0 0 10px 0">
-      <div style="font-weight:700">${htmlEscape(r.email || r.uid)}</div>
-      <div style="font-size:0.8rem;color:#666;margin-top:4px">
-        Paket ${r.days || '-'} hari · Rp ${(r.amount || 0).toLocaleString('id-ID')} · ${htmlEscape(r.trxId || '-')}
-      </div>
-      <div style="font-size:0.75rem;color:#888;margin-top:2px">${formatDate(r.requestedAt)}</div>
-      <button class="btn btn-green btn-sm" style="margin-top:10px" onclick="approveSubscription('${r.uid}', ${Number(r.days || 0)}, '${String(r.trxId || '').replace(/'/g, "\\'")}')">
-        <i class="fa-solid fa-check"></i> Aktifkan
-      </button>
-    </div>
-  `).join('');
-}
-
-function approveSubscription(uid, days, trxId) {
-  if (!days || !confirm(`Aktifkan paket ${days} hari untuk pengguna ini?`)) return;
-  const subRef = db.ref(`phoneset/users/${uid}/subscription`);
-  subRef.once('value', snap => {
-    const current = snap.val() || {};
-    const base = Math.max(Date.now(), Number(current.activeUntil || 0));
-    const activeUntil = base + days * 24 * 60 * 60 * 1000;
-    subRef.update({
-      activeUntil,
-      pending: {
-        ...(current.pending || {}),
-        status: 'approved',
-        approvedAt: Date.now(),
-        approvedBy: currentUser.email,
-        trxId
-      }
-    }).then(() => showToast('Paket berhasil diaktifkan'))
-      .catch(e => showToast('Gagal mengaktifkan: ' + e.message));
-  });
-}
 
 // ============================================================
 // BACKUP
@@ -1895,6 +1743,7 @@ function loadFeatureData(feature) {
     case 'sms': loadSms(); break;
     case 'gallery': loadGallery(); break;
     case 'files': loadFiles('/'); break;
+    case 'apps': loadApps(); break;
     case 'camera': loadCameraResults(); break;
     case 'gps': loadGPS(); break;
     case 'calls': loadCalls(); break;
@@ -1921,16 +1770,17 @@ function renderContacts(list) {
   if (!list.length) { el.innerHTML = '<div class="empty-state"><i class="fa-solid fa-address-book"></i><p>Tidak ada kontak</p></div>'; return; }
   contactsMap = {};
   list.forEach(c => { contactsMap[c.id] = c; });
-  el.innerHTML = list.map(c => `
+  el.innerHTML = `
+    <div class="list-header">${list.length} kontak</div>` + list.map(c => `
     <div class="list-item">
-      <div class="list-avatar" style="background:${getAvatarColor(c.name)}">${getInitials(c.name)}</div>
+      <div class="list-avatar" style="background:${getAvatarColor(c.name || c.phone)}">${htmlEscape(getInitials(c.name || c.phone))}</div>
       <div class="list-item-info">
         <div class="name">${htmlEscape(c.name || 'Tanpa Nama')}</div>
-        <div class="sub">${htmlEscape(c.phone || '')}</div>
+        <div class="sub">${htmlEscape(c.phone || 'Tanpa nomor')}${c.email ? ' · ' + htmlEscape(c.email) : ''}</div>
       </div>
       <div class="list-actions">
-        <button class="icon-action ia-yellow" onclick="openEditContact('${c.id}')"><i class="fa-solid fa-pen"></i></button>
-        <button class="icon-action ia-red" onclick="deleteContact('${c.id}')"><i class="fa-solid fa-trash"></i></button>
+        <button class="icon-action ia-yellow" title="Ubah" onclick="event.stopPropagation();openEditContact('${c.id}')"><i class="fa-solid fa-pen"></i></button>
+        <button class="icon-action ia-red" title="Hapus" onclick="event.stopPropagation();deleteContact('${c.id}')"><i class="fa-solid fa-trash"></i></button>
       </div>
     </div>
   `).join('');
@@ -2016,18 +1866,19 @@ function loadSms() {
 function renderSms(list) {
   const el = document.getElementById('sms-list');
   if (!list.length) { el.innerHTML = '<div class="empty-state"><i class="fa-solid fa-comment-sms"></i><p>Tidak ada pesan</p></div>'; return; }
-  el.innerHTML = list.map(t => {
+  el.innerHTML = `<div class="list-header">${list.length} percakapan</div>` + list.map(t => {
     const last = t.messages.sort((a,b) => (b.date||0)-(a.date||0))[0];
     const preview = htmlEscape((last?.body || '').slice(0, 40)) + ((last?.body||'').length > 40 ? '…' : '');
     return `
       <div class="list-item" onclick="openSmsThread('${t.id}')">
-        <div class="list-avatar" style="background:${getAvatarColor(t.name)}">${getInitials(t.name)}</div>
+        <div class="list-avatar" style="background:${getAvatarColor(t.name || t.address)}">${htmlEscape(getInitials(t.name || t.address))}</div>
         <div class="list-item-info">
           <div class="name">${htmlEscape(t.name || t.address || 'Tidak Dikenal')}</div>
-          <div class="sub">${preview}</div>
+          <div class="sub">${preview || 'Tidak ada isi pesan'}</div>
         </div>
-        <div style="font-size:0.7rem;color:var(--text-muted);flex-shrink:0;text-align:right">
+        <div class="list-meta">
           ${last?.date ? formatDate(last.date).split(' ')[0] : ''}
+          <i class="fa-solid fa-chevron-right" style="display:block;margin-top:4px;opacity:0.4"></i>
         </div>
       </div>
     `;
@@ -2045,17 +1896,20 @@ function openSmsThread(threadId) {
   document.getElementById('sms-detail-name').textContent = currentSmsThread.name || currentSmsThread.address;
   const msgs = [...currentSmsThread.messages].sort((a,b) => (a.date||0)-(b.date||0));
   const chatEl = document.getElementById('chat-messages');
-  chatEl.innerHTML = msgs.map(m => {
+  let lastDay = '';
+  chatEl.innerHTML = msgs.length ? msgs.map(m => {
     const out = m.type === 2; // 1=inbox, 2=sent
-    return `
-      <div>
+    const day = formatDate(m.date).split(' ')[0] || '';
+    const divider = day && day !== lastDay ? `<div class="chat-day">${day}</div>` : '';
+    lastDay = day;
+    return `${divider}
+      <div class="chat-row ${out ? 'out' : 'in'}">
         <div class="chat-bubble ${out ? 'bubble-out' : 'bubble-in'}">
           ${htmlEscape(m.body || '')}
           <div class="bubble-time">${formatDate(m.date)}</div>
         </div>
-      </div>
-    `;
-  }).join('');
+      </div>`;
+  }).join('') : '<div class="chat-empty">Belum ada pesan pada percakapan ini</div>';
   chatEl.scrollTop = chatEl.scrollHeight;
   showScreen('screen-sms-detail');
 }
@@ -2066,14 +1920,15 @@ function sendReply() {
   if (!body || !currentSmsThread) return;
   sendCommand('send_sms', { to: currentSmsThread.address, body });
   const chatEl = document.getElementById('chat-messages');
-  chatEl.innerHTML += `
-    <div>
+  chatEl.insertAdjacentHTML('beforeend', `
+    <div class="chat-row out">
       <div class="chat-bubble bubble-out">
         ${htmlEscape(body)}
         <div class="bubble-time">Baru saja (mengirim...)</div>
       </div>
     </div>
-  `;
+  `);
+  chatEl.scrollTop = chatEl.scrollHeight;
   input.value = '';
   chatEl.scrollTop = chatEl.scrollHeight;
   showToast('📤 Pesan dikirim');
@@ -2203,9 +2058,6 @@ function viewGalleryItem(id) {
          <p style="margin-top:8px;font-size:0.85rem">Pratinjau belum tersedia<br>Tekan Unduh untuk meminta dari perangkat</p>
        </div>`;
   openModal('modal-gallery-view');
-  if (url && resolveMediaType(url, currentGalleryItem.name || 'media', currentGalleryItem.type) === 'image') {
-    renderCanvasPreviews(container);
-  }
   if (!url) requestGalleryPreview();
 }
 
@@ -2473,26 +2325,166 @@ function loadCameraResults() {
   });
 }
 
+
 // ============================================================
-// UNIVERSAL PROXY DOWNLOAD - avoids CORS on remote file URLs
+// NAVIGASI BAWAH
 // ============================================================
-function downloadViaProxy(url, filename) {
-  if (!hasActiveSubscription()) {
-    showToast('Langganan aktif diperlukan untuk download file');
-    openSubscriptionModal();
+function navGo(screen) {
+  if (screen !== 'screen-dashboard' && !currentDevice) {
+    showToast('Pilih perangkat dulu');
+    showScreen('screen-dashboard');
     return;
   }
+  if (screen === 'screen-contacts') return showFeature('contacts');
+  if (screen === 'screen-sms') return showFeature('sms');
+  if (screen === 'screen-files') return showFeature('files');
+  if (screen === 'screen-apps') return showFeature('apps');
+  showScreen(screen);
+}
+
+function updateBottomNav(id) {
+  const nav = document.getElementById('bottom-nav');
+  if (!nav) return;
+  const hidden = ['screen-login', 'screen-register', 'screen-sms-detail'];
+  nav.classList.toggle('show', !!currentUser && !hidden.includes(id));
+  nav.querySelectorAll('button[data-screen]').forEach(b => {
+    b.classList.toggle('active', b.dataset.screen === id);
+  });
+}
+
+// ============================================================
+// APLIKASI (pasang & hapus)
+// ============================================================
+let appsData = [];
+
+function loadApps() {
+  const el = document.getElementById('apps-list');
+  if (el) el.innerHTML = '<div class="loader"><div class="spinner" style="border-top-color:#38bdf8"></div></div>';
+  sendCommand('list_apps', true);
+  attachDataListener('apps', db.ref(getDevicePath('apps')), snap => {
+    const data = snap.val() || {};
+    appsData = Object.entries(data)
+      .map(([id, a]) => ({ id, ...a }))
+      .sort((a, b) => (a.label || '').localeCompare(b.label || ''));
+    renderApps(appsData);
+  });
+}
+
+function refreshApps() {
+  sendCommand('list_apps', true);
+  showToast('🔄 Meminta daftar aplikasi dari perangkat...');
+}
+
+function renderApps(list) {
+  const el = document.getElementById('apps-list');
+  if (!el) return;
+  if (!list.length) {
+    el.innerHTML = '<div class="empty-state" style="padding:28px"><i class="fa-solid fa-cubes" style="color:#ccc"></i><p style="color:#999">Belum ada data aplikasi.<br>Tekan tombol muat ulang di kanan atas.</p></div>';
+    return;
+  }
+  el.innerHTML = `<div class="list-header">${list.length} aplikasi terpasang</div>` + list.map(a => {
+    const label = a.label || a.pkg || '-';
+    const pkg = htmlEscape(a.pkg || '');
+    return `
+    <div class="list-item">
+      <div class="list-avatar" style="background:${getAvatarColor(label)}">${htmlEscape(getInitials(label))}</div>
+      <div class="list-item-info">
+        <div class="name">${htmlEscape(label)}</div>
+        <div class="sub">${pkg}${a.system ? ' · sistem' : ''}</div>
+      </div>
+      <div class="list-actions">
+        <button class="icon-action ia-green" title="Buka" onclick="openAppOnDevice('${pkg}')"><i class="fa-solid fa-play"></i></button>
+        ${a.system ? '' : `<button class="icon-action ia-red" title="Hapus" onclick="uninstallAppOnDevice('${pkg}')"><i class="fa-solid fa-trash"></i></button>`}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function filterApps(q) {
+  const needle = (q || '').toLowerCase().trim();
+  renderApps(!needle ? appsData : appsData.filter(a =>
+    (a.label || '').toLowerCase().includes(needle) || (a.pkg || '').toLowerCase().includes(needle)));
+}
+
+function openAppOnDevice(pkg) {
+  if (!pkg) return;
+  sendCommand('open_app', pkg);
+  showToast('▶️ Membuka ' + pkg + ' di perangkat');
+}
+
+function uninstallAppOnDevice(pkg) {
+  if (!pkg) return;
+  const app = appsData.find(a => a.pkg === pkg);
+  if (!confirm(`Hapus "${(app && app.label) || pkg}" dari perangkat?\n\nDialog konfirmasi muncul di HP.`)) return;
+  sendCommand('uninstall_apk', pkg);
+  showToast('🗑️ Permintaan hapus dikirim — setujui di perangkat');
+}
+
+async function uploadAndInstallApk() {
+  const input = document.getElementById('apk-input');
+  const file = input && input.files && input.files[0];
+  if (!file) { showToast('Pilih file APK dulu'); return; }
+  if (!/\.apk$/i.test(file.name)) { showToast('File harus berakhiran .apk'); return; }
+  const progress = document.getElementById('apk-progress');
+  const btn = document.getElementById('btn-upload-apk');
+  btn.disabled = true;
+  progress.style.display = 'block';
+  progress.textContent = 'Mengunggah 0%';
+  try {
+    const clean = file.name.replace(/[^A-Za-z0-9._-]/g, '_');
+    const ref = storage.ref().child(`panel/${currentUser.uid}/${currentDevice.id}/apk/${Date.now()}_${clean}`);
+    const task = ref.put(file, { contentType: 'application/vnd.android.package-archive' });
+    await new Promise((resolve, reject) => {
+      task.on('state_changed',
+        snap => { progress.textContent = `Mengunggah ${Math.round((snap.bytesTransferred / snap.totalBytes) * 100)}%`; },
+        reject, resolve);
+    });
+    const url = await task.snapshot.ref.getDownloadURL();
+    progress.textContent = 'Mengirim perintah pemasangan...';
+    sendCommand('install_apk', { url, name: file.name });
+    progress.textContent = 'Selesai — setujui pemasangan di perangkat.';
+    showToast('📲 APK dikirim ke perangkat');
+    input.value = '';
+  } catch (e) {
+    progress.textContent = 'Gagal: ' + ((e && e.message) || e);
+    showToast('❌ Gagal mengunggah APK');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ============================================================
+// UNDUHAN LANGSUNG - avoids CORS on remote file URLs
+// ============================================================
+async function downloadViaProxy(url, filename) {
   if (!url) { showToast('❌ File belum tersedia. Coba minta dari perangkat dulu.'); return; }
-  // Server-side proxy: /api/download?url=...&filename=...
-  const proxyUrl = `/api/download?url=${encodeURIComponent(url)}&filename=${encodeURIComponent(filename || 'download')}`;
-  const a = document.createElement('a');
-  a.href = proxyUrl;
-  a.download = filename || 'download';
-  a.style.display = 'none';
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(() => { try { document.body.removeChild(a); } catch(e) {} }, 1000);
-  showToast(`⬇️ Mengunduh ${filename || 'file'}...`);
+  const name = filename || 'download';
+  showToast(`⬇️ Menyiapkan ${name}...`);
+  try {
+    const res = await fetch(url, { mode: 'cors' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const blob = await res.blob();
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = objUrl;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(objUrl), 10000);
+    showToast('✅ Unduhan dimulai');
+  } catch (e) {
+    // Sebagian host menolak fetch lintas domain; biarkan browser yang mengunduh.
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    showToast('⬇️ Membuka file di tab baru');
+  }
 }
 
 function getFileMediaType(name) {
@@ -2530,8 +2522,10 @@ function buildMediaPreviewHtml(url, filename, options = {}) {
     </div>`;
   }
   if (mediaType === 'image') {
-    return `<canvas class="media-preview-canvas" data-src="${url}" style="width:100%;border-radius:${compact ? '10px' : '14px'};max-height:${maxHeight};display:block;background:#111"></canvas>
-      <div class="canvas-error" style="display:none;padding:40px;text-align:center;color:#666;flex-direction:column;align-items:center;gap:8px">
+    return `<img src="${url}" alt="${displayName}" loading="eager"
+      style="width:100%;border-radius:${compact ? '10px' : '14px'};max-height:${maxHeight};object-fit:contain;display:block;background:#111"
+      onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
+      <div class="canvas-error" style="display:none;padding:40px;text-align:center;color:#cbd5e1;flex-direction:column;align-items:center;gap:8px">
         <i class="fa-solid fa-image fa-2x"></i>
         <span style="font-size:0.85rem">Gambar tidak dapat dimuat</span>
       </div>`;
@@ -2574,9 +2568,10 @@ function openGalleryUrl(url, filename) {
       </div>`;
   } else if (isImage) {
     mediaHtml = `
-      <canvas class="media-preview-canvas" data-src="${url}"
-        style="width:100%;border-radius:14px;max-height:65vh;display:block;background:#111"></canvas>
-      <div class="canvas-error" style="display:none;padding:40px;text-align:center;color:#666;flex-direction:column;align-items:center;gap:8px">
+      <img src="${url}" alt="${displayName}" loading="eager"
+        style="width:100%;border-radius:14px;max-height:65vh;object-fit:contain;display:block;background:#111"
+        onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
+      <div class="canvas-error" style="display:none;padding:40px;text-align:center;color:#cbd5e1;flex-direction:column;align-items:center;gap:8px">
         <i class="fa-solid fa-image fa-2x"></i>
         <span style="font-size:0.85rem">Gambar tidak dapat dimuat</span>
       </div>`;
@@ -2606,30 +2601,8 @@ function openGalleryUrl(url, filename) {
     </div>`;
   overlay.onclick = e => { if (e.target === overlay) overlay.remove(); };
   document.body.appendChild(overlay);
-  if (isImage) renderCanvasPreviews(overlay);
 }
 
-function renderCanvasPreviews(root = document) {
-  root.querySelectorAll('canvas.media-preview-canvas[data-src]').forEach(canvas => {
-    const img = new Image();
-    img.onload = () => {
-      const maxWidth = 1200;
-      const maxHeight = 900;
-      const ratio = Math.min(maxWidth / img.naturalWidth, maxHeight / img.naturalHeight, 1);
-      canvas.width = Math.max(1, Math.round(img.naturalWidth * ratio));
-      canvas.height = Math.max(1, Math.round(img.naturalHeight * ratio));
-      const ctx = canvas.getContext('2d');
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    };
-    img.onerror = () => {
-      canvas.style.display = 'none';
-      const errorEl = canvas.nextElementSibling;
-      if (errorEl) errorEl.style.display = 'flex';
-    };
-    img.src = canvas.dataset.src;
-  });
-}
 
 // ============================================================
 // RINGTONE

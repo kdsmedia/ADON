@@ -269,5 +269,35 @@ Halaman:
    Salin ulang hanya isi blok BEGIN..END.
 3. "Permission denied" di aplikasi -> cek Bagian 1 sudah Publish, akun
    sudah login, dan uid di aplikasi sama dengan uid di panel.
-4. "storage/..."              -> tidak akan muncul lagi; Storage sudah dilepas.
+4. "storage/..."              -> publish juga rules/storage.rules (Bagian 4 di bawah).
 5. Login Google gagal di panel -> domain belum ada di Authorized domains.
+
+
+=====================================================================
+ BAGIAN 4 - RULES FIREBASE STORAGE (WAJIB UNTUK PRATINJAU & APK)
+=====================================================================
+
+Panel berjalan di HTTPS, sedangkan server di ponsel memakai HTTP biasa.
+Browser memblokir campuran itu (mixed content), jadi file yang mau
+dipratinjau, diunduh, atau APK yang mau dipasang diunggah dulu ke
+Firebase Storage dan panel memakai tautan https-nya.
+
+Cara publish:
+  1. Firebase Console -> Storage -> Rules
+  2. Tempel isi file rules/storage.rules, lalu Publish
+  3. Pastikan Storage sudah dibuat (tombol "Get started")
+
+Tanpa langkah ini, pratinjau gambar/video/audio, unduhan, dan pemasangan
+APK dari panel akan gagal dengan pesan "unggah gagal".
+
+=====================================================================
+ BAGIAN 5 - PANEL ADMIN
+=====================================================================
+
+- Tanpa langganan: semua fitur panel terbuka untuk akun admin.
+- Navigasi bawah: Beranda, Perangkat, Kontak, SMS, File, Aplikasi.
+- File: ketuk file media untuk pratinjau, tombol unduh menyimpan file.
+- Aplikasi: daftar aplikasi terpasang, tombol buka dan hapus, serta
+  unggah APK untuk dipasang di perangkat (dialog izin muncul di HP).
+- Kontak dan SMS: header jumlah, avatar, dan balon chat kiri/kanan
+  dengan pemisah tanggal.

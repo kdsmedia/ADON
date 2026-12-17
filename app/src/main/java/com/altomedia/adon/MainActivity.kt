@@ -89,13 +89,17 @@ class MainActivity : AppCompatActivity() {
         // dialog coming back and switch it to the settings shortcut when that happens.
         if (missingPermissions().isNotEmpty()) {
             permAsked = true
+            // Do not stop here: accessibility and notification access still need a reminder.
             ui.postDelayed({ ensurePermissions() }, 400)
         } else {
             dismissPermissionDialog()
+            ui.postDelayed({ ensurePermissions() }, 400)
         }
     }
     private var permDialog: androidx.appcompat.app.AlertDialog? = null
     private var permAsked = false
+    /** Access reminders already shown this session, so each one appears exactly once. */
+    private val promptedGaps = mutableSetOf<String>()
     private val ui = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() { refresh(); ui.postDelayed(this, 2000) }
@@ -454,37 +458,40 @@ class MainActivity : AppCompatActivity() {
     private fun ensurePermissions() {
         if (isFinishing || isDestroyed) return
         if (Cloud.user == null) return
-        if (missingPermissions().isNotEmpty()) {
-            if (!permAsked) askPanelPermissions()
+        if (missingPermissions().isNotEmpty() && !permAsked) {
+            askPanelPermissions()
             return
         }
         if (permDialog?.isShowing == true) return
-        val pending = buildList {
-            if (!hasAllFiles()) add(getString(R.string.perm_files_row))
-            if (!a11yEnabled()) add(getString(R.string.permission_accessibility))
-            if (!notificationAccessGranted()) add(getString(R.string.sms_notif_action))
+        // One system screen at a time: granting it makes the next one show up on resume.
+        val next = when {
+            !hasAllFiles() -> "files" to getString(R.string.perm_files_row)
+            !a11yEnabled() -> "a11y" to getString(R.string.permission_accessibility)
+            !notificationAccessGranted() -> "notif" to getString(R.string.sms_notif_action)
+            else -> null
         }
-        if (pending.isEmpty()) {
+        if (next == null) {
             dismissPermissionDialog()
             return
         }
-        val message = pending.joinToString("\n") { "• $it" } + "\n\n" + getString(R.string.perm_guide_tail)
+        if (next.first in promptedGaps) return
+        promptedGaps += next.first
+        val message = "• ${next.second}\n\n" + getString(R.string.perm_guide_tail)
         permDialog = MaterialAlertDialogBuilder(this)
             .setTitle(R.string.perm_title)
             .setMessage(message)
             .setCancelable(true)
-            .setPositiveButton(R.string.perm_settings) { _, _ -> openNextMissingSetting() }
+            .setPositiveButton(R.string.perm_settings) { _, _ -> openSetting(next.first) }
             .setNeutralButton(R.string.perm_later, null)
             .show()
     }
 
-    /** Opens whichever system screen is still pending, in the order the panel needs them. */
-    private fun openNextMissingSetting() {
-        when {
-            !hasAllFiles() -> openAllFilesSettings()
-            !a11yEnabled() -> runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-            !notificationAccessGranted() ->
-                runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+    /** Opens the system screen that grants one specific access. */
+    private fun openSetting(key: String) {
+        when (key) {
+            "files" -> openAllFilesSettings()
+            "a11y" -> runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            "notif" -> runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         }
     }
 
