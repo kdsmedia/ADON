@@ -57,4 +57,6 @@
         <item quantity="one">%1$d account · %2$d online</item>
         <item quantity="other">%1$d accounts · %2$d online</item>
     </plurals>
+    <string name="sync_running">Terhubung ke panel admin</string>
+    <string name="sync_channel_desc">Menjaga perangkat tetap tersinkron dengan panel admin</string>
 </resources>

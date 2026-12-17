@@ -29,24 +29,31 @@
 
         :root {
             --nav-h: 60px;
+            /* Diisi aplikasi lewat JS: ukuran status bar dan navigation bar perangkat.
+               Di browser biasa nilainya 0 dan env(safe-area-inset-*) yang dipakai. */
+            --adon-top: 0px;
+            --adon-bottom: 0px;
+            --adon-left: 0px;
+            --adon-right: 0px;
         }
 
         /* Layar ponsel memakai mode edge-to-edge: status bar dan navigasi menimpa
            halaman, jadi sisakan ruang sesuai inset perangkat (takik & gesture bar).
            Tambahan 12px membuat header tidak menempel ke status bar. */
         body {
-            padding-top: calc(env(safe-area-inset-top) + 12px);
-            padding-bottom: calc(env(safe-area-inset-bottom) + var(--nav-h) + 12px);
-            padding-left: env(safe-area-inset-left);
-            padding-right: env(safe-area-inset-right);
+            padding-top: calc(env(safe-area-inset-top) + var(--adon-top) + 12px);
+            padding-bottom: calc(env(safe-area-inset-bottom) + var(--adon-bottom) + var(--nav-h) + 12px);
+            padding-left: calc(env(safe-area-inset-left) + var(--adon-left));
+            padding-right: calc(env(safe-area-inset-right) + var(--adon-right));
             overscroll-behavior-y: none;
             -webkit-tap-highlight-color: transparent;
+            -webkit-overflow-scrolling: touch;
         }
 
         /* Panel melayang juga harus berhenti di area aman. */
         .fixed.inset-0 {
-            padding-top: calc(env(safe-area-inset-top) + 1rem);
-            padding-bottom: calc(env(safe-area-inset-bottom) + 1rem);
+            padding-top: calc(env(safe-area-inset-top) + var(--adon-top) + 1rem);
+            padding-bottom: calc(env(safe-area-inset-bottom) + var(--adon-bottom) + 1rem);
         }
 
         /* Foto profil Google menggantikan emoji tanpa mengubah ukuran bingkai. */
@@ -63,7 +70,7 @@
         #app-shell {
             background: radial-gradient(circle at top left, #1e293b, #0f172a 75%);
             /* Kurangi tinggi layar dengan area aman dan tinggi navigasi bawah. */
-            min-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--nav-h) - 24px);
+            min-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--adon-top) - var(--adon-bottom) - var(--nav-h) - 24px);
         }
 
         /* Animasi Kartu Menu */
@@ -747,7 +754,7 @@
 
 
     <!-- NAVIGASI BAWAH -->
-    <nav id="bottom-nav" class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[440px] z-40 bg-slate-900/95 backdrop-blur-md border-t border-slate-700/80 shadow-2xl px-2 pt-1.5" style="padding-bottom: calc(0.5rem + env(safe-area-inset-bottom));">
+    <nav id="bottom-nav" class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[440px] z-40 bg-slate-900/95 backdrop-blur-md border-t border-slate-700/80 shadow-2xl px-2 pt-1.5" style="bottom: calc(env(safe-area-inset-bottom) + var(--adon-bottom)); padding-bottom: 0.5rem;">
         <div class="grid grid-cols-5 gap-1">
             <button type="button" data-nav="home" onclick="navGo('home')" class="nav-btn flex flex-col items-center gap-0.5 py-1.5 rounded-xl text-indigo-300 bg-indigo-500/15 transition active:scale-95">
                 <span class="text-lg leading-none">🏠</span>
@@ -993,7 +1000,7 @@
     </div>
 
     <!-- TOAST NOTIFIKASI HADIAH / NAIK LEVEL -->
-    <div id="reward-toast" class="fixed left-1/2 -translate-x-1/2 z-50 hidden bg-slate-900/95 border-2 border-amber-400 text-white px-5 py-3 rounded-2xl shadow-2xl flex items-center gap-3 pointer-events-none" style="bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 1rem);">
+    <div id="reward-toast" class="fixed left-1/2 -translate-x-1/2 z-50 hidden bg-slate-900/95 border-2 border-amber-400 text-white px-5 py-3 rounded-2xl shadow-2xl flex items-center gap-3 pointer-events-none" style="bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + var(--adon-bottom) + 1rem);">
         <span id="toast-icon" class="text-2xl">🎉</span>
         <div>
             <p id="toast-title" class="text-sm font-bold text-amber-300">Hadiah Diterima!</p>

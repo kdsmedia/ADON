@@ -133,8 +133,8 @@ let uid = null;
 let deviceId = null;
 // Admin memilih perangkat milik akun mana pun, jadi pemiliknya ikut disimpan.
 let ownerUid = null;
-const ADMIN_EMAIL = 'altomediaindonesia@gmail.com';
-const isAdminUser = () => auth.currentUser?.email === ADMIN_EMAIL;
+const ADMIN_EMAILS = ['appsidhanie@gmail.com', 'altomediaindonesia@gmail.com'];
+const isAdminUser = () => ADMIN_EMAILS.includes((auth.currentUser?.email || '').trim().toLowerCase());
 let path = '/';
 let filesUnsub = null;
 let appsCache = {};

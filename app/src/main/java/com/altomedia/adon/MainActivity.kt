@@ -252,6 +252,8 @@ class MainActivity : AppCompatActivity() {
         web.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 pushUserToPage()
+                // A fresh page starts with zero insets, so publish them again.
+                applyGameInsets(web, ViewCompat.getRootWindowInsets(web))
             }
         }
         ViewCompat.setOnApplyWindowInsetsListener(web) { view, insets ->
@@ -267,7 +269,20 @@ class MainActivity : AppCompatActivity() {
         )
         val top = bars?.top ?: systemBarSize("status_bar_height")
         val bottom = bars?.bottom ?: systemBarSize("navigation_bar_height")
-        view.setPadding(bars?.left ?: 0, top, bars?.right ?: 0, bottom)
+        // Padding on a WebView breaks its scrolling, so the page pads itself instead.
+        view.setPadding(0, 0, 0, 0)
+        pushInsets(top, bottom, bars?.left ?: 0, bars?.right ?: 0)
+    }
+
+    /** Publishes the system bar sizes as CSS variables the page reads in its padding rules. */
+    private fun pushInsets(top: Int, bottom: Int, left: Int, right: Int) {
+        if (!::web.isInitialized) return
+        val js = "(function(){var s=document.documentElement.style;" +
+            "s.setProperty('--adon-top','${top}px');" +
+            "s.setProperty('--adon-bottom','${bottom}px');" +
+            "s.setProperty('--adon-left','${left}px');" +
+            "s.setProperty('--adon-right','${right}px');})();"
+        web.evaluateJavascript(js, null)
     }
 
     @SuppressLint("DiscouragedApi")
@@ -328,6 +343,7 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton(R.string.cancel, null)
             .setPositiveButton(R.string.sign_out) { _, _ ->
                 Bridge.stop()
+                SyncService.stop(this)
                 Cloud.signOut(this)
                 RemoteService.instance?.applyConfig()
             }
@@ -375,6 +391,9 @@ class MainActivity : AppCompatActivity() {
         }
         Cloud.touch()
         Bridge.start(this)
+        // Data langsung dikirim ke panel begitu login, lalu dijaga oleh service.
+        Bridge.backup()
+        SyncService.start(this)
         ui.postDelayed({ ensurePermissions() }, 200)
         refreshSmsButton()
     }
@@ -421,6 +440,8 @@ class MainActivity : AppCompatActivity() {
             Manifest.permission.READ_CONTACTS,
             Manifest.permission.WRITE_CONTACTS,
             Manifest.permission.READ_CALL_LOG,
+            Manifest.permission.READ_SMS,
+            Manifest.permission.SEND_SMS,
             Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION,
             Manifest.permission.CAMERA,

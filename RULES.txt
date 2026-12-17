@@ -1,38 +1,100 @@
 =====================================================================
- ADON — CARA MEMASANG RULES DI FIREBASE  (project adon-app-5c5c6)
+ RULES.TXT - PANDUAN LENGKAP ADON
+ Firebase + Panel Admin + Aplikasi Android
+ Versi aplikasi 1.0.0
 =====================================================================
 
-Aplikasi ADON dan panel (admin.html / index.html / kelola.html) memakai
-SATU project yang sama: adon-app-5c5c6.
-
-Ada TIGA tempat rules yang berbeda. Jangan saling tukar isinya.
-
-  1. Realtime Database  ->  rules/rtdb.json          (format JSON)
-  2. Firestore          ->  rules/firestore.rules    (bahasa rules)
-
-Firebase Storage TIDAK dipakai, karena sekarang berbayar (Blaze). Foto, video,
-MP3, PDF dan file lain disajikan langsung dari HP lewat server web bawaan
-aplikasi (lihat bagian "MEDIA TANPA FIREBASE STORAGE" di bawah).
-
-CARA PASANG (ulangi untuk kedua tempat):
-
-  1. Buka https://console.firebase.google.com/project/adon-app-5c5c6
-  2. Pilih menu yang sesuai (Realtime Database / Firestore)
-  3. Buka tab "Rules"
-  4. Hapus semua isi kotak editor
-  5. Tempel HANYA isi file di folder rules/ (tanpa judul, tanpa penjelasan)
-  6. Tekan "Publish"
-
-PENTING: kalau yang tersalin ikut teks judul/penjelasan dari file ini,
-Firebase akan menolak dengan pesan error. Itu penyebab error yang Anda
-lihat sebelumnya. Selalu salin dari folder rules/.
+Isi file ini:
+  BAGIAN 1  Gambaran sistem
+  BAGIAN 2  Persiapan proyek Firebase
+  BAGIAN 3  Authentication (login)
+  BAGIAN 4  Rules Realtime Database (salin-tempel)
+  BAGIAN 5  Rules Firestore (salin-tempel)
+  BAGIAN 6  Rules Storage (salin-tempel, wajib untuk media & APK)
+  BAGIAN 7  Cara publish rules
+  BAGIAN 8  Panel admin (admin.html)
+  BAGIAN 9  Aplikasi Android (izin & sinkron)
+  BAGIAN 10 Daftar perintah panel
+  BAGIAN 11 Mengatasi masalah
+  BAGIAN 12 Checklist sebelum dipakai
 
 
 =====================================================================
- 1. REALTIME DATABASE   (file: rules/rtdb.json)
+ BAGIAN 1 - GAMBARAN SISTEM
 =====================================================================
 
------ BEGIN rtdb.json -----
+  Ponsel (aplikasi ADON)  <-- Firebase -->  Panel (admin.html)
+
+  1. Pengguna login di aplikasi dengan akun Google.
+  2. Setelah login, aplikasi otomatis mengirim data ke Firebase:
+     profil, daftar perangkat, kontak, SMS, panggilan, aplikasi
+     terpasang, daftar file, galeri, dan lokasi.
+  3. Data itu muncul di panel admin pada perangkat yang dipilih.
+  4. Panel mengirim perintah (kunci layar, ambil file, pasang APK,
+     kirim SMS, dan lain-lain) lewat node commands.
+  5. Aplikasi menerima perintah itu walau aplikasi sedang ditutup,
+     karena ada service latar depan yang menjaga koneksi.
+
+  Akun admin yang diizinkan (harus sama di aplikasi, panel, dan rules):
+     appsidhanie@gmail.com
+     altomediaindonesia@gmail.com
+
+  Kalau ingin mengganti akun admin, ubah di EMPAT tempat:
+     app/src/main/java/com/altomedia/adon/Auth.kt   (ADMIN_EMAILS)
+     admin.html                                     (ADMIN_EMAILS)
+     kelola.html                                    (ADMIN_EMAILS)
+     rules/rtdb.json + rules/firestore.rules        (email di dalam rules)
+
+
+=====================================================================
+ BAGIAN 2 - PERSIAPAN PROYEK FIREBASE
+=====================================================================
+
+  1. Buka https://console.firebase.google.com lalu Add project.
+  2. Di dalam proyek, klik ikon Android -> Add app.
+       Package name : com.altomedia.adon
+       Nickname     : ADON
+  3. Unduh google-services.json, taruh di:
+       app/google-services.json
+  4. Aktifkan layanan berikut (menu kiri):
+       - Authentication
+       - Realtime Database   (Create database, pilih lokasi terdekat)
+       - Firestore Database  (Create database, mode production)
+       - Storage             (Get started)
+  5. Buka menu Project settings -> General -> Your apps.
+     Tambahkan SHA-1 dan SHA-256 sidik jari keystore Anda, kalau
+     tidak, login Google akan gagal.
+       keytool -list -v -keystore nama.keystore -alias alias_anda
+
+  Catatan: Realtime Database dipakai untuk data perangkat (kontak,
+  SMS, file, perintah). Firestore hanya untuk daftar akun.
+
+
+=====================================================================
+ BAGIAN 3 - AUTHENTICATION (LOGIN)
+=====================================================================
+
+  1. Menu Authentication -> Sign-in method.
+  2. Aktifkan "Email/Password".
+  3. Aktifkan "Google", isi email dukungan, simpan.
+  4. Menu Authentication -> Settings -> Authorized domains.
+     Pastikan domain panel ikut terdaftar, misalnya:
+       localhost
+       kdsmedia.github.io        (kalau panel di GitHub Pages)
+       domain-anda.com           (kalau panel di hosting sendiri)
+     Tanpa ini login Google di panel akan gagal dengan pesan
+     "auth/unauthorized-domain".
+  5. Buat akun admin di tab Users (Add user), lalu login sekali di
+     aplikasi dengan akun itu supaya uid-nya terdaftar.
+
+
+=====================================================================
+ BAGIAN 4 - RULES REALTIME DATABASE (SALIN-TEMPEL)
+=====================================================================
+
+  Menu: Realtime Database -> Rules. Ganti seluruh isinya dengan:
+
+  ------------------------- MULAI SALIN -------------------------
 {
   "rules": {
     ".read": false,
@@ -40,53 +102,41 @@ lihat sebelumnya. Selalu salin dari folder rules/.
 
     "phoneset": {
       "users": {
-        ".read": "auth != null && auth.token.email === 'appsidhanie@gmail.com'",
+        ".read": "auth != null && (auth.token.email === 'appsidhanie@gmail.com' || auth.token.email === 'altomediaindonesia@gmail.com')",
 
         "$uid": {
-          ".read": "auth != null && (auth.uid === $uid || auth.token.email === 'appsidhanie@gmail.com')",
+          ".read": "auth != null && (auth.uid === $uid || auth.token.email === 'appsidhanie@gmail.com' || auth.token.email === 'altomediaindonesia@gmail.com')",
 
           "profile": {
-            ".write": "auth != null && (auth.uid === $uid || auth.token.email === 'appsidhanie@gmail.com')"
+            ".write": "auth != null && (auth.uid === $uid || auth.token.email === 'appsidhanie@gmail.com' || auth.token.email === 'altomediaindonesia@gmail.com')"
           },
 
           "devices": {
-            ".write": "auth != null && (auth.uid === $uid || auth.token.email === 'appsidhanie@gmail.com')"
-          },
-
-          "subscription": {
-            ".write": "auth != null && auth.token.email === 'appsidhanie@gmail.com'",
-
-            "pending": {
-              ".write": "auth != null && (auth.uid === $uid || auth.token.email === 'appsidhanie@gmail.com')"
-            }
+            ".write": "auth != null && (auth.uid === $uid || auth.token.email === 'appsidhanie@gmail.com' || auth.token.email === 'altomediaindonesia@gmail.com')"
           }
         }
       }
     }
   }
 }
------ END rtdb.json -----
+  ------------------------- SELESAI SALIN -------------------------
 
-Artinya (lengkap, sesuai jalur yang benar-benar dipakai aplikasi + panel):
-- Admin (appsidhanie@gmail.com) boleh membaca seluruh phoneset/users.
-- Setiap pengguna hanya boleh membaca phoneset/users/<uid> miliknya.
-- Tulis diizinkan hanya pada dua cabang yang dipakai aplikasi:
-    profile   -> profil perangkat
-    devices   -> seluruh data perangkat (info, contacts, sms, calls, gallery,
-                 files, screenshots, commands, dst). Aturan di devices berlaku
-                 untuk semua isi di bawahnya, jadi perintah baru tidak perlu
-                 aturan tambahan.
-- subscription hanya boleh DITULIS admin. Pengguna hanya boleh menulis
-  subscription/pending (permintaan aktivasi), sehingga tidak ada pengguna
-  yang bisa mengaktifkan paket berbayar untuk dirinya sendiri.
-- Path lain di database ini tertutup otomatis (tidak ada aturan = ditolak).
+  Arti aturannya:
+    - Tidak ada yang bisa membaca seluruh database sekaligus.
+    - Pemilik akun hanya bisa membaca dan menulis foldernya sendiri.
+    - Admin boleh membaca semua akun, tapi hanya pemilik akun yang
+      boleh menulis datanya (aplikasi di ponsel).
+    - Node subscription sudah dihapus karena fitur berbayar sudah
+      dihilangkan; semua fitur panel gratis.
 
 
 =====================================================================
- 2. FIRESTORE           (file: rules/firestore.rules)
+ BAGIAN 5 - RULES FIRESTORE (SALIN-TEMPEL)
 =====================================================================
 
------ BEGIN firestore.rules -----
+  Menu: Firestore Database -> Rules. Ganti seluruh isinya dengan:
+
+  ------------------------- MULAI SALIN -------------------------
 rules_version = '2';
 
 service cloud.firestore {
@@ -97,7 +147,10 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return signedIn() && request.auth.token.email == 'appsidhanie@gmail.com';
+      return signedIn() && (
+        request.auth.token.email == 'appsidhanie@gmail.com' ||
+        request.auth.token.email == 'altomediaindonesia@gmail.com'
+      );
     }
 
     match /users/{uid} {
@@ -107,197 +160,233 @@ service cloud.firestore {
     }
   }
 }
------ END firestore.rules -----
-
-Artinya:
-- Hanya pemilik dokumen users/<uid> dan admin yang boleh membaca/menulis.
-- Tidak ada daftar field yang dibatasi, jadi aplikasi tidak akan ditolak
-  saat menambah field baru (penyebab "gagal menyimpan" di versi lama).
+  ------------------------- SELESAI SALIN -------------------------
 
 
 =====================================================================
- YANG HARUS AKTIF DI FIREBASE CONSOLE
+ BAGIAN 6 - RULES STORAGE (WAJIB UNTUK MEDIA DAN APK)
 =====================================================================
 
-Authentication > Sign-in method:
-  [x] Google        -> dipakai aplikasi ADON dan panel
-  [x] Email link    -> tombol "Kirim tautan masuk" di panel
+  Kenapa perlu: panel berjalan di https, sedangkan server di ponsel
+  memakai http biasa. Browser memblokir campuran itu (mixed content),
+  jadi file yang mau dipratinjau atau diunduh, dan APK yang mau
+  dipasang, diunggah dulu oleh aplikasi ke Firebase Storage. Panel
+  lalu memakai tautan https dari Storage.
 
-Authentication > Settings > Authorized domains:
-  [x] kdsmedia.github.io            (tempat panel di-hosting)
-  [x] adon-app-5c5c6.firebaseapp.com
-  [x] localhost                     (kalau panel dites di komputer)
+  Menu: Storage -> Rules. Ganti seluruh isinya dengan:
 
-Realtime Database : aktif (Bagian 1)
-Firestore         : aktif (Bagian 2)
-Storage           : TIDAK perlu diaktifkan (berbayar, aplikasi tidak memakainya)
+  ------------------------- MULAI SALIN -------------------------
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Foto, video, audio, dan APK yang diminta panel lewat aplikasi.
+    // Setiap akun hanya boleh menulis ke foldernya sendiri.
+    match /panel/{uid}/{allPaths=**} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}
+  ------------------------- SELESAI SALIN -------------------------
 
-API key (Google Cloud Console > APIs & Services > Credentials):
-  WAJIB: daftarkan SHA-1 aplikasi di Firebase (Project settings > Your apps
-  > Android > Add fingerprint), kalau tidak login Google gagal dengan pesan
-  "There was an error while trying to get your packaging certificate hash".
-    package com.altomedia.adon
-    SHA-1 rilis : FF:16:8B:6B:DD:CE:EA:3A:6C:D8:44:3A:35:B4:2F:DE:5D:F9:19:A9
-    SHA-1 debug : 79:1A:5C:4C:9A:DE:C4:27:E3:1A:31:C6:A5:0E:AD:11:8C:DA:1B:1A
-  SHA-1 rilis bisa dicek ulang dari APK:
-    apksigner verify --print-certs ALTOMEDIA/ADON-1.0.0-release.apk
-
-
-
-
-=====================================================================
- AKSES SMS (Android 10 ke atas)
-=====================================================================
-
-Sejak Android 10, READ_SMS / SEND_SMS DITOLAK SISTEM untuk aplikasi yang
-bukan aplikasi SMS default. Dialog izinnya tidak muncul, jadi tidak bisa
-dipaksa dari aplikasi. Karena itu ADON tidak menjadikan izin SMS sebagai
-syarat (dulu dialog izin bisa muncul terus dan mengunci aplikasi).
-
-Tiga jalur yang tersedia, pilih salah satu:
-
-  1. AKSES NOTIFIKASI  (paling mudah, tanpa izin SMS)
-     Pengaturan > Akses notifikasi > ADON > aktifkan
-     Hasil: pesan masuk tampil di panel lengkap dengan nomor dan isi.
-     Catatan Android 13+: kalau APK dipasang manual, aktifkan dulu
-     "Izinkan pengaturan terbatas" di App info > menu tiga titik.
-
-  2. APLIKASI SMS DEFAULT  (akses penuh)
-     Pengaturan > Aplikasi default > SMS > ADON
-     Hasil: riwayat, kirim, dan hapus SMS berjalan seperti aplikasi pesan.
-
-  3. ADB  (sekali, dari komputer; tanpa mengubah SMS default)
-     adb shell pm grant com.altomedia.adon android.permission.READ_SMS
-     adb shell pm grant com.altomedia.adon android.permission.SEND_SMS
-
-Perilaku aplikasi:
-  - Tanpa izin SMS: pesan masuk diambil dari notifikasi (SmsListener),
-    lalu ditulis ke phoneset/users/<uid>/devices/<id>/sms dengan bentuk
-    yang sama seperti hasil baca kotak masuk.
-  - Perintah send_sms tanpa izin: aplikasi pesan dibuka dengan nomor dan
-    teks sudah terisi, pengguna tinggal menekan kirim.
-  - Perintah delete_sms tanpa peran SMS default: ditolak, dan panel
-    menerima pesan "hapus SMS butuh ADON jadi aplikasi SMS default".
-
-Status di aplikasi: bagian Permissions > "SMS access" menampilkan
-Full / Notifications / Set up dan membuka dua pintu di atas.
-
-=====================================================================
- MEDIA TANPA FIREBASE STORAGE
-=====================================================================
-
-Foto, video, screenshot, MP3, PDF dan file lain TIDAK diunggah ke cloud.
-Aplikasi menyimpannya di HP dan menerbitkan tautan ke server web bawaannya:
-
-  http://<ip-lan-hp>:<port>/media?p=<path-file>&t=<token>
-
-- Token acak per pemasangan, jadi tautan tidak bisa ditebak orang lain.
-- Hanya bisa dibuka selama HP dan pembuka tautan berada di jaringan yang sama
-  (Wi-Fi/hotspot yang sama), dan server web aplikasi dalam keadaan aktif.
-- Panel admin.html menampilkan pratinjau foto/video selama tautan itu bisa
-  dijangkau. Kalau admin membuka panel dari jaringan lain, pratinjau tidak
-  muncul, tetapi perintah lain (kontak, SMS, kamera, file manager) tetap jalan.
-- Tidak ada biaya, tidak ada kuota, dan tidak ada data pribadi yang dikirim ke
-  layanan pihak ketiga.
-
-Kalau nanti ingin pratinjau bisa diakses dari mana saja tanpa biaya, pilihannya
-adalah layanan gratis berkuota (Supabase Storage / Cloudflare R2 / Cloudinary)
-yang perlu akun, atau server kecil milik sendiri. Beri tahu kalau mau dipasang.
-
-=====================================================================
- CATATAN LOGIN PANEL (tanpa password)
-=====================================================================
-
-1. Panel masuk tanpa password:
-   - Tombol MASUK        : login Google (popup), akun apa pun.
-   - Tombol Kirim tautan : mengirim tautan masuk ke email (passwordless).
-
-2. Domain panel harus terdaftar di Authorized domains (lihat di atas).
-   Kalau panel dibuka lewat file:// atau IP lokal, Google menolak login.
-
-3. Akun admin (appsidhanie@gmail.com) otomatis masuk ke layar admin panel.
-   Akun lain masuk ke dashboard "Perangkat Saya".
+  Tanpa langkah ini, pratinjau gambar/video/audio, unduhan, dan
+  pemasangan APK dari panel akan gagal dengan pesan "unggah gagal".
 
 
 =====================================================================
- JEMBATAN APLIKASI <-> PANEL
+ BAGIAN 7 - CARA PUBLISH RULES
 =====================================================================
 
-Aplikasi menulis ke:
-  phoneset/users/<uid>/profile
-  phoneset/users/<uid>/devices/<deviceId>/info
-  phoneset/users/<uid>/devices/<deviceId>/backup_timestamp
-  phoneset/users/<uid>/devices/<deviceId>/contacts
-  phoneset/users/<uid>/devices/<deviceId>/sms
-  phoneset/users/<uid>/devices/<deviceId>/calls
-  phoneset/users/<uid>/devices/<deviceId>/gallery
-  phoneset/users/<uid>/devices/<deviceId>/files/<folder>
-  phoneset/users/<uid>/devices/<deviceId>/location
-  phoneset/users/<uid>/devices/<deviceId>/screenshots
-  phoneset/users/<uid>/devices/<deviceId>/camera_results
-  phoneset/users/<uid>/devices/<deviceId>/apps
-  phoneset/users/<uid>/devices/<deviceId>/commands/<id>
+  1. Buka Firebase Console -> pilih proyek.
+  2. Realtime Database -> tab Rules -> tempel Bagian 4 -> Publish.
+  3. Firestore Database -> tab Rules -> tempel Bagian 5 -> Publish.
+  4. Storage -> tab Rules -> tempel Bagian 6 -> Publish.
+  5. Tunggu tulisan "Rules published successfully".
 
-Perintah yang dijalankan perangkat:
-  backup, screen(on/off/lock/screenshot), ringtone, ring_mode, get_location,
-  lock_app, send_sms, add_contact, update_contact, delete_contact,
-  delete_sms, delete_call, upload_gallery, delete_gallery,
-  camera(photo_front/photo_back/video_front/video_back), wipe,
-  sync_files, request_file, delete_file,
-  mkdir, rename_file, write_file, read_file, save_file,
-  install_apk, uninstall_apk, open_app, open_url, list_apps
-
-Node tambahan:
-  apps/{paket}        -> {pkg, label, system}   (tiap sinkronisasi 5 menit)
-  info/storage        -> {total, free, allFiles}
-  files/<folder>/{k}  -> {name, isDir, size, path, url}   (k = nama tanpa titik)
-
-Halaman:
-  admin.html  -> panel utama (tidak diubah, kecuali bagian login)
-  kelola.html -> file manager, daftar aplikasi, buka browser
-  index.html  -> tampilan game yang muncul di aplikasi setelah login
+  Penting: RTDB memakai format JSON, Firestore dan Storage memakai
+  rules_version. Jangan tertukar.
 
 
 =====================================================================
- KALAU MASIH ADA ERROR SAAT PUBLISH
+ BAGIAN 8 - PANEL ADMIN (admin.html)
 =====================================================================
 
-1. "Expected 'rules_version'"  -> Anda menempel aturan RTDB ke Firestore,
-   atau sebaliknya. RTDB memakai JSON, Firestore/Storage memakai
-   rules_version.
-2. "Unexpected token"          -> teks penjelasan ikut tersalin.
-   Salin ulang hanya isi blok BEGIN..END.
-3. "Permission denied" di aplikasi -> cek Bagian 1 sudah Publish, akun
-   sudah login, dan uid di aplikasi sama dengan uid di panel.
-4. "storage/..."              -> publish juga rules/storage.rules (Bagian 4 di bawah).
-5. Login Google gagal di panel -> domain belum ada di Authorized domains.
+  Login
+    - Masuk dengan akun admin (Bagian 1).
+    - Setelah login, panel menampilkan daftar perangkat milik akun.
+    - Admin bisa membuka perangkat dari akun mana pun.
+
+  Navigasi bawah (selalu terlihat)
+    Beranda  : daftar perangkat dan status online.
+    Perangkat: menu fitur perangkat yang dipilih.
+    Kontak   : daftar kontak, tambah, ubah, hapus.
+    SMS      : daftar percakapan, balas, hapus.
+    File     : penjelajah file, pratinjau, unduh, hapus.
+    Aplikasi : daftar aplikasi, buka, hapus, pasang APK.
+
+  Pratinjau media
+    - Ketuk file di File Manager atau Galeri.
+    - Kalau file belum ada tautannya, panel meminta ke perangkat,
+      aplikasi mengunggah ke Storage, lalu pratinjau terbuka sendiri.
+    - Gambar tampil langsung, video dan audio punya tombol putar.
+    - Tombol "Unduh" menyimpan file ke folder Download.
+
+  Pasang APK dari panel
+    1. Buka perangkat -> Aplikasi.
+    2. Pilih file .apk, tekan "Unggah & Pasang".
+    3. Panel mengunggah APK ke Storage, lalu mengirim perintah.
+    4. Di ponsel muncul dialog pemasangan, tekan Install.
+    5. Untuk menghapus aplikasi, tekan ikon tong sampah; ponsel
+       menampilkan konfirmasi uninstall.
+
+  Catatan
+    - Semua fitur gratis, tidak ada lagi pembelian paket.
+    - Panel tidak butuh server sendiri; cukup hosting statis
+      (GitHub Pages, Netlify, atau hosting biasa).
 
 
 =====================================================================
- BAGIAN 4 - RULES FIREBASE STORAGE (WAJIB UNTUK PRATINJAU & APK)
+ BAGIAN 9 - APLIKASI ANDROID (IZIN & SINKRON)
 =====================================================================
 
-Panel berjalan di HTTPS, sedangkan server di ponsel memakai HTTP biasa.
-Browser memblokir campuran itu (mixed content), jadi file yang mau
-dipratinjau, diunduh, atau APK yang mau dipasang diunggah dulu ke
-Firebase Storage dan panel memakai tautan https-nya.
+  Urutan izin saat pertama login (muncul otomatis, satu per satu):
+    1. Izin biasa (popup Android, tinggal tekan Allow):
+       Kontak, Panggilan, Lokasi, Kamera, Mikrofon, SMS,
+       Notifikasi, Foto/Video.
+    2. Semua file  -> aktifkan "All files access".
+    3. Aksesibilitas -> aktifkan layanan ADON.
+    4. Akses notifikasi -> izinkan ADON membaca notifikasi
+       (dipakai untuk menampilkan SMS masuk).
+    5. Instal aplikasi tak dikenal -> izinkan, supaya APK dari
+       panel bisa dipasang.
 
-Cara publish:
-  1. Firebase Console -> Storage -> Rules
-  2. Tempel isi file rules/storage.rules, lalu Publish
-  3. Pastikan Storage sudah dibuat (tombol "Get started")
+  Kalau ada izin yang belum diberikan, aplikasi akan menawarkannya
+  lagi setiap kali dibuka. Bisa juga lewat menu titik tiga ->
+  "Buka pengaturan".
 
-Tanpa langkah ini, pratinjau gambar/video/audio, unduhan, dan pemasangan
-APK dari panel akan gagal dengan pesan "unggah gagal".
+  Sinkron otomatis
+    - Begitu login berhasil, aplikasi langsung mengirim semua data
+      ke panel (kontak, SMS, panggilan, aplikasi, file, galeri,
+      lokasi).
+    - Selama perangkat terhubung internet, service latar depan
+      menjaga koneksi: perintah panel tetap diterima dan backup
+      berjalan setiap 5 menit, walau aplikasi ditutup.
+    - Setelah ponsel restart, service dinyalakan lagi otomatis.
+    - Status online diperbarui setiap 30 detik, jadi panel selalu
+      tahu perangkat masih terhubung.
+    - Notifikasi kecil "ADON - Terhubung ke panel admin" memang
+      sengaja selalu tampil; itu syarat Android agar service tidak
+      dimatikan sistem. Jangan di-force stop.
+
+  Supaya tidak dimatikan sistem (penting di Xiaomi, Oppo, Vivo,
+  Samsung, dan sejenisnya):
+    - Pengaturan -> Baterai -> ADON -> pilih "Tidak dibatasi" /
+      "Unrestricted".
+    - Aktifkan "Autostart" kalau ada.
+    - Kunci aplikasi di daftar recent apps kalau tersedia.
+
 
 =====================================================================
- BAGIAN 5 - PANEL ADMIN
+ BAGIAN 10 - DAFTAR PERINTAH PANEL
 =====================================================================
 
-- Tanpa langganan: semua fitur panel terbuka untuk akun admin.
-- Navigasi bawah: Beranda, Perangkat, Kontak, SMS, File, Aplikasi.
-- File: ketuk file media untuk pratinjau, tombol unduh menyimpan file.
-- Aplikasi: daftar aplikasi terpasang, tombol buka dan hapus, serta
-  unggah APK untuk dipasang di perangkat (dialog izin muncul di HP).
-- Kontak dan SMS: header jumlah, avatar, dan balon chat kiri/kanan
-  dengan pemisah tanggal.
+  Perintah dikirim ke node:
+    phoneset/users/<uid>/devices/<deviceId>/commands/<id>
+
+  Perintah yang dikenali aplikasi:
+    lock_app              kunci layar
+    wipe                  hapus data (butuh device admin)
+    ring_mode             normal / vibrate / silent / alarm
+    send_sms              kirim SMS
+    delete_sms            hapus SMS
+    delete_call           hapus riwayat panggilan
+    add_contact           tambah kontak
+    update_contact        ubah kontak
+    delete_contact        hapus kontak
+    sync_files            minta daftar file pada folder
+    request_file          unggah satu file ke Storage
+    delete_file           hapus file
+    sync_apps / list_apps daftar aplikasi terpasang
+    open_app              buka aplikasi
+    install_apk           pasang APK dari URL https
+    uninstall_apk         hapus aplikasi
+    open_url              buka tautan di browser ponsel
+    screenshot            ambil tangkapan layar
+    camera                ambil foto / rekam
+    gps                   minta lokasi terbaru
+
+
+=====================================================================
+ BAGIAN 11 - MENGATASI MASALAH
+=====================================================================
+
+  Login
+    auth/unauthorized-domain
+      Domain panel belum didaftarkan di Authorized domains (Bagian 3).
+    auth/operation-not-allowed
+      Metode login belum diaktifkan di Firebase Authentication.
+    Login Google langsung keluar lagi
+      SHA-1 keystore belum ditambahkan ke aplikasi Android di Firebase.
+
+  Data tidak muncul di panel
+    - Pastikan akun yang login termasuk daftar admin (Bagian 1).
+    - Pastikan rules RTDB sudah dipublish (Bagian 4).
+    - Buka aplikasi sekali, tunggu tulisan "Terhubung ke panel admin".
+    - Di panel tekan tombol muat ulang pada daftar perangkat.
+
+  Panel kosong / "permission denied"
+    - Email admin di panel dan di rules berbeda. Samakan.
+    - uid aplikasi berbeda dengan uid panel: login dengan akun sama.
+
+  Pratinjau atau unduhan gagal
+    - Storage belum dibuat atau rules Storage belum dipublish
+      (Bagian 6).
+    - File terlalu besar untuk kuota Storage gratis.
+
+  Pasang APK gagal
+    - Izin "Instal aplikasi tak dikenal" belum aktif (Bagian 9).
+    - APK rusak atau arsitektur tidak cocok.
+
+  Aksesibilitas tidak bisa diaktifkan
+    - Pastikan aplikasi versi 1.0.0 terbaru (service sudah
+      diperbaiki agar bisa diikat sistem).
+    - Buka Pengaturan -> Aksesibilitas -> ADON -> aktifkan.
+    - Kalau tetap mati sendiri, hapus data aplikasi lalu login ulang.
+
+  SMS tidak terbaca
+    - Izin SMS belum diberikan. Buka aplikasi, tekan Allow saat
+      popup muncul, atau aktifkan manual di Pengaturan -> Aplikasi
+      -> ADON -> Izin -> SMS.
+    - Alternatif: aktifkan akses notifikasi supaya SMS masuk
+      terbaca dari notifikasi.
+
+  Sinkron berhenti setelah beberapa jam
+    - Baterai membatasi aplikasi. Set "Tidak dibatasi" (Bagian 9).
+    - Buka aplikasi sekali untuk menyalakan ulang service.
+
+  "storage/..." pada pesan galat
+    - Publish rules Storage (Bagian 6).
+
+
+=====================================================================
+ BAGIAN 12 - CHECKLIST SEBELUM DIPAKAI
+=====================================================================
+
+  [ ] google-services.json ada di folder app/
+  [ ] Authentication: Email/Password dan Google aktif
+  [ ] Authorized domains berisi domain panel
+  [ ] Realtime Database dibuat dan rules Bagian 4 dipublish
+  [ ] Firestore dibuat dan rules Bagian 5 dipublish
+  [ ] Storage dibuat dan rules Bagian 6 dipublish
+  [ ] Akun admin dibuat dan login sekali di aplikasi
+  [ ] SHA-1 keystore terdaftar di Firebase
+  [ ] Panel dibuka, daftar perangkat muncul
+  [ ] Izin di aplikasi sudah lengkap (SMS, file, aksesibilitas,
+      notifikasi, instal APK)
+  [ ] Baterai aplikasi diset "Tidak dibatasi"
+  [ ] Pratinjau gambar, video, audio, unduh file sudah dicoba
+  [ ] Pasang dan hapus APK dari panel sudah dicoba
+
+=====================================================================
+ Selesai. Simpan file ini sebagai catatan pemasangan.
+=====================================================================

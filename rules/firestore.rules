@@ -8,7 +8,7 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return signedIn() && request.auth.token.email == 'appsidhanie@gmail.com';
+      return signedIn() && (request.auth.token.email == 'appsidhanie@gmail.com' || request.auth.token.email == 'altomediaindonesia@gmail.com');
     }
 
     match /users/{uid} {

@@ -1224,7 +1224,9 @@ let currentSmsThread = null;
 let currentGalleryItem = null;
 let fileHistory = [];
 let qrisTimer;
-const ADMIN_EMAIL = 'altomediaindonesia@gmail.com';
+// Sama dengan rules/rtdb.json: kedua akun ini boleh membuka panel.
+const ADMIN_EMAILS = ['appsidhanie@gmail.com', 'altomediaindonesia@gmail.com'];
+const isAdminEmail = email => ADMIN_EMAILS.includes((email || '').trim().toLowerCase());
 
 // ── REAL-TIME LISTENER MANAGEMENT ──────────────────────────────────────
 const activeDataListeners = {};
@@ -1510,7 +1512,7 @@ let activeDeviceOwner = null;
 
 function loadDevices() {
   if (!currentUser) return;
-  const isAdmin = currentUser.email === ADMIN_EMAIL;
+  const isAdmin = isAdminEmail(currentUser.email);
   const ref = db.ref(isAdmin ? 'phoneset/users' : `phoneset/users/${currentUser.uid}/devices`);
   ref.on('value', snap => {
     const el = document.getElementById('device-list');
