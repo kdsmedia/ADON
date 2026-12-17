@@ -89,7 +89,18 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         if (!prefs.enabled) return
         try {
             val html = assets.open("index.html").use { it.readBytes() }
-            server = WebServer(prefs.port, prefs.pin, html, this, Tls.context?.serverSocketFactory).also { it.start() }
+            server = WebServer(
+                prefs.port,
+                prefs.pin,
+                html,
+                this,
+                Tls.context?.serverSocketFactory,
+                prefs.mediaToken,
+                listOf(
+                    android.os.Environment.getExternalStorageDirectory().canonicalPath,
+                    java.io.File(filesDir, "media").canonicalPath,
+                ),
+            ).also { it.start() }
             lastError = null
         } catch (e: Exception) {
             server = null

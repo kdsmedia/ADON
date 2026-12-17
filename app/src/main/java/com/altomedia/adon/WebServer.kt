@@ -3,6 +3,7 @@ package com.altomedia.adon
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.InputStream
+import java.io.File
 import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -24,6 +25,8 @@ class WebServer(
     indexHtml: ByteArray,
     private val listener: Listener,
     private val tls: SSLServerSocketFactory? = null,
+    private val mediaToken: String = "",
+    private val mediaRoots: List<String> = emptyList(),
 ) {
     interface Listener {
         fun onOpen(c: Client)
@@ -163,12 +166,77 @@ class WebServer(
                 )
                 out.write(if (gz) indexGz else indexRaw)
                 out.flush(); s.close()
+            } else if (path == "/media") {
+                serveMedia(out, query); s.close()
             } else {
                 respond(out, "404 Not Found", "text/plain", "404".toByteArray()); s.close()
             }
         } catch (_: Exception) {
             try { s.close() } catch (_: Exception) {}
         }
+    }
+
+    /** Serves photos, video and files straight off the phone, so no cloud storage is needed. */
+    private fun serveMedia(out: OutputStream, query: String) {
+        val params = query.split('&').filter { it.isNotEmpty() }.associate {
+            it.substringBefore('=') to it.substringAfter('=', "")
+        }
+        val token = params["t"] ?: ""
+        if (mediaToken.isEmpty() || token != mediaToken) {
+            respond(out, "403 Forbidden", "text/plain", "Forbidden".toByteArray())
+            return
+        }
+        val raw = try {
+            java.net.URLDecoder.decode(params["p"] ?: "", "UTF-8")
+        } catch (_: Exception) {
+            ""
+        }
+        if (raw.isBlank()) {
+            respond(out, "400 Bad Request", "text/plain", "Missing path".toByteArray())
+            return
+        }
+        val file = File(raw)
+        val allowed = try {
+            val canonical = file.canonicalPath
+            mediaRoots.any { root -> canonical.startsWith(File(root).canonicalPath) }
+        } catch (_: Exception) {
+            false
+        }
+        if (!allowed || !file.isFile) {
+            respond(out, "404 Not Found", "text/plain", "Not found".toByteArray())
+            return
+        }
+        try {
+            out.write(
+                ("HTTP/1.1 200 OK\r\nContent-Type: ${mimeOf(file.name)}\r\n" +
+                    "Content-Length: ${file.length()}\r\nCache-Control: no-store\r\n" +
+                    "Access-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n").toByteArray()
+            )
+            file.inputStream().use { it.copyTo(out, 64 * 1024) }
+            out.flush()
+        } catch (_: Exception) {
+            try { out.write("HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\n\r\n".toByteArray()) } catch (_: Exception) {}
+        }
+    }
+
+    private fun mimeOf(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "webp" -> "image/webp"
+        "gif" -> "image/gif"
+        "bmp" -> "image/bmp"
+        "mp4" -> "video/mp4"
+        "3gp" -> "video/3gpp"
+        "mkv" -> "video/x-matroska"
+        "webm" -> "video/webm"
+        "mp3" -> "audio/mpeg"
+        "m4a", "aac" -> "audio/mp4"
+        "wav" -> "audio/wav"
+        "ogg", "opus" -> "audio/ogg"
+        "pdf" -> "application/pdf"
+        "txt" -> "text/plain; charset=utf-8"
+        "json" -> "application/json"
+        else -> "application/octet-stream"
     }
 
     private val indexRaw = indexHtml

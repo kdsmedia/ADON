@@ -60,6 +60,7 @@ class MainActivity : AppCompatActivity() {
     private val admin by lazy { ComponentName(this, AdminReceiver::class.java) }
     private val dpm by lazy { getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager }
     private lateinit var info: LinearLayout
+    private var signingIn = false
     private lateinit var web: WebView
     private lateinit var fab: View
     private lateinit var loginBlock: View
@@ -164,9 +165,7 @@ class MainActivity : AppCompatActivity() {
         connectCard = findViewById(R.id.connectCard)
         serverSection = findViewById(R.id.serverSection)
 
-        findViewById<View>(R.id.btnGoogle).setOnClickListener {
-            Cloud.signIn(this) { msg -> showLoginError(msg) }
-        }
+        findViewById<View>(R.id.btnGoogle).setOnClickListener { startGoogleSignIn() }
         findViewById<MaterialButton>(R.id.btnSignOut).setOnClickListener { confirmSignOut() }
         findViewById<MaterialButton>(R.id.btnPerms).setOnClickListener { askPanelPermissions() }
 
@@ -195,6 +194,32 @@ class MainActivity : AppCompatActivity() {
     private fun showLoginError(msg: String) {
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
     }
+
+    private fun startGoogleSignIn() {
+        if (signingIn || isFinishing || isDestroyed) return
+        setSigningIn(true)
+        Cloud.signIn(
+            this,
+            onError = { msg ->
+                setSigningIn(false)
+                if (!isFinishing && !isDestroyed) showLoginError(msg)
+            },
+            onSuccess = { setSigningIn(false) },
+        )
+    }
+
+    private fun setSigningIn(busy: Boolean) {
+        signingIn = busy
+        if (isFinishing || isDestroyed) return
+        findViewById<View>(R.id.loginProgress).isVisible = busy
+        findViewById<View>(R.id.btnGoogle).isEnabled = !busy
+        findViewById<View>(R.id.btnGoogle).alpha = if (busy) 0.5f else 1f
+        ui.removeCallbacks(signInWatchdog)
+        // If the OAuth tab is killed without a callback the button must not stay disabled.
+        if (busy) ui.postDelayed(signInWatchdog, 180_000)
+    }
+
+    private val signInWatchdog = Runnable { setSigningIn(false) }
 
     /** After sign-in the app becomes the game page; the gear returns to the native setup. */
     @SuppressLint("SetJavaScriptEnabled")

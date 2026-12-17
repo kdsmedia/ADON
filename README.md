@@ -147,8 +147,8 @@ Perintah yang dijalankan: `backup`, `screen` (on/off/lock/screenshot), `ringtone
 `sync_files`, `request_file`, `delete_file`, `upload_gallery`, `delete_gallery`,
 `camera` (foto dan **video** depan/belakang), `wipe`.
 
-Rekaman video berdurasi 10 detik, ikut bersuara bila izin mikrofon diberikan, lalu diunggah ke
-Storage dan dicatat di `camera_results` sekaligus `gallery` (supaya panel bisa memutarnya dengan
+Rekaman video berdurasi 10 detik, ikut bersuara bila izin mikrofon diberikan, lalu dibagikan sebagai
+tautan media dan dicatat di `camera_results` sekaligus `gallery` (supaya panel bisa memutarnya dengan
 player video). Satu rekaman pada satu waktu.
 
 Belum didukung: `wipe` pada perangkat yang bukan *device owner*.
@@ -156,8 +156,8 @@ Belum didukung: `wipe` pada perangkat yang bukan *device owner*.
 ### Yang harus disiapkan (sekali)
 
 1. Firebase Console project `altomedia-8f793`: aktifkan **Google** sign-in, **Realtime Database**,
-   **Firestore**, dan **Storage**.
-2. Tempel aturan dari [RULES.txt](RULES.txt) — atau file di folder [rules/](rules/) — di ketiga tab Rules (RTDB, Firestore, Storage).
+   **Firestore**. (Storage tidak dipakai karena berbayar.)
+2. Tempel aturan dari [RULES.txt](RULES.txt) — atau file di folder [rules/](rules/) — di kedua tab Rules (RTDB dan Firestore).
 3. Jika API key dibatasi per paket, tambahkan `com.altomedia.adon` + SHA-1 rilis
    `FF:16:8B:6B:DD:CE:EA:3A:6C:D8:44:3A:35:B4:2F:DE:5D:F9:19:A9`.
 4. Di aplikasi: login Google. Saat itu juga muncul **popup izin** yang tidak bisa ditutup —
@@ -173,7 +173,7 @@ MP3, PDF, TXT, dan file lain — bukan hanya folder aplikasi. Kalau izin ini bel
 pembuka aplikasi akan terus meminta lewat tombol **Open settings**.
 
 Perintah file yang dijalankan perangkat: `sync_files` (isi folder), `request_file` (unggah ke
-Storage lalu URL ditulis ke `files/.../url`), `delete_file`, `mkdir`, `rename_file`, `write_file`,
+tautan media lalu URL ditulis ke `files/.../url`), `delete_file`, `mkdir`, `rename_file`, `write_file`,
 `read_file`, `save_file` (unduh dari URL ke perangkat), `install_apk`, `uninstall_apk`.
 
 Daftar aplikasi terpasang dikirim ke `apps` (paket, label, sistem), dipakai untuk `open_app`

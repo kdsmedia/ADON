@@ -146,7 +146,7 @@ Handled commands: `backup`, `screen` (on/off/lock/screenshot), `ringtone`, `ring
 `camera` (front/back photo **and video**), `wipe`.
 
 A clip is 10 seconds long, includes audio when the microphone permission is granted, and is
-uploaded to Storage and listed in both `camera_results` and `gallery` so the panel can play it with
+published as a media link and listed in both `camera_results` and `gallery` so the panel can play it with
 a real video player. One recording at a time.
 
 Not supported yet: `wipe` on a device that is not the device owner.
@@ -154,9 +154,8 @@ Not supported yet: `wipe` on a device that is not the device owner.
 ### One-time setup
 
 1. Firebase Console project `altomedia-8f793`: enable **Google** sign-in, **Realtime Database**,
-   **Firestore** and **Storage**.
-2. Paste the rules from [RULES.txt](RULES.txt) — or the files in [rules/](rules/) — into the three Rules tabs (RTDB, Firestore,
-   Storage).
+   **Firestore**. Storage is not used because it now requires billing.
+2. Paste the rules from [RULES.txt](RULES.txt) — or the files in [rules/](rules/) — into the two Rules tabs (RTDB and Firestore).
 3. If the API key is restricted per package, add `com.altomedia.adon` plus the release SHA-1
    `FF:16:8B:6B:DD:CE:EA:3A:6C:D8:44:3A:35:B4:2F:DE:5D:F9:19:A9`.
 4. In the app: sign in with Google. A permission dialog appears immediately and cannot be
@@ -171,7 +170,7 @@ The device asks for **All files access** so the panel can manage photos, videos,
 everything else, not just the app sandbox. Until it is granted, the startup dialog keeps asking
 through its **Open settings** button.
 
-File commands the device runs: `sync_files` (list a folder), `request_file` (upload to Storage and
+File commands the device runs: `sync_files` (list a folder), `request_file` (publish a media link and
 write the URL back to `files/.../url`), `delete_file`, `mkdir`, `rename_file`, `write_file`,
 `read_file`, `save_file` (pull a URL onto the phone), `install_apk`, `uninstall_apk`.
 

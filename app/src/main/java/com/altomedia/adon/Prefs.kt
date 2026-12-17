@@ -20,6 +20,12 @@ class Prefs(ctx: Context) {
     val pin: String
         get() = sp.getString("pin", null) ?: newPin()
 
+    /** Stable random token so media links work without exposing the PIN. */
+    val mediaToken: String
+        get() = sp.getString("media_token", null) ?: buildString {
+            repeat(32) { append("0123456789abcdef"[Random.nextInt(16)]) }
+        }.also { sp.edit { putString("media_token", it) } }
+
     fun newPin(): String {
         val p = Random.nextInt(100000, 1000000).toString()
         sp.edit { putString("pin", p) }

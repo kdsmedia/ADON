@@ -5,7 +5,6 @@ import android.util.Log
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.database.FirebaseDatabase
-import com.google.firebase.storage.FirebaseStorage
 
 /**
  * The app and the web panel share one Firebase project, so a signed-in device and the panel user
@@ -23,7 +22,6 @@ object Firebase {
     private const val APP_ID = "1:327513974065:android:d5be38ffef1bbd3f91bc10"
     private const val SENDER_ID = "327513974065"
     const val DATABASE_URL = "https://altomedia-8f793-default-rtdb.asia-southeast1.firebasedatabase.app"
-    private const val BUCKET = "altomedia-8f793.firebasestorage.app"
 
     @Volatile
     private var ready = false
@@ -42,7 +40,6 @@ object Firebase {
                         .setApplicationId(APP_ID)
                         .setProjectId(PROJECT)
                         .setGcmSenderId(SENDER_ID)
-                        .setStorageBucket(BUCKET)
                         .setDatabaseUrl(DATABASE_URL)
                         .build(),
                 )
@@ -65,13 +62,4 @@ object Firebase {
         }
     }
 
-    fun storage(ctx: Context): FirebaseStorage? {
-        if (!init(ctx)) return null
-        return try {
-            FirebaseStorage.getInstance()
-        } catch (e: Exception) {
-            Log.e(TAG, "Storage unavailable", e)
-            null
-        }
-    }
 }

@@ -114,7 +114,6 @@
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-storage-compat.js"></script>
 <script>
 const firebaseConfig = {
   apiKey: "AIzaSyDGmV5ZIVsR38zyLCQ6dbtP1Fw9dV36qRk",
@@ -129,7 +128,6 @@ const firebaseConfig = {
 firebase.initializeApp(firebaseConfig);
 const auth = firebase.auth();
 const db = firebase.database();
-const storage = firebase.storage();
 
 let uid = null;
 let deviceId = null;
@@ -336,14 +334,23 @@ $('btnUpload').onclick = () => $('upload').click();
 $('upload').onchange = async e => {
   const file = e.target.files[0];
   if (!file || !deviceId) return;
-  log('Mengunggah ' + file.name + '…');
+  // Files travel through the database command, so keep them small; bigger ones go via the LAN panel.
+  if (file.size > 3 * 1024 * 1024) {
+    log('Maksimal 3 MB per file lewat halaman ini');
+    e.target.value = '';
+    return;
+  }
+  log('Mengirim ' + file.name + '…');
   try {
-    const ref = storage.ref(`phoneset/${uid}/uploads/${Date.now()}_${file.name}`);
-    await ref.put(file);
-    const url = await ref.getDownloadURL();
-    log(await run('save_file', { path, name: file.name, url }, 60000) || 'Perangkat tidak menjawab');
+    const dataUrl = await new Promise((res, rej) => {
+      const r = new FileReader();
+      r.onload = () => res(r.result);
+      r.onerror = () => rej(new Error('gagal membaca file'));
+      r.readAsDataURL(file);
+    });
+    log(await run('save_file', { path, name: file.name, url: dataUrl }, 60000) || 'Perangkat tidak menjawab');
   } catch (err) {
-    log('Gagal mengunggah: ' + err.message);
+    log('Gagal mengirim: ' + err.message);
   }
   e.target.value = '';
 };

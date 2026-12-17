@@ -64,23 +64,40 @@ object Cloud {
     val email: String? get() = user?.email
     val isAdmin: Boolean get() = Auth.isAdmin(email)
 
-    fun signIn(activity: Activity, onError: (String) -> Unit) {
+    fun signIn(activity: Activity, onError: (String) -> Unit, onSuccess: () -> Unit = {}) {
         if (!Firebase.init(activity)) {
             onError("Firebase tidak bisa diinisialisasi")
             return
         }
         val a = auth ?: run { onError("Firebase Auth tidak tersedia"); return }
+        if (!hasNetwork(activity)) {
+            onError("Tidak ada koneksi internet")
+            return
+        }
         try {
             // The provider flow runs the same OAuth page the web panel uses, so no Android
             // OAuth client id is needed in the app.
             val provider = OAuthProvider.newBuilder("google.com")
+                .setScopes(listOf("email", "profile"))
                 .addCustomParameter("prompt", "select_account")
                 .build()
             a.startActivityForSignInWithProvider(activity, provider)
+                .addOnSuccessListener { onSuccess() }
                 .addOnFailureListener { e -> onError(signInMessage(e)) }
         } catch (e: Exception) {
             onError(signInMessage(e))
         }
+    }
+
+    /** A failed OAuth tab looks like a hang, so check connectivity before opening it. */
+    private fun hasNetwork(ctx: Context): Boolean = try {
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+            ?: return true
+        val net = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(net) ?: return false
+        caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    } catch (e: Exception) {
+        true
     }
 
     fun signOut(ctx: Context) {
@@ -88,10 +105,25 @@ object Cloud {
         auth?.signOut()
     }
 
-    private fun signInMessage(e: Exception): String = when {
-        e is FirebaseNetworkException -> "Tidak ada koneksi internet"
-        e.message?.contains("10") == true -> "Login Google belum aktif di Firebase Console"
-        else -> e.message ?: "Login gagal"
+    private fun signInMessage(e: Exception): String {
+        val code = (e as? com.google.firebase.auth.FirebaseAuthException)?.errorCode ?: ""
+        val raw = e.message ?: ""
+        return when {
+            e is FirebaseNetworkException || code.contains("NETWORK") -> "Tidak ada koneksi internet"
+            code.contains("WEB_CONTEXT_CANCELED") || raw.contains("canceled", true) -> "Login dibatalkan"
+            code.contains("WEB_CONTEXT_ALREADY_PRESENTED") -> "Jendela login masih terbuka"
+            code.contains("OPERATION_NOT_ALLOWED") -> "Login Google belum diaktifkan di Firebase Console"
+            code.contains("APP_NOT_AUTHORIZED") -> "Aplikasi belum diizinkan memakai login Google"
+            code.contains("INVALID_CREDENTIAL") || code.contains("INVALID_IDP_RESPONSE") ->
+                "Akun Google tidak valid, coba akun lain"
+            code.contains("ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL") ->
+                "Email ini sudah terdaftar dengan metode login lain"
+            code.contains("USER_DISABLED") -> "Akun ini dinonaktifkan"
+            code.contains("TOO_MANY_REQUESTS") -> "Terlalu banyak percobaan, coba lagi nanti"
+            code.contains("API_NOT_AVAILABLE") -> "Google Play Services tidak tersedia di perangkat ini"
+            raw.isNotBlank() -> raw
+            else -> "Login gagal"
+        }
     }
 
     /** Publishes this device to the registry; throttled so the 2 s UI tick cannot spam Firestore. */

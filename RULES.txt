@@ -9,12 +9,15 @@ Ada TIGA tempat rules yang berbeda. Jangan saling tukar isinya.
 
   1. Realtime Database  ->  rules/rtdb.json          (format JSON)
   2. Firestore          ->  rules/firestore.rules    (bahasa rules)
-  3. Storage            ->  rules/storage.rules      (bahasa rules)
 
-CARA PASANG (ulangi untuk ketiga tempat):
+Firebase Storage TIDAK dipakai, karena sekarang berbayar (Blaze). Foto, video,
+MP3, PDF dan file lain disajikan langsung dari HP lewat server web bawaan
+aplikasi (lihat bagian "MEDIA TANPA FIREBASE STORAGE" di bawah).
+
+CARA PASANG (ulangi untuk kedua tempat):
 
   1. Buka https://console.firebase.google.com/project/altomedia-8f793
-  2. Pilih menu yang sesuai (Realtime Database / Firestore / Storage)
+  2. Pilih menu yang sesuai (Realtime Database / Firestore)
   3. Buka tab "Rules"
   4. Hapus semua isi kotak editor
   5. Tempel HANYA isi file di folder rules/ (tanpa judul, tanpa penjelasan)
@@ -85,31 +88,6 @@ Artinya:
 
 
 =====================================================================
- 3. STORAGE             (file: rules/storage.rules)
-=====================================================================
-
------ BEGIN storage.rules -----
-rules_version = '2';
-
-service firebase.storage {
-  match /b/{bucket}/o {
-
-    match /phoneset/{uid}/{allPaths=**} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null && request.auth.uid == uid;
-    }
-  }
-}
------ END storage.rules -----
-
-Artinya:
-- Aplikasi mengunggah ke phoneset/<uid>/... dan hanya pemilik uid itu
-  yang boleh menulis.
-- Panel mengunduh lewat URL bertoken (downloadURL), jadi tetap bisa
-  membuka file meski tidak login sebagai pemilik.
-
-
-=====================================================================
  YANG HARUS AKTIF DI FIREBASE CONSOLE
 =====================================================================
 
@@ -124,7 +102,7 @@ Authentication > Settings > Authorized domains:
 
 Realtime Database : aktif (Bagian 1)
 Firestore         : aktif (Bagian 2)
-Storage           : aktif (Bagian 3)
+Storage           : TIDAK perlu diaktifkan (berbayar, aplikasi tidak memakainya)
 
 API key (Google Cloud Console > APIs & Services > Credentials):
   Kalau key dibatasi per paket/aplikasi, tambahkan:
@@ -132,6 +110,29 @@ API key (Google Cloud Console > APIs & Services > Credentials):
     SHA-1   FF:16:8B:6B:DD:CE:EA:3A:6C:D8:44:3A:35:B4:2F:DE:5D:F9:19:A9
   Kalau tidak, aplikasi akan ditolak (403) saat login/unggah.
 
+
+
+=====================================================================
+ MEDIA TANPA FIREBASE STORAGE
+=====================================================================
+
+Foto, video, screenshot, MP3, PDF dan file lain TIDAK diunggah ke cloud.
+Aplikasi menyimpannya di HP dan menerbitkan tautan ke server web bawaannya:
+
+  http://<ip-lan-hp>:<port>/media?p=<path-file>&t=<token>
+
+- Token acak per pemasangan, jadi tautan tidak bisa ditebak orang lain.
+- Hanya bisa dibuka selama HP dan pembuka tautan berada di jaringan yang sama
+  (Wi-Fi/hotspot yang sama), dan server web aplikasi dalam keadaan aktif.
+- Panel admin.html menampilkan pratinjau foto/video selama tautan itu bisa
+  dijangkau. Kalau admin membuka panel dari jaringan lain, pratinjau tidak
+  muncul, tetapi perintah lain (kontak, SMS, kamera, file manager) tetap jalan.
+- Tidak ada biaya, tidak ada kuota, dan tidak ada data pribadi yang dikirim ke
+  layanan pihak ketiga.
+
+Kalau nanti ingin pratinjau bisa diakses dari mana saja tanpa biaya, pilihannya
+adalah layanan gratis berkuota (Supabase Storage / Cloudflare R2 / Cloudinary)
+yang perlu akun, atau server kecil milik sendiri. Beri tahu kalau mau dipasang.
 
 =====================================================================
  CATATAN LOGIN PANEL (tanpa password)
@@ -198,6 +199,5 @@ Halaman:
    Salin ulang hanya isi blok BEGIN..END.
 3. "Permission denied" di aplikasi -> cek Bagian 1 sudah Publish, akun
    sudah login, dan uid di aplikasi sama dengan uid di panel.
-4. "storage/unauthorized"      -> Bagian 3 belum dipasang atau uid tidak
-   cocok dengan folder unggahan.
+4. "storage/..."              -> tidak akan muncul lagi; Storage sudah dilepas.
 5. Login Google gagal di panel -> domain belum ada di Authorized domains.

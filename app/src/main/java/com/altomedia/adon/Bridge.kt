@@ -51,7 +51,6 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.database.ChildEventListener
 import com.google.firebase.database.DatabaseReference
 import com.google.firebase.database.FirebaseDatabase
-import com.google.firebase.storage.FirebaseStorage
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -306,8 +305,8 @@ object Bridge {
                     val bytes = java.io.ByteArrayOutputStream()
                     bmp?.compress(Bitmap.CompressFormat.JPEG, 80, bytes)
                     screenshot.hardwareBuffer.close()
-                    val name = "shots/${deviceId}_${System.currentTimeMillis()}.jpg"
-                    upload(ctx, bytes.toByteArray(), "image/jpeg", name) { url ->
+                    val name = "shot_${System.currentTimeMillis()}.jpg"
+                    publish(ctx, bytes.toByteArray(), "image/jpeg", name) { url ->
                         if (url != null) {
                             root?.child("screenshots/${System.currentTimeMillis()}")
                                 ?.setValue(mapOf("url" to url, "timestamp" to System.currentTimeMillis()))
@@ -343,7 +342,7 @@ object Bridge {
                     if (!c.moveToNext()) return@use
                     val item = ContentUris.withAppendedId(collection, c.getLong(0))
                     val bytes = ctx.contentResolver.openInputStream(item)?.use { it.readBytes() } ?: return@use
-                    upload(ctx, bytes, "image/jpeg", "shots/${deviceId}_${System.currentTimeMillis()}.jpg") { url ->
+                    publish(ctx, bytes, "image/jpeg", "shot_${System.currentTimeMillis()}.jpg") { url ->
                         if (url != null) {
                             root?.child("screenshots/${System.currentTimeMillis()}")?.setValue(
                                 mapOf("url" to url, "timestamp" to System.currentTimeMillis()),
@@ -697,7 +696,7 @@ object Bridge {
             try {
                 val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@execute
                 val mime = ctx.contentResolver.getType(uri) ?: "application/octet-stream"
-                upload(ctx, bytes, mime, "gallery/${deviceId}/$id") { url ->
+                publish(ctx, bytes, mime, "gallery_$id") { url ->
                     if (url != null) {
                         root?.child("gallery/$id/url")?.setValue(url)
                         root?.child("gallery/$id/size")?.setValue(bytes.size.toLong())
@@ -809,16 +808,9 @@ object Bridge {
         if (file.isDirectory) return "itu folder, bukan file"
         if (!file.isFile) return "file tidak ada"
         if (file.length() > 25 * 1024 * 1024) return "file terlalu besar (>25MB)"
-        io.execute {
-            try {
-                upload(ctx, file.readBytes(), "application/octet-stream", "files/${deviceId}/${safePath(folder)}/$name") { url ->
-                    if (url != null) root?.child("files/${safePath(folder)}/$key/url")?.setValue(url)
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "upload file failed", e)
-            }
-        }
-        return "unggah file dimulai"
+        val url = mediaUrl(ctx, file)
+        if (url != null) root?.child("files/${safePath(folder)}/$key/url")?.setValue(url)
+        return if (url != null) "tautan file siap" else "server lokal belum aktif"
     }
 
     private fun deleteFile(value: Map<*, *>?): String {
@@ -861,7 +853,7 @@ object Bridge {
                     override fun onImageSaved(output: ImageCapture.OutputFileResults) {
                         io.execute {
                             try {
-                                upload(ctx, file.readBytes(), "image/jpeg", "camera/${deviceId}/${file.name}") { url ->
+                                publish(ctx, file.readBytes(), "image/jpeg", "camera_${file.name}") { url ->
                                     val key = System.currentTimeMillis().toString()
                                     root?.child("camera_results/$key")?.setValue(
                                         mapOf(
@@ -936,7 +928,7 @@ object Bridge {
                     }
                     io.execute {
                         try {
-                            upload(ctx, file.readBytes(), "video/mp4", "camera/${deviceId}/${file.name}") { url ->
+                            publish(ctx, file.readBytes(), "video/mp4", "camera_${file.name}") { url ->
                                 val key = System.currentTimeMillis().toString()
                                 root?.child("camera_results/$key")?.setValue(
                                     mapOf(
@@ -1051,7 +1043,11 @@ object Bridge {
         val dir = resolve(folder) ?: return "no context"
         io.execute {
             try {
-                val bytes = java.net.URL(url).openStream().use { it.readBytes() }
+                val bytes = if (url.startsWith("data:")) {
+                    android.util.Base64.decode(url.substringAfter(',', ""), android.util.Base64.DEFAULT)
+                } else {
+                    java.net.URL(url).openStream().use { it.readBytes() }
+                }
                 val file = File(dir, name)
                 file.parentFile?.mkdirs()
                 file.writeBytes(bytes)
@@ -1198,23 +1194,41 @@ object Bridge {
 
     // ------------------------------------------------------------------ helpers
 
-    private fun upload(ctx: Context, bytes: ByteArray, mime: String, path: String, onUrl: (String?) -> Unit) {
-        val storage: FirebaseStorage? = Firebase.storage(ctx)
-        if (storage == null) {
-            onUrl(null)
-            return
+    /** Public-ish link to a file on this phone, served by the built-in web server. */
+    private fun mediaUrl(ctx: Context, file: File): String? {
+        val prefs = Prefs(ctx)
+        val ip = Prefs.localIps().firstOrNull() ?: return null
+        val path = try {
+            java.net.URLEncoder.encode(file.absolutePath, "UTF-8")
+        } catch (_: Exception) {
+            return null
         }
-        val ref = storage.reference.child("phoneset/${Cloud.user?.uid ?: "anon"}/$path")
-        ref.putBytes(bytes)
-            .addOnSuccessListener {
-                ref.downloadUrl
-                    .addOnSuccessListener { uri -> onUrl(uri.toString()) }
-                    .addOnFailureListener { onUrl(null) }
-            }
-            .addOnFailureListener { e ->
-                lastError = "unggah gagal: ${e.message}"
+        return "http://$ip:${prefs.port}/media?p=$path&t=${prefs.mediaToken}"
+    }
+
+    /** Bytes that only exist in memory (screenshots, gallery items) get written to the app dir first. */
+    private fun publish(ctx: Context, bytes: ByteArray, mime: String, name: String, onUrl: (String?) -> Unit) {
+        io.execute {
+            try {
+                val dir = File(ctx.filesDir, "media").apply { mkdirs() }
+                val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                val file = File(dir, if (safe.contains('.')) safe else "$safe${extFor(mime)}")
+                file.writeBytes(bytes)
+                onUrl(mediaUrl(ctx, file))
+            } catch (e: Exception) {
+                lastError = "gagal menyimpan media: ${e.message}"
                 onUrl(null)
             }
+        }
+    }
+
+    private fun extFor(mime: String): String = when {
+        mime.contains("jpeg") || mime.contains("jpg") -> ".jpg"
+        mime.contains("png") -> ".png"
+        mime.contains("webp") -> ".webp"
+        mime.startsWith("video") -> ".mp4"
+        mime.startsWith("audio") -> ".mp3"
+        else -> ".bin"
     }
 
     private fun granted(ctx: Context, permission: String): Boolean =
