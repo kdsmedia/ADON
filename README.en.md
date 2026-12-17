@@ -153,9 +153,9 @@ Not supported yet: `wipe` on a device that is not the device owner.
 
 ### One-time setup
 
-> **Single source of truth:** the Firebase project is written in `Firebase.kt` (and in `admin.html`
-> for the panel). `app/google-services.json` is reference only — the Google Services plugin is not
-> applied, so that file never decides which project the build uses.
+> **Single source of truth:** the Firebase project lives in `Firebase.kt` (app) and `admin.html`
+> (panel). This repository deliberately has no `google-services.json`, so a project belonging to
+> another product can never leak in.
 
 1. Firebase Console project `altomedia-8f793`: enable **Google** sign-in, **Realtime Database**,
    **Firestore**. Storage is not used because it now requires billing.

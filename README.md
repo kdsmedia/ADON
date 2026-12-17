@@ -155,9 +155,9 @@ Belum didukung: `wipe` pada perangkat yang bukan *device owner*.
 
 ### Yang harus disiapkan (sekali)
 
-> **Satu sumber kebenaran:** project Firebase aplikasi ditulis di `Firebase.kt` (dan di `admin.html`
-> untuk panel). File `app/google-services.json` hanya referensi — plugin Google Services tidak
-> dipasang, jadi file itu tidak ikut menentukan project saat build.
+> **Satu sumber kebenaran:** project Firebase ditulis di `Firebase.kt` (aplikasi) dan `admin.html`
+> (panel). Repo ini sengaja **tidak** memakai `google-services.json`, supaya project milik aplikasi
+> lain tidak ikut tercampur.
 
 1. Firebase Console project `altomedia-8f793`: aktifkan **Google** sign-in, **Realtime Database**,
    **Firestore**. (Storage tidak dipakai karena berbayar.)
