@@ -217,7 +217,12 @@ daftar aplikasi, info perangkat), plus info perangkat tiap 30 detik.
   admin juga melihat **Buka pengaturan** di menu yang sama.
 - **Ikon aplikasi**: kepala robot lucu — mata biru menyala, pipi merah muda, antena kuning — di
   atas gradasi ungu. Ada versi adaptive icon dan monochrome untuk tema ikon Android 13.
+- **Sepenuhnya di dalam APK**: halaman game tidak memanggil internet. Tailwind ada di
+  `tailwind.js` dan font Fredoka di `fonts/`, keduanya dibundel ke `assets/`. WebView memuat
+  `assets/home.html` lalu menjawab semua subresource lewat `shouldInterceptRequest`, jadi game
+  tetap tampil rapi saat HP offline atau CDN diblokir.
 - Kalau `index.html` diubah, salin ulang: `cp index.html app/src/main/assets/home.html`.
+  File statis baru (gambar, css, js) juga harus ada di `app/src/main/assets/`.
 
 ## Penggunaan
 

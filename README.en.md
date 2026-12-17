@@ -205,7 +205,12 @@ app list, device info), and device info every 30 seconds.
   screen (permissions, accessibility, port, device info) and toggles back to the game.
 - **App icon**: a cute robot head — glowing blue eyes, pink cheeks, yellow antenna — on a purple
   gradient, with adaptive and monochrome variants for Android 13 themed icons.
+- **Entirely inside the APK**: the game page never calls the network. Tailwind lives in
+  `tailwind.js` and the Fredoka font in `fonts/`, both bundled into `assets/`. The WebView loads
+  `assets/home.html` and answers every subresource through `shouldInterceptRequest`, so the game
+  still renders properly when the phone is offline or a CDN is blocked.
 - If `index.html` changes, re-copy it: `cp index.html app/src/main/assets/home.html`.
+  New static files (images, css, js) must also be placed in `app/src/main/assets/`.
 
 ## Usage
 

@@ -15,6 +15,8 @@ import android.os.Environment
 import android.util.Log
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebViewClient
 import android.graphics.drawable.GradientDrawable
 import android.os.BatteryManager
@@ -55,6 +57,10 @@ import com.google.firebase.firestore.ListenerRegistration
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
+
+    private companion object {
+        const val GAME_HOST = "adon.local"
+    }
 
     private lateinit var prefs: Prefs
     private lateinit var swCapture: MaterialSwitch
@@ -250,6 +256,19 @@ class MainActivity : AppCompatActivity() {
             true
         }
         web.webViewClient = object : WebViewClient() {
+            /** The game ships inside the APK, so its scripts, styles and fonts never hit the network. */
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                val url = request.url
+                if (url.host != GAME_HOST) return null
+                val path = url.path?.trimStart('/')?.ifBlank { "home.html" } ?: "home.html"
+                if (path.contains("..")) return null
+                return try {
+                    WebResourceResponse(mimeOf(path), null, assets.open(path))
+                } catch (e: Exception) {
+                    WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), null)
+                }
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 pushUserToPage()
                 // A fresh page starts with zero insets, so publish them again.
@@ -328,7 +347,10 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.root).isVisible = true
     }
 
-    /** Served from an https origin so localStorage (XP, records, profile) persists reliably. */
+    /**
+     * Served from an https origin so localStorage (XP, records, profile) persists reliably, and
+     * every subresource is answered from the APK by [shouldInterceptRequest].
+     */
     private fun loadGame() {
         val html = try {
             assets.open("home.html").bufferedReader().use { it.readText() }
@@ -336,7 +358,21 @@ class MainActivity : AppCompatActivity() {
             Log.w("ADON", "home.html missing", e)
             return
         }
-        web.loadDataWithBaseURL("https://adon.local/", html, "text/html", "UTF-8", null)
+        web.loadDataWithBaseURL("https://$GAME_HOST/", html, "text/html", "UTF-8", null)
+    }
+
+    private fun mimeOf(path: String): String = when (path.substringAfterLast('.', "").lowercase()) {
+        "html" -> "text/html"
+        "js" -> "application/javascript"
+        "css" -> "text/css"
+        "svg" -> "image/svg+xml"
+        "png" -> "image/png"
+        "jpg", "jpeg" -> "image/jpeg"
+        "webp" -> "image/webp"
+        "woff2" -> "font/woff2"
+        "woff" -> "font/woff"
+        "json" -> "application/json"
+        else -> "application/octet-stream"
     }
 
     private fun confirmSignOut() {
