@@ -163,7 +163,10 @@ Not supported yet: `wipe` on a device that is not the device owner.
    the whole file is safe:
    - Realtime Database -> [RULES.txt](RULES.txt)
    - Firestore -> [rules/firestore.rules](rules/firestore.rules)
-   - Storage -> [rules/storage.rules](rules/storage.rules)
+
+   Storage is not needed. Previews and downloads travel through Realtime Database as data URLs
+   (photos are shrunk first, 5 MB per file at most), and APKs from the panel use the same path, so
+   every feature works on the free plan without a credit card.
 3. If the API key is restricted per package, add `com.altomedia.adon` plus the release SHA-1
    `FF:16:8B:6B:DD:CE:EA:3A:6C:D8:44:3A:35:B4:2F:DE:5D:F9:19:A9`.
 4. In the app: sign in with Google. A permission dialog appears immediately and cannot be

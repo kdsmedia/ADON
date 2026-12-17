@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.StatFs
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.hardware.display.DisplayManager
 import android.media.AudioManager
 import android.media.Ringtone
@@ -26,8 +27,10 @@ import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.Settings
 import android.telephony.SmsManager
+import android.util.Base64
 import android.util.Log
 import android.view.Display
+import androidx.core.graphics.scale
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -51,8 +54,7 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.database.ChildEventListener
 import com.google.firebase.database.DatabaseReference
 import com.google.firebase.database.FirebaseDatabase
-import com.google.firebase.storage.FirebaseStorage
-import com.google.firebase.storage.StorageMetadata
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -71,6 +73,10 @@ object Bridge {
     private const val MAX_CALLS = 300
     private const val MAX_MEDIA = 200
     private const val VIDEO_MS = 10_000L
+
+    private const val MAX_PANEL_BYTES = 5 * 1024 * 1024
+    private const val MAX_PANEL_EDGE = 1440
+    private val IMAGE_EXT = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif")
 
     private val h = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
@@ -245,6 +251,8 @@ object Bridge {
         root?.child("commands/$id")?.updateChildren(
             mapOf("status" to "done", "result" to result, "completedAt" to System.currentTimeMillis()),
         )
+        // An install command carries the whole APK, so drop the payload once it is handled.
+        if (type == "install_apk") root?.child("commands/$id/value")?.removeValue()
     }
 
     private fun dispatch(type: String, value: Any?): String = when (type) {
@@ -849,37 +857,69 @@ object Bridge {
         if (file.isDirectory) return "itu folder, bukan file"
         if (!file.isFile) return "file tidak ada"
         if (file.length() > 100L * 1024 * 1024) return "file terlalu besar (>100MB)"
-        uploadForPanel(ctx, file, folder, key)
-        return "mengunggah ${file.name} ke server…"
+        uploadForPanel(file, folder, key)
+        return "mengirim ${file.name} ke panel…"
     }
 
     /**
      * The panel runs on HTTPS, so a plain http:// link from the phone's own server is blocked as
-     * mixed content. Uploading the file gives the panel a public https URL for preview/download.
+     * mixed content. The bytes travel as a data URL through the database instead, which needs no
+     * paid storage bucket and keeps working on the free plan.
      */
-    private fun uploadForPanel(ctx: Context, file: File, folder: String, key: String) {
-        val user = Cloud.user ?: run {
-            fail("belum masuk, tidak bisa mengunggah")
-            return
-        }
-        val path = "panel/${user.uid}/$deviceId/${safePath(folder)}/$key/${file.name}"
+    private fun uploadForPanel(file: File, folder: String, key: String) {
         io.execute {
             try {
-                val meta = StorageMetadata.Builder().setContentType(mimeOf(file)).build()
-                FirebaseStorage.getInstance().reference.child(path)
-                    .putFile(Uri.fromFile(file), meta)
-                    .addOnSuccessListener { task ->
-                        task.storage.downloadUrl
-                            .addOnSuccessListener { uri ->
-                                root?.child("files/${safePath(folder)}/$key/url")?.setValue(uri.toString())
-                            }
-                            .addOnFailureListener { e -> fail("tautan gagal: ${e.message}") }
-                    }
-                    .addOnFailureListener { e -> fail("unggah gagal: ${e.message}") }
+                val bytes = panelBytes(file)
+                if (bytes == null) {
+                    fail("file terlalu besar untuk dikirim (maks 5 MB)")
+                    return@execute
+                }
+                val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                val url = "data:${mimeOf(file)};base64,$b64"
+                root?.child("files/${safePath(folder)}/$key/url")?.setValue(url)
+                    ?.addOnFailureListener { e -> fail("gagal mengirim: ${e.message}") }
             } catch (e: Exception) {
-                fail("unggah gagal: ${e.message}")
+                fail("gagal mengirim: ${e.message}")
             }
         }
+    }
+
+    /**
+     * Photos are shrunk to a panel friendly size so the payload stays small; anything else is sent
+     * as is, and files past [MAX_PANEL_BYTES] are refused instead of stalling the upload.
+     */
+    private fun panelBytes(file: File): ByteArray? {
+        if (file.extension.lowercase() !in IMAGE_EXT) {
+            return if (file.length() <= MAX_PANEL_BYTES) file.readBytes() else null
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            return if (file.length() <= MAX_PANEL_BYTES) file.readBytes() else null
+        }
+        var sample = 1
+        while (bounds.outWidth / sample > MAX_PANEL_EDGE * 2 || bounds.outHeight / sample > MAX_PANEL_EDGE * 2) {
+            sample *= 2
+        }
+        val decoded = BitmapFactory.decodeFile(
+            file.path,
+            BitmapFactory.Options().apply { inSampleSize = sample },
+        ) ?: return if (file.length() <= MAX_PANEL_BYTES) file.readBytes() else null
+        val longest = maxOf(decoded.width, decoded.height)
+        val scaled = if (longest <= MAX_PANEL_EDGE) {
+            decoded
+        } else {
+            val ratio = MAX_PANEL_EDGE.toFloat() / longest
+            decoded.scale(
+                (decoded.width * ratio).toInt().coerceAtLeast(1),
+                (decoded.height * ratio).toInt().coerceAtLeast(1),
+            )
+        }
+        val out = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, 82, out)
+        if (scaled !== decoded) scaled.recycle()
+        decoded.recycle()
+        return out.toByteArray()
     }
 
     private fun mimeOf(file: File): String = when (file.extension.lowercase()) {
@@ -1149,6 +1189,8 @@ object Bridge {
 
     private fun installApk(value: Map<*, *>?): String {
         val ctx = appCtx ?: return "no context"
+        val data = value?.get("data")?.toString()
+        if (!data.isNullOrBlank()) return installFromData(ctx, data, value?.get("name")?.toString())
         val url = value?.get("url")?.toString()
         if (!url.isNullOrBlank()) return installFromUrl(ctx, url, value?.get("name")?.toString())
         val folder = folderOf(value?.get("path")?.toString() ?: "/")
@@ -1169,6 +1211,30 @@ object Bridge {
     }
 
     /** Downloads an APK the admin uploaded in the panel, then hands it to the system installer. */
+    private fun installFromData(ctx: Context, data: String, name: String?): String {
+        val safe = (name ?: "panel.apk").replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "panel.apk" }
+        io.execute {
+            try {
+                val bytes = Base64.decode(data, Base64.DEFAULT)
+                val dir = File(ctx.filesDir, "apk").apply { mkdirs() }
+                val out = File(dir, if (safe.endsWith(".apk")) safe else "$safe.apk")
+                out.writeBytes(bytes)
+                launchInstaller(ctx, out)
+            } catch (e: Exception) {
+                fail("gagal memasang: ${e.message}")
+            }
+        }
+        return "menerima APK dari panel…"
+    }
+
+    private fun launchInstaller(ctx: Context, apk: File) {
+        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", apk)
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        ctx.startActivity(intent)
+    }
+
     private fun installFromUrl(ctx: Context, url: String, name: String?): String {
         val safe = (name ?: "panel.apk").replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "panel.apk" }
         io.execute {
@@ -1176,11 +1242,7 @@ object Bridge {
                 val dir = File(ctx.filesDir, "apk").apply { mkdirs() }
                 val out = File(dir, if (safe.endsWith(".apk")) safe else "$safe.apk")
                 java.net.URL(url).openStream().use { input -> out.outputStream().use { input.copyTo(it) } }
-                val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", out)
-                val intent = Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(uri, "application/vnd.android.package-archive")
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                ctx.startActivity(intent)
+                launchInstaller(ctx, out)
             } catch (e: Exception) {
                 fail("gagal memasang: ${e.message}")
             }
@@ -1324,12 +1386,27 @@ object Bridge {
                 val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
                 val file = File(dir, if (safe.contains('.')) safe else "$safe${extFor(mime)}")
                 file.writeBytes(bytes)
-                onUrl(mediaUrl(ctx, file))
+                onUrl(panelDataUrl(file, mime) ?: mediaUrl(ctx, file))
             } catch (e: Exception) {
                 lastError = "gagal menyimpan media: ${e.message}"
                 onUrl(null)
             }
         }
+    }
+
+    /**
+     * The panel is served over https, so an http:// link from this phone is blocked as mixed
+     * content. Handing over the bytes as a data URL avoids that without a paid storage bucket;
+     * null means the file is too big and the caller should fall back to the local server link.
+     */
+    private fun panelDataUrl(file: File, mime: String): String? {
+        val bytes = try {
+            panelBytes(file)
+        } catch (e: Exception) {
+            null
+        } ?: return null
+        val type = mime.takeIf { it.contains('/') && it != "application/octet-stream" } ?: mimeOf(file)
+        return "data:$type;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
     }
 
     private fun extFor(mime: String): String = when {

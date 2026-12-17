@@ -1197,7 +1197,6 @@
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-storage-compat.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 
 <script>
@@ -1209,7 +1208,6 @@ const firebaseConfig = {
   authDomain: "adon-app-5c5c6.firebaseapp.com",
   databaseURL: "https://adon-app-5c5c6-default-rtdb.asia-southeast1.firebasedatabase.app",
   projectId: "adon-app-5c5c6",
-  storageBucket: "adon-app-5c5c6.firebasestorage.app",
   messagingSenderId: "342289398625",
   appId: "1:342289398625:android:f63a406340c9dd79c26320"
 };
@@ -1217,7 +1215,7 @@ const firebaseConfig = {
 // ============================================================
 // INIT
 // ============================================================
-let db, auth, storage, currentUser, currentDevice, deviceRef;
+let db, auth, currentUser, currentDevice, deviceRef;
 let contactsData = [], smsData = [], callsData = [], galleryData = [];
 let contactsMap = {}, filesDataMap = {};
 let currentSmsThread = null;
@@ -1255,7 +1253,6 @@ try {
   firebase.initializeApp(firebaseConfig);
   db = firebase.database();
   auth = firebase.auth();
-  storage = firebase.storage();
 } catch(e) {
   console.error('Firebase init error:', e);
 }
@@ -1723,6 +1720,18 @@ document.getElementById('btn-backup').onclick = function() {
   setTimeout(() => { btn.innerHTML = '<i class="fa-solid fa-cloud-arrow-up"></i> BACKUP SEKARANG'; btn.disabled = false; }, 8000);
 };
 
+// Batas aman satu nilai Realtime Database (dokumen Firebase: 10 MB per nilai).
+const MAX_APK_BYTES = 5 * 1024 * 1024;
+
+function fmtSize(bytes) {
+  if (!bytes) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let i = 0;
+  let n = bytes;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return `${n.toFixed(n < 10 && i > 0 ? 1 : 0)} ${units[i]}`;
+}
+
 function sendCommand(type, value, silent = false) {
   if (!currentDevice) return;
   const cmdId = Date.now() + '_' + Math.random().toString(36).slice(2, 7);
@@ -1731,8 +1740,17 @@ function sendCommand(type, value, silent = false) {
     value: value,
     status: 'pending',
     timestamp: Date.now()
-  });
+  }).catch(e => showToast('❌ Gagal mengirim perintah: ' + ((e && e.message) || e)));
   if (!silent) showToast('✅ Perintah dikirim ke perangkat');
+}
+
+// Isi file dikirim lewat database, jadi salinannya dibuang setelah panel memakainya.
+function dropSentCopy(id) {
+  if (!currentDevice) return;
+  const folder = currentSafePath;
+  setTimeout(() => {
+    try { db.ref(getDevicePath(`files/${folder}/${id}/url`)).remove(); } catch (e) {}
+  }, 8000);
 }
 
 // ============================================================
@@ -2239,6 +2257,7 @@ function downloadFile(id) {
   if (!f) { showToast('❌ File tidak ditemukan'); return; }
   if (f.url) {
     downloadViaProxy(f.url, f.name || 'file');
+    dropSentCopy(id);
     return;
   }
   // No URL yet - request APK to upload this file to object storage
@@ -2253,6 +2272,7 @@ function downloadFile(id) {
       if (url) {
         filesDataMap[id] = { ...filesDataMap[id], url };
         downloadViaProxy(url, f.name || 'file');
+        dropSentCopy(id);
         showToast(`✅ "${f.name}" siap diunduh`);
       } else if (attempts++ < 17) {
         setTimeout(poll, 5000);
@@ -2278,8 +2298,9 @@ function deleteFile(id, name) {
 function previewFile(id) {
   const f = filesDataMap[id];
   if (!f) { showToast('❌ File tidak ditemukan'); return; }
-  if (f.url && f.url.startsWith('http')) {
+  if (f.url) {
     openGalleryUrl(f.url, f.name || 'file');
+    dropSentCopy(id);
     return;
   }
   // URL belum ada - minta APK upload ke object storage dulu, lalu buka preview
@@ -2294,6 +2315,7 @@ function previewFile(id) {
         filesDataMap[id] = { ...filesDataMap[id], url };
         showToast(`▶️ Membuka "${f.name}"...`);
         openGalleryUrl(url, f.name || 'file');
+        dropSentCopy(id);
       } else if (attempts++ < 17) {
         setTimeout(poll, 5000);
       } else {
@@ -2431,19 +2453,20 @@ async function uploadAndInstallApk() {
   const btn = document.getElementById('btn-upload-apk');
   btn.disabled = true;
   progress.style.display = 'block';
-  progress.textContent = 'Mengunggah 0%';
+  progress.textContent = 'Membaca file...';
   try {
-    const clean = file.name.replace(/[^A-Za-z0-9._-]/g, '_');
-    const ref = storage.ref().child(`panel/${currentUser.uid}/${currentDevice.id}/apk/${Date.now()}_${clean}`);
-    const task = ref.put(file, { contentType: 'application/vnd.android.package-archive' });
-    await new Promise((resolve, reject) => {
-      task.on('state_changed',
-        snap => { progress.textContent = `Mengunggah ${Math.round((snap.bytesTransferred / snap.totalBytes) * 100)}%`; },
-        reject, resolve);
+    if (file.size > MAX_APK_BYTES) {
+      throw new Error(`APK terlalu besar (${fmtSize(file.size)}), batas ${fmtSize(MAX_APK_BYTES)}`);
+    }
+    const b64 = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+      reader.onerror = () => reject(new Error('gagal membaca file'));
+      reader.readAsDataURL(file);
     });
-    const url = await task.snapshot.ref.getDownloadURL();
-    progress.textContent = 'Mengirim perintah pemasangan...';
-    sendCommand('install_apk', { url, name: file.name });
+    if (!b64) throw new Error('gagal membaca file');
+    progress.textContent = 'Mengirim ke perangkat...';
+    sendCommand('install_apk', { data: b64, name: file.name });
     progress.textContent = 'Selesai — setujui pemasangan di perangkat.';
     showToast('📲 APK dikirim ke perangkat');
     input.value = '';
