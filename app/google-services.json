@@ -15,6 +15,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "342289398625-48q7hgemm4fpohkq9kt63o47l5vb7n0b.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.altomedia.adon",
+            "certificate_hash": "791a5c4c9adec427e31a31c6a50ead118cda1b1a"
+          }
+        },
+        {
           "client_id": "342289398625-ij0eaj9sg63pim78erl8igncfm53lut9.apps.googleusercontent.com",
           "client_type": 3
         }
