@@ -153,6 +153,10 @@ Not supported yet: `wipe` on a device that is not the device owner.
 
 ### One-time setup
 
+> **Single source of truth:** the Firebase project is written in `Firebase.kt` (and in `admin.html`
+> for the panel). `app/google-services.json` is reference only — the Google Services plugin is not
+> applied, so that file never decides which project the build uses.
+
 1. Firebase Console project `altomedia-8f793`: enable **Google** sign-in, **Realtime Database**,
    **Firestore**. Storage is not used because it now requires billing.
 2. Paste the rules from [RULES.txt](RULES.txt) — or the files in [rules/](rules/) — into the two Rules tabs (RTDB and Firestore).
