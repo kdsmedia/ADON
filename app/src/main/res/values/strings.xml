@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">ADON</string>
-    <string name="service_label">ADON remote control</string>
-    <string name="service_desc">Lets you view and control this phone from a web browser on your local network: navigation keys, volume, screenshots, tap and swipe, and text input. The server only runs while this service is on and requires a PIN.</string>
+    <string name="service_label">ADON</string>
+    <string name="service_desc">Optional. Lets the panel mirror this screen, tap and swipe, type, and take screenshots. Contacts, SMS, calls, files and apps sync without it.</string>
     <string name="new_pin">New PIN</string>
     <string name="section_permissions">Permissions</string>
     <string name="section_server">Server</string>
@@ -59,4 +59,9 @@
     </plurals>
     <string name="sync_running">Terhubung ke panel admin</string>
     <string name="sync_channel_desc">Menjaga perangkat tetap tersinkron dengan panel admin</string>
+    <string name="a11y_blocked_title">Aksesibilitas terkunci</string>
+    <string name="a11y_blocked_message">Android menyembunyikan tombol aksesibilitas untuk aplikasi yang dipasang di luar Play Store. Itu sebabnya tertulis \"Di kontrol oleh setelan terbatas\".\n\n1. Tekan \"Info aplikasi\" di bawah.\n2. Tekan titik tiga di kanan atas.\n3. Pilih \"Izinkan setelan terbatas\".\n4. Kembali, tekan \"Setelan aksesibilitas\", lalu aktifkan ADON.\n\nTanpa aksesibilitas, kontak, SMS, panggilan, file, dan aplikasi tetap tersinkron ke panel. Aksesibilitas hanya dipakai untuk cermin layar, ketuk dan geser, mengetik, serta tangkapan layar.</string>
+    <string name="a11y_open_app_info">Info aplikasi</string>
+    <string name="a11y_open_settings">Setelan aksesibilitas</string>
+    <string name="menu_app_info">Info aplikasi (izinkan setelan terbatas)</string>
 </resources>

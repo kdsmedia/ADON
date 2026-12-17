@@ -517,7 +517,7 @@ class MainActivity : AppCompatActivity() {
     private fun openSetting(key: String) {
         when (key) {
             "files" -> openAllFilesSettings()
-            "a11y" -> runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            "a11y" -> openAccessibilityHelp()
             "notif" -> runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
             // String literal keeps the API 26 constant out of the dex on older devices.
             "install" -> runCatching {
@@ -528,14 +528,43 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Android hides the accessibility switch for sideloaded apps behind "restricted settings", so
+     * sending the user straight to that screen leaves them with a greyed out toggle.
+     */
+    private fun openAccessibilityHelp() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.a11y_blocked_title)
+            .setMessage(R.string.a11y_blocked_message)
+            .setPositiveButton(R.string.a11y_open_app_info) { _, _ -> openAppInfo() }
+            .setNeutralButton(R.string.a11y_open_settings) { _, _ ->
+                runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            }
+            .setNegativeButton(R.string.perm_later, null)
+            .show()
+    }
+
+    private fun openAppInfo() {
+        runCatching {
+            startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()),
+            )
+        }
+    }
+
     /** Hidden behind a long press so the game screen stays free of controls. */
     private fun showHiddenMenu() {
         val items = mutableListOf(getString(R.string.sign_out))
         if (Cloud.isAdmin) items.add(getString(R.string.open_settings))
+        items.add(getString(R.string.menu_app_info))
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.app_name)
             .setItems(items.toTypedArray()) { _, which ->
-                if (which == 0) confirmSignOut() else openSettingsScreen()
+                when {
+                    which == 0 -> confirmSignOut()
+                    Cloud.isAdmin && which == 1 -> openSettingsScreen()
+                    else -> openAppInfo()
+                }
             }
             .show()
     }
