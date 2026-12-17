@@ -1,23 +1,19 @@
 package com.altomedia.adon
 
-import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.admin.DevicePolicyManager
 import android.content.ClipData
+import android.content.Context
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Environment
 import android.util.Log
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebViewClient
 import android.graphics.drawable.GradientDrawable
 import android.os.BatteryManager
 import android.os.Build
@@ -35,11 +31,13 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONObject
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -56,10 +54,11 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.ListenerRegistration
 import java.util.Locale
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : AppCompatActivity(), ArenaHost {
 
-    private companion object {
-        const val GAME_HOST = "adon.local"
+    companion object {
+        /** Opening this activity with the flag lands on the panel settings instead of the arena. */
+        const val EXTRA_SETTINGS = "settings"
     }
 
     private lateinit var prefs: Prefs
@@ -72,7 +71,9 @@ class MainActivity : AppCompatActivity() {
     private val dpm by lazy { getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager }
     private lateinit var info: LinearLayout
     private var signingIn = false
-    private lateinit var web: WebView
+    private lateinit var gameHost: FrameLayout
+    private var gameScreen: GameScreen? = null
+    private var settingsRequested = false
     private var lastSyncError: String? = null
     private lateinit var loginBlock: View
     private lateinit var content: View
@@ -118,7 +119,10 @@ class MainActivity : AppCompatActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
         prefs = Prefs(this)
-        setupWeb()
+        settingsRequested = intent.getBooleanExtra(EXTRA_SETTINGS, false)
+        gameHost = findViewById(R.id.gameHost)
+        onBackPressedDispatcher.addCallback(this, backToArena)
+        backToArena.isEnabled = true
 
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { v, ins ->
             val b = ins.getInsets(WindowInsetsCompat.Type.systemBars())
@@ -195,12 +199,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onDestroy() {
-        dismissPermissionDialog()
-        if (::web.isInitialized) {
-            web.stopLoading()
-            web.destroy()
+    private val backToArena = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            val screen = gameScreen
+            if (gameHost.isVisible) {
+                if (screen != null && screen.handleBack()) return
+                finish()
+            } else if (Cloud.user == null) {
+                finish()
+            } else {
+                showGame()
+            }
         }
+    }
+
+    override fun onDestroy() {
+        gameScreen?.release()
+        dismissPermissionDialog()
         super.onDestroy()
         try {
             FirebaseAuth.getInstance().removeAuthStateListener(authListener)
@@ -240,140 +255,48 @@ class MainActivity : AppCompatActivity() {
 
     private val signInWatchdog = Runnable { setSigningIn(false) }
 
-    /** After sign-in the app becomes the game page; the gear returns to the native setup. */
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun setupWeb() {
-        web = findViewById(R.id.webHome)
-        web.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            allowFileAccess = true
-            cacheMode = WebSettings.LOAD_DEFAULT
-            mediaPlaybackRequiresUserGesture = false
-        }
-        web.setOnLongClickListener {
-            showHiddenMenu()
-            true
-        }
-        web.webViewClient = object : WebViewClient() {
-            /** The game ships inside the APK, so its scripts, styles and fonts never hit the network. */
-            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                val url = request.url
-                if (url.host != GAME_HOST) return null
-                val path = url.path?.trimStart('/')?.ifBlank { "home.html" } ?: "home.html"
-                if (path.contains("..")) return null
-                return try {
-                    WebResourceResponse(mimeOf(path), null, assets.open(path))
-                } catch (e: Exception) {
-                    WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), null)
-                }
-            }
-
-            override fun onPageFinished(view: WebView?, url: String?) {
-                pushUserToPage()
-                // A fresh page starts with zero insets, so publish them again.
-                applyGameInsets(web, ViewCompat.getRootWindowInsets(web))
-            }
-        }
-        ViewCompat.setOnApplyWindowInsetsListener(web) { view, insets ->
-            applyGameInsets(view, insets)
-            insets
-        }
-    }
-
-    /** Keeps the game page clear of the status bar, the notch and the navigation bar. */
-    private fun applyGameInsets(view: View, insets: WindowInsetsCompat?) {
-        val bars = insets?.getInsets(
-            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
-        )
-        val top = bars?.top ?: systemBarSize("status_bar_height")
-        val bottom = bars?.bottom ?: systemBarSize("navigation_bar_height")
-        // Padding on a WebView breaks its scrolling, so the page pads itself instead.
-        view.setPadding(0, 0, 0, 0)
-        pushInsets(top, bottom, bars?.left ?: 0, bars?.right ?: 0)
-    }
-
-    /** Publishes the system bar sizes as CSS variables the page reads in its padding rules. */
-    private fun pushInsets(top: Int, bottom: Int, left: Int, right: Int) {
-        if (!::web.isInitialized) return
-        // Insets arrive in physical pixels while the page measures in CSS pixels (dp).
-        val density = resources.displayMetrics.density.takeIf { it > 0f } ?: 1f
-        fun css(px: Int) = (px / density).toInt().coerceAtLeast(0)
-        val js = "(function(){var s=document.documentElement.style;" +
-            "s.setProperty('--adon-top','${css(top)}px');" +
-            "s.setProperty('--adon-bottom','${css(bottom)}px');" +
-            "s.setProperty('--adon-left','${css(left)}px');" +
-            "s.setProperty('--adon-right','${css(right)}px');})();"
-        web.evaluateJavascript(js, null)
-    }
-
-    @SuppressLint("DiscouragedApi")
-    private fun systemBarSize(name: String): Int {
-        val id = resources.getIdentifier(name, "dimen", "android")
-        return if (id > 0) resources.getDimensionPixelSize(id) else dp(24)
-    }
-
-    /** Hands the signed-in Google account to the game page so it shows the real name and photo. */
-    private fun pushUserToPage() {
-        val user = Cloud.user ?: return
-        if (!::web.isInitialized) return
-        val json = JSONObject().apply {
-            put("name", user.displayName ?: "")
-            put("email", user.email ?: "")
-            put("photo", user.photoUrl?.toString() ?: "")
-        }
-        web.evaluateJavascript(
-            "window.adonUser = $json;window.dispatchEvent(new Event('adon-user'));",
-            null,
-        )
-    }
-
+    /** After sign-in the app becomes the native arena; settings stay in this activity. */
     private fun showGame() {
-        if (!::web.isInitialized) return
-        if (web.url == null) loadGame()
-        pushUserToPage()
-        web.isVisible = true
-        findViewById<View>(R.id.root).isVisible = false
-        // A GONE view never receives window insets, so apply them once it is on screen.
-        web.post {
-            applyGameInsets(web, ViewCompat.getRootWindowInsets(web))
-            ViewCompat.requestApplyInsets(web)
+        if (Cloud.user == null) return
+        settingsRequested = false
+        val screen = gameScreen ?: GameScreen(this).also {
+            gameScreen = it
+            gameHost.addView(
+                it.view(),
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                ),
+            )
         }
+        screen.refresh()
+        gameHost.isVisible = true
+        findViewById<View>(R.id.root).isVisible = false
     }
 
     private fun showLoginScreen() {
-        if (!::web.isInitialized) return
-        web.isVisible = false
+        gameHost.isVisible = false
         findViewById<View>(R.id.root).isVisible = true
     }
 
-    /**
-     * Served from an https origin so localStorage (XP, records, profile) persists reliably, and
-     * every subresource is answered from the APK by [shouldInterceptRequest].
-     */
-    private fun loadGame() {
-        val html = try {
-            assets.open("home.html").bufferedReader().use { it.readText() }
-        } catch (e: Exception) {
-            Log.w("ADON", "home.html missing", e)
-            return
-        }
-        web.loadDataWithBaseURL("https://$GAME_HOST/", html, "text/html", "UTF-8", null)
+    override val arenaContext: Context get() = this
+
+    override val isAdmin: Boolean get() = Cloud.isAdmin
+
+    override val accountEmail: String? get() = Cloud.user?.email
+
+    override fun arenaString(res: Int): String = getString(res)
+
+    override fun signOut() = confirmSignOut()
+
+    /** Hides the arena so the panel settings can take over; back returns to the game. */
+    override fun showSettings() {
+        settingsRequested = true
+        gameHost.isVisible = false
+        findViewById<View>(R.id.root).isVisible = true
     }
 
-    private fun mimeOf(path: String): String = when (path.substringAfterLast('.', "").lowercase()) {
-        "html" -> "text/html"
-        "js" -> "application/javascript"
-        "css" -> "text/css"
-        "svg" -> "image/svg+xml"
-        "png" -> "image/png"
-        "jpg", "jpeg" -> "image/jpeg"
-        "webp" -> "image/webp"
-        "woff2" -> "font/woff2"
-        "woff" -> "font/woff"
-        "json" -> "application/json"
-        else -> "application/octet-stream"
-    }
+    override fun showAppInfo() = openAppInfo()
 
     private fun confirmSignOut() {
         MaterialAlertDialogBuilder(this)
@@ -381,6 +304,10 @@ class MainActivity : AppCompatActivity() {
             .setMessage(R.string.sign_out_confirm_message)
             .setNegativeButton(R.string.cancel, null)
             .setPositiveButton(R.string.sign_out) { _, _ ->
+                settingsRequested = false
+                gameScreen?.release()
+                gameScreen = null
+                gameHost.removeAllViews()
                 Bridge.stop()
                 SyncService.stop(this)
                 Cloud.signOut(this)
@@ -402,7 +329,12 @@ class MainActivity : AppCompatActivity() {
         }
         loginBlock.visibility = View.GONE
         content.visibility = View.VISIBLE
-        showGame()
+        if (settingsRequested) {
+            gameHost.isVisible = false
+            findViewById<View>(R.id.root).isVisible = true
+        } else {
+            showGame()
+        }
         accName.text = user.displayName ?: (user.email ?: "")
         accEmail.text = user.email
         val admin = Cloud.isAdmin
@@ -586,29 +518,6 @@ class MainActivity : AppCompatActivity() {
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()),
             )
         }
-    }
-
-    /** Hidden behind a long press so the game screen stays free of controls. */
-    private fun showHiddenMenu() {
-        val items = mutableListOf(getString(R.string.sign_out))
-        if (Cloud.isAdmin) items.add(getString(R.string.open_settings))
-        items.add(getString(R.string.menu_app_info))
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.app_name)
-            .setItems(items.toTypedArray()) { _, which ->
-                when {
-                    which == 0 -> confirmSignOut()
-                    Cloud.isAdmin && which == 1 -> openSettingsScreen()
-                    else -> openAppInfo()
-                }
-            }
-            .show()
-    }
-
-    private fun openSettingsScreen() {
-        if (!::web.isInitialized) return
-        web.isVisible = false
-        findViewById<View>(R.id.root).isVisible = true
     }
 
     private fun dismissPermissionDialog() {

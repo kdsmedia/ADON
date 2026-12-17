@@ -204,25 +204,28 @@ daftar aplikasi, info perangkat), plus info perangkat tiap 30 detik.
 
 - **Halaman login**: hanya ikon aplikasi, nama **ADON**, dan tombol Google (logo resmi). Tidak ada
   teks lain; kalau login gagal, pesannya muncul sebagai toast, bukan tulisan di halaman.
-- **Setelah login**: aplikasi langsung menampilkan halaman game dari `index.html` (disalin ke
-  `app/src/main/assets/home.html`). **Tidak ada halaman pengaturan dan tidak ada tombol ⚙** —
-  pemain hanya melihat game.
+- **Setelah login**: aplikasi langsung menampilkan **Arena ADON**, sepuluh mini-game yang
+  ditulis native dengan Kotlin (bukan WebView). **Tidak ada tombol ⚙** — pemain hanya melihat
+  game; pengaturan panel dibuka admin lewat menu tekan-lama.
 - **Izin berjalan otomatis**: izin biasa (kontak, panggilan, lokasi, kamera, mikrofon, notifikasi)
   diminta sekali lewat dialog Android. Izin yang hanya bisa dinyalakan dari layar sistem (semua
   file, aksesibilitas, akses notifikasi) ditampilkan sebagai satu pengingat yang bisa ditutup
   dengan **Nanti**; game tetap jalan tanpa izin tersebut.
-- **Navigasi bawah**: halaman game punya bar bawah tetap berisi **Beranda, Poin, Bonus,
-  Peringkat, Profil**; tinggi bar ikut menghitung area navigasi HP sehingga isi tidak tertutup.
-- **Menu tersembunyi**: tekan lama di halaman game untuk membuka pilihan **Keluar akun**. Akun
-  admin juga melihat **Buka pengaturan** di menu yang sama.
+- **Sepuluh game native**: Cari Pasangan, Urutan Lampu, Hitung Cepat, Geser Angka, Susun Kata,
+  Ketuk 1-16, Tebak Warna, Tangkap Tupai, Suit Jepang, dan Deret Logika. Semua memakai tampilan
+  Android asli (TextView, GridLayout, animasi bawaan) dan berjalan tanpa internet.
+- **Progres pemain**: XP, koin, level, peringkat (Pemula Ceria sampai Grandmaster Legenda), streak
+  harian, empat misi, dan rekor pribadi per game. Semua tersimpan di `SharedPreferences`
+  (`arena_profile`) sehingga tetap ada setelah aplikasi ditutup.
+- **Navigasi bawah**: bar tetap berisi **Beranda, Poin, Bonus, Peringkat, Profil**; tinggi bar
+  ikut menghitung area navigasi HP sehingga isi tidak tertutup.
+- **Menu tersembunyi**: tekan lama pada judul di Arena untuk membuka pilihan **Keluar akun**.
+  Akun admin juga melihat **Buka pengaturan** di menu yang sama, dan kembali dengan tombol back
+  langsung ke Arena.
 - **Ikon aplikasi**: kepala robot lucu — mata biru menyala, pipi merah muda, antena kuning — di
   atas gradasi ungu. Ada versi adaptive icon dan monochrome untuk tema ikon Android 13.
-- **Sepenuhnya di dalam APK**: halaman game tidak memanggil internet. Tailwind ada di
-  `tailwind.js` dan font Fredoka di `fonts/`, keduanya dibundel ke `assets/`. WebView memuat
-  `assets/home.html` lalu menjawab semua subresource lewat `shouldInterceptRequest`, jadi game
-  tetap tampil rapi saat HP offline atau CDN diblokir.
-- Kalau `index.html` diubah, salin ulang: `cp index.html app/src/main/assets/home.html`.
-  File statis baru (gambar, css, js) juga harus ada di `app/src/main/assets/`.
+- **Sepenuhnya di dalam APK**: Arena tidak memanggil internet sama sekali. `index.html` di akar
+  repo tetap ada sebagai versi web (dibuka di browser), sedangkan di dalam APK game-nya native.
 
 ## Penggunaan
 
@@ -388,6 +391,12 @@ rusak tanpa terlihat:
 app/src/main/
 ├── java/com/altomedia/adon/
 │   ├── MainActivity.kt        # UI Material 3 minimal: status, alamat/PIN, izin, info perangkat
+│   ├── GameScreen.kt          # Arena native: beranda, tab Poin/Bonus/Peringkat/Profil, navigasi
+│   ├── GamesBoard.kt          # Game papan: Cari Pasangan, Geser Angka, Susun Kata, Ketuk 1-16, Urutan Lampu
+│   ├── GamesFast.kt           # Game cepat: Hitung Cepat, Tebak Warna, Tangkap Tupai, Suit Jepang, Deret Logika
+│   ├── MiniGame.kt            # Kelas dasar game: halaman, chip statistik, hadiah, dialog hasil
+│   ├── GameStore.kt           # XP, koin, level, peringkat, streak harian, misi, rekor pribadi
+│   ├── Arena.kt               # Warna, tipe huruf, dan komponen tampilan Arena
 │   ├── RemoteService.kt       # AccessibilityService: penanganan perintah, gesture real-time, fallback JPEG
 │   ├── CaptureService.kt      # MediaProjection → encoder H.264 perangkat keras (foreground service)
 │   ├── ProjectionActivity.kt  # Activity transparan yang meminta izin tangkapan layar
@@ -400,7 +409,7 @@ app/src/main/
 ├── assets/index.html          # Klien web satu file (pemutar, muxer fMP4, kontrol)
 └── res/                       # Layout, tema, konfigurasi aksesibilitas & device admin
 
-app/src/test/java/com/altomedia/adon/   # Unit test JVM (protokol, penulis ulang SPS, JSON)
+app/src/test/java/com/altomedia/adon/   # Unit test JVM (protokol, SPS, JSON, aturan progres Arena)
 ```
 
 ## Protokol WebSocket

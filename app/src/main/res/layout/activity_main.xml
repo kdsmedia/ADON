@@ -450,11 +450,9 @@
         </LinearLayout>
     </LinearLayout>
 </ScrollView>
-
-    <WebView
-        android:id="@+id/webHome"
+    <FrameLayout
+        android:id="@+id/gameHost"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#0B1020"
         android:visibility="gone" />
 </FrameLayout>

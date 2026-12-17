@@ -200,17 +200,23 @@ app list, device info), and device info every 30 seconds.
 
 - **Login page**: only the app icon, the name **ADON**, and the official Google button. Nothing
   else is printed there; failures show up as a toast instead of on-page text.
-- **After sign-in**: the app opens the game page from `index.html` (copied to
-  `app/src/main/assets/home.html`). The small ⚙ button in the top corner opens the native setup
-  screen (permissions, accessibility, port, device info) and toggles back to the game.
+- **After sign-in**: the app opens **Arena ADON**, ten mini-games written in native Kotlin (no
+  WebView). There is no ⚙ button — a player only sees the games; admins open the panel settings
+  from the long-press menu.
+- **Ten native games**: Memory Match, Light Sequence, Quick Math, Slide the Numbers, Word Builder,
+  Tap 1-16, Colour Trap, Catch the Squirrel, Rock-Paper-Scissors, and Logic Series. All of them use
+  real Android views (TextView, GridLayout, framework animations) and need no network.
+- **Player progress**: XP, coins, level, rank (from Pemula Ceria to Grandmaster Legenda), daily
+  streak, four quests, and a personal record per game. Everything is stored in
+  `SharedPreferences` (`arena_profile`) and survives an app restart.
+- **Bottom navigation**: a fixed bar with **Beranda, Poin, Bonus, Peringkat, Profil**; its height
+  includes the phone navigation area so nothing hides behind it.
+- **Hidden menu**: long-press the arena title to open **Keluar akun**. Admin accounts also see
+  **Buka pengaturan** there, and the back button returns straight to the arena.
 - **App icon**: a cute robot head — glowing blue eyes, pink cheeks, yellow antenna — on a purple
   gradient, with adaptive and monochrome variants for Android 13 themed icons.
-- **Entirely inside the APK**: the game page never calls the network. Tailwind lives in
-  `tailwind.js` and the Fredoka font in `fonts/`, both bundled into `assets/`. The WebView loads
-  `assets/home.html` and answers every subresource through `shouldInterceptRequest`, so the game
-  still renders properly when the phone is offline or a CDN is blocked.
-- If `index.html` changes, re-copy it: `cp index.html app/src/main/assets/home.html`.
-  New static files (images, css, js) must also be placed in `app/src/main/assets/`.
+- **Entirely inside the APK**: the arena never calls the network. `index.html` at the repository
+  root is still the browser version of the game; inside the APK the games are native.
 
 ## Usage
 
@@ -369,6 +375,12 @@ break silently:
 app/src/main/
 ├── java/com/altomedia/adon/
 │   ├── MainActivity.kt        # Minimal Material 3 UI: status, address/PIN, permissions, device info
+│   ├── GameScreen.kt          # Native arena: hub, Poin/Bonus/Peringkat/Profil tabs, navigation
+│   ├── GamesBoard.kt          # Board games: Memory, Slide the Numbers, Word Builder, Tap 1-16, Sequence
+│   ├── GamesFast.kt           # Timed games: Quick Math, Colour Trap, Catch the Squirrel, RPS, Logic Series
+│   ├── MiniGame.kt            # Game base class: page, stat chips, reward, result dialog
+│   ├── GameStore.kt           # XP, coins, level, rank, daily streak, quests, personal records
+│   ├── Arena.kt               # Arena colours, type scale and view helpers
 │   ├── RemoteService.kt       # AccessibilityService: command handling, real-time gestures, JPEG fallback
 │   ├── CaptureService.kt      # MediaProjection → hardware H.264 encoder (foreground service)
 │   ├── ProjectionActivity.kt  # Transparent activity that requests screen-capture consent
@@ -381,7 +393,7 @@ app/src/main/
 ├── assets/index.html          # Single-file web client (player, fMP4 muxer, controls)
 └── res/                       # Layouts, themes, accessibility & device-admin configs
 
-app/src/test/java/com/altomedia/adon/   # JVM unit tests (protocol, SPS rewriter, JSON)
+app/src/test/java/com/altomedia/adon/   # JVM unit tests (protocol, SPS rewriter, JSON, arena rules)
 ```
 
 ## WebSocket protocol
