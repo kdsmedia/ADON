@@ -1,0 +1,40 @@
+{
+  "project_info": {
+    "project_number": "342289398625",
+    "firebase_url": "https://adon-app-5c5c6-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "project_id": "adon-app-5c5c6",
+    "storage_bucket": "adon-app-5c5c6.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:342289398625:android:f63a406340c9dd79c26320",
+        "android_client_info": {
+          "package_name": "com.altomedia.adon"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "342289398625-ij0eaj9sg63pim78erl8igncfm53lut9.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCZ5MZhCPLXc0s_9iZjD1lC36UMu_IE8Tg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "342289398625-ij0eaj9sg63pim78erl8igncfm53lut9.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -154,8 +154,8 @@ Not supported yet: `wipe` on a device that is not the device owner.
 ### One-time setup
 
 > **Single source of truth:** the Firebase project lives in `Firebase.kt` (app) and `admin.html`
-> (panel). This repository deliberately has no `google-services.json`, so a project belonging to
-> another product can never leak in.
+> (panel). `app/google-services.json` is kept as a reference, and the `FirebaseConfigTest` unit
+> test **fails** if the two disagree, so they cannot drift apart unnoticed.
 
 1. Firebase Console project `adon-app-5c5c6`: enable **Google** sign-in, **Realtime Database**,
    **Firestore**. Storage is not used because it now requires billing.

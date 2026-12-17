@@ -156,8 +156,9 @@ Belum didukung: `wipe` pada perangkat yang bukan *device owner*.
 ### Yang harus disiapkan (sekali)
 
 > **Satu sumber kebenaran:** project Firebase ditulis di `Firebase.kt` (aplikasi) dan `admin.html`
-> (panel). Repo ini sengaja **tidak** memakai `google-services.json`, supaya project milik aplikasi
-> lain tidak ikut tercampur.
+> (panel). `app/google-services.json` disimpan sebagai rujukan, dan unit test
+> `FirebaseConfigTest` akan **gagal** kalau isinya berbeda dengan `Firebase.kt` — jadi keduanya
+> tidak bisa diam-diam tidak sinkron.
 
 1. Firebase Console project `adon-app-5c5c6`: aktifkan **Google** sign-in, **Realtime Database**,
    **Firestore**. (Storage tidak dipakai karena berbayar.)
