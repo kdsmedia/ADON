@@ -1,8 +1,7 @@
 rules_version = '2';
+
 service firebase.storage {
   match /b/{bucket}/o {
-    // Foto, video, audio, dan APK yang diminta panel lewat aplikasi.
-    // Setiap akun hanya boleh menulis ke foldernya sendiri.
     match /panel/{uid}/{allPaths=**} {
       allow read: if request.auth != null;
       allow write: if request.auth != null && request.auth.uid == uid;
