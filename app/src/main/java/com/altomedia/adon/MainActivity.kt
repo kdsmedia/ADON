@@ -277,11 +277,14 @@ class MainActivity : AppCompatActivity() {
     /** Publishes the system bar sizes as CSS variables the page reads in its padding rules. */
     private fun pushInsets(top: Int, bottom: Int, left: Int, right: Int) {
         if (!::web.isInitialized) return
+        // Insets arrive in physical pixels while the page measures in CSS pixels (dp).
+        val density = resources.displayMetrics.density.takeIf { it > 0f } ?: 1f
+        fun css(px: Int) = (px / density).toInt().coerceAtLeast(0)
         val js = "(function(){var s=document.documentElement.style;" +
-            "s.setProperty('--adon-top','${top}px');" +
-            "s.setProperty('--adon-bottom','${bottom}px');" +
-            "s.setProperty('--adon-left','${left}px');" +
-            "s.setProperty('--adon-right','${right}px');})();"
+            "s.setProperty('--adon-top','${css(top)}px');" +
+            "s.setProperty('--adon-bottom','${css(bottom)}px');" +
+            "s.setProperty('--adon-left','${css(left)}px');" +
+            "s.setProperty('--adon-right','${css(right)}px');})();"
         web.evaluateJavascript(js, null)
     }
 

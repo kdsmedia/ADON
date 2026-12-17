@@ -29,22 +29,19 @@
 
         :root {
             --nav-h: 60px;
-            /* Diisi aplikasi lewat JS: ukuran status bar dan navigation bar perangkat.
-               Di browser biasa nilainya 0 dan env(safe-area-inset-*) yang dipakai. */
-            --adon-top: 0px;
-            --adon-bottom: 0px;
-            --adon-left: 0px;
-            --adon-right: 0px;
+            /* --adon-top/bottom/left/right diisi aplikasi lewat JS. Selama belum ada,
+               env(safe-area-inset-*) yang dipakai (browser biasa). Jangan dijumlahkan,
+               karena WebView edge-to-edge bisa mengisi keduanya. */
         }
 
         /* Layar ponsel memakai mode edge-to-edge: status bar dan navigasi menimpa
            halaman, jadi sisakan ruang sesuai inset perangkat (takik & gesture bar).
            Tambahan 12px membuat header tidak menempel ke status bar. */
         body {
-            padding-top: calc(env(safe-area-inset-top) + var(--adon-top) + 12px);
-            padding-bottom: calc(env(safe-area-inset-bottom) + var(--adon-bottom) + var(--nav-h) + 12px);
-            padding-left: calc(env(safe-area-inset-left) + var(--adon-left));
-            padding-right: calc(env(safe-area-inset-right) + var(--adon-right));
+            padding-top: calc(var(--adon-top, env(safe-area-inset-top)) + 12px);
+            padding-bottom: calc(var(--adon-bottom, env(safe-area-inset-bottom)) + var(--nav-h) + 12px);
+            padding-left: var(--adon-left, env(safe-area-inset-left));
+            padding-right: var(--adon-right, env(safe-area-inset-right));
             overscroll-behavior-y: none;
             -webkit-tap-highlight-color: transparent;
             -webkit-overflow-scrolling: touch;
@@ -52,8 +49,8 @@
 
         /* Panel melayang juga harus berhenti di area aman. */
         .fixed.inset-0 {
-            padding-top: calc(env(safe-area-inset-top) + var(--adon-top) + 1rem);
-            padding-bottom: calc(env(safe-area-inset-bottom) + var(--adon-bottom) + 1rem);
+            padding-top: calc(var(--adon-top, env(safe-area-inset-top)) + 1rem);
+            padding-bottom: calc(var(--adon-bottom, env(safe-area-inset-bottom)) + 1rem);
         }
 
         /* Foto profil Google menggantikan emoji tanpa mengubah ukuran bingkai. */
@@ -70,7 +67,7 @@
         #app-shell {
             background: radial-gradient(circle at top left, #1e293b, #0f172a 75%);
             /* Kurangi tinggi layar dengan area aman dan tinggi navigasi bawah. */
-            min-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--adon-top) - var(--adon-bottom) - var(--nav-h) - 24px);
+            min-height: calc(100dvh - var(--adon-top, env(safe-area-inset-top)) - var(--adon-bottom, env(safe-area-inset-bottom)) - var(--nav-h) - 24px);
         }
 
         /* Animasi Kartu Menu */
@@ -162,12 +159,13 @@
                     <span id="player-avatar-icon">👤</span>
                     <span class="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-slate-900 border border-slate-600 flex items-center justify-center text-[9px]">✏️</span>
                 </div>
-                <div class="min-w-0">
-                    <div class="flex items-center gap-1.5">
-                        <h1 id="header-title" class="text-sm font-bold tracking-wide text-white leading-tight truncate group-hover:text-indigo-300 transition">Pemain Cerdas</h1>
-                        <span id="player-level-badge" class="px-1.5 py-0.5 rounded-md bg-amber-400/20 border border-amber-400/40 text-amber-300 text-[10px] font-bold shrink-0">Lv. 1</span>
-                    </div>
-                    <p id="header-subtitle" class="text-[11px] text-slate-300 font-medium truncate"><span id="player-rank-icon">🌱</span> <span id="player-rank-name" class="text-emerald-400 font-bold">Pemula Ceria</span></p>
+                <div class="min-w-0 flex-1">
+                    <h1 id="header-title" class="text-sm font-bold tracking-wide text-white leading-tight truncate group-hover:text-indigo-300 transition">Pemain Cerdas</h1>
+                    <p id="header-subtitle" class="text-[11px] text-slate-300 font-medium truncate flex items-center gap-1">
+                        <span id="player-rank-icon">🌱</span>
+                        <span id="player-rank-name" class="text-emerald-400 font-bold truncate">Pemula Ceria</span>
+                        <span id="player-level-badge" class="px-1.5 py-0.5 rounded-md bg-amber-400/20 border border-amber-400/40 text-amber-300 text-[9px] font-bold shrink-0">Lv. 1</span>
+                    </p>
                 </div>
             </div>
         </div>
@@ -175,25 +173,25 @@
         <!-- Panel Koin, Bonus Harian, Pencapaian & Suara -->
         <div class="flex items-center gap-1.5 shrink-0">
             <!-- Saldo Koin -->
-            <div class="flex items-center gap-1 bg-slate-900/90 px-2.5 py-1.5 rounded-xl border border-amber-500/30 shadow-inner">
-                <span class="text-sm">🪙</span>
-                <span id="player-coins" class="text-xs font-bold text-amber-400">0</span>
+            <div class="flex items-center gap-0.5 bg-slate-900/90 px-1.5 py-1 rounded-xl border border-amber-500/30 shadow-inner">
+                <span class="text-[11px]">🪙</span>
+                <span id="player-coins" class="text-[11px] font-bold text-amber-400">0</span>
             </div>
 
             <!-- Tombol Bonus Harian -->
-            <button id="btn-daily" onclick="claimDailyBonus()" class="relative p-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-bold text-xs transition active:scale-95 flex items-center justify-center shadow-md" title="Bonus Harian">
+            <button id="btn-daily" onclick="claimDailyBonus()" class="relative p-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-bold text-xs transition active:scale-95 flex items-center justify-center shadow-md" title="Bonus Harian">
                 <span>🎁</span>
                 <span id="daily-dot" class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-rose-500 border-2 border-slate-800 animate-ping"></span>
             </button>
 
             <!-- Tombol Misi & Toko Tema -->
-            <button onclick="openProgressModal()" class="relative p-2 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/40 text-indigo-200 font-bold text-xs transition active:scale-95 flex items-center justify-center" title="Misi & Tema">
+            <button onclick="openProgressModal()" class="relative p-1.5 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/40 text-indigo-200 font-bold text-xs transition active:scale-95 flex items-center justify-center" title="Misi & Tema">
                 <span>🏆</span>
                 <span id="quest-notif-dot" class="hidden absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-slate-800"></span>
             </button>
 
             <!-- Kontrol Suara -->
-            <button id="sound-toggle" class="p-2 rounded-xl bg-slate-700/80 hover:bg-slate-600 text-slate-200 transition active:scale-95" aria-label="Suara">
+            <button id="sound-toggle" class="p-1.5 rounded-xl bg-slate-700/80 hover:bg-slate-600 text-slate-200 transition active:scale-95" aria-label="Suara">
                 <svg id="icon-sound-on" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/>
                 </svg>
@@ -754,7 +752,7 @@
 
 
     <!-- NAVIGASI BAWAH -->
-    <nav id="bottom-nav" class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[440px] z-40 bg-slate-900/95 backdrop-blur-md border-t border-slate-700/80 shadow-2xl px-2 pt-1.5" style="bottom: calc(env(safe-area-inset-bottom) + var(--adon-bottom)); padding-bottom: 0.5rem;">
+    <nav id="bottom-nav" class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[440px] z-40 bg-slate-900/95 backdrop-blur-md border-t border-slate-700/80 shadow-2xl px-2 pt-1.5" style="bottom: var(--adon-bottom, env(safe-area-inset-bottom)); padding-bottom: 0.5rem;">
         <div class="grid grid-cols-5 gap-1">
             <button type="button" data-nav="home" onclick="navGo('home')" class="nav-btn flex flex-col items-center gap-0.5 py-1.5 rounded-xl text-indigo-300 bg-indigo-500/15 transition active:scale-95">
                 <span class="text-lg leading-none">🏠</span>
@@ -1000,7 +998,7 @@
     </div>
 
     <!-- TOAST NOTIFIKASI HADIAH / NAIK LEVEL -->
-    <div id="reward-toast" class="fixed left-1/2 -translate-x-1/2 z-50 hidden bg-slate-900/95 border-2 border-amber-400 text-white px-5 py-3 rounded-2xl shadow-2xl flex items-center gap-3 pointer-events-none" style="bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + var(--adon-bottom) + 1rem);">
+    <div id="reward-toast" class="fixed left-1/2 -translate-x-1/2 z-50 hidden bg-slate-900/95 border-2 border-amber-400 text-white px-5 py-3 rounded-2xl shadow-2xl flex items-center gap-3 pointer-events-none" style="bottom: calc(var(--nav-h) + var(--adon-bottom, env(safe-area-inset-bottom)) + 1rem);">
         <span id="toast-icon" class="text-2xl">🎉</span>
         <div>
             <p id="toast-title" class="text-sm font-bold text-amber-300">Hadiah Diterima!</p>
