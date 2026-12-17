@@ -1223,7 +1223,13 @@ function attachDataListener(key, ref, callback) {
     try { activeDataListeners[key].ref.off('value', activeDataListeners[key].fn); } catch(e){}
     delete activeDataListeners[key];
   }
-  const fn = ref.on('value', callback);
+  const fn = ref.on('value', callback, err => {
+    // Tanpa penangan ini, rules yang belum dipublikasikan hanya tampil sebagai daftar kosong.
+    showToast('⚠️', 'Gagal membaca data',
+      err && err.message === 'Permission denied'
+        ? 'Rules database belum dipublikasikan, atau akun ini tidak punya izin. Buka RULES.txt.'
+        : ((err && err.message) || 'Koneksi ke database gagal.'));
+  });
   activeDataListeners[key] = { ref, fn };
 }
 function detachDataListeners() {
@@ -1332,7 +1338,7 @@ function getAvatarColor(str) {
 }
 
 function getDevicePath(subpath) {
-  const uid = currentUser.uid;
+  const uid = activeDeviceOwner || currentUser.uid;
   const did = currentDevice.id;
   return `phoneset/users/${uid}/devices/${did}/${subpath}`;
 }
@@ -1495,51 +1501,85 @@ auth.onAuthStateChanged(user => {
 // ============================================================
 let deviceDeleteMode = false;
 let selectedDeviceIds = new Set();
+// Admin melihat perangkat dari semua akun, jadi path perangkat mengikuti pemiliknya.
+let activeDeviceOwner = null;
 
 function loadDevices() {
   if (!currentUser) return;
-  const ref = db.ref(`phoneset/users/${currentUser.uid}/devices`);
+  const isAdmin = currentUser.email === ADMIN_EMAIL;
+  const ref = db.ref(isAdmin ? 'phoneset/users' : `phoneset/users/${currentUser.uid}/devices`);
   ref.on('value', snap => {
     const el = document.getElementById('device-list');
-    const devices = snap.val();
-    if (!devices) {
+    if (!el) return;
+    const raw = snap.val() || {};
+    const entries = [];
+    if (isAdmin) {
+      Object.entries(raw).forEach(([ownerUid, userData]) => {
+        const ownerEmail = userData?.profile?.email || userData?.email || ownerUid;
+        Object.entries(userData?.devices || {}).forEach(([id, d]) => {
+          entries.push({ id, d, owner: ownerUid, ownerEmail });
+        });
+      });
+    } else {
+      Object.entries(raw).forEach(([id, d]) => {
+        entries.push({ id, d, owner: currentUser.uid, ownerEmail: currentUser.email });
+      });
+    }
+    if (!entries.length) {
       el.innerHTML = `<div class="no-devices"><i class="fa-solid fa-mobile-screen-button"></i><p>Belum ada perangkat terdaftar.<br>Install aplikasi ADON di Android Anda.</p></div>`;
       return;
     }
+    entries.sort((a, b) => (b.d?.info?.lastSeen || 0) - (a.d?.info?.lastSeen || 0));
     el.innerHTML = '';
-    Object.entries(devices).forEach(([id, d]) => {
+    entries.forEach(({ id, d, owner, ownerEmail }) => {
+      const key = `${owner}|${id}`;
       const online = d.info?.lastSeen && (Date.now() - d.info.lastSeen) < 5 * 60 * 1000;
       const last = d.info?.lastSeen ? formatDate(d.info.lastSeen) : 'Tidak diketahui';
       const batt = d.info?.battery != null ? ` · 🔋 ${d.info.battery}%` : '';
       const androidVer = d.info?.android ? ` · ${d.info.android}` : '';
-      const isSelected = selectedDeviceIds.has(id);
+      const ownerLine = isAdmin ? `<p style="font-size:0.72rem;color:#8b5cf6">${htmlEscape(ownerEmail)}</p>` : '';
+      const isSelected = selectedDeviceIds.has(key);
       const div = document.createElement('div');
       div.className = `device-card ${online ? '' : 'offline'}${isSelected ? ' selected' : ''}`;
-      div.dataset.deviceId = id;
+      div.dataset.deviceId = key;
       if (deviceDeleteMode) {
         div.innerHTML = `
           <div class="device-checkbox">${isSelected ? '<i class="fa-solid fa-check" style="font-size:0.8rem"></i>' : ''}</div>
           <div class="device-info" style="flex:1">
             <h3>${htmlEscape(d.info?.name || 'Perangkat')}</h3>
             <p style="font-size:0.8rem;color:#666">${htmlEscape(d.info?.model || '')}${htmlEscape(androidVer)}${htmlEscape(batt)}</p>
+            ${ownerLine}
             <p style="font-size:0.72rem;margin-top:2px;color:#999">Terakhir aktif: ${last}</p>
           </div>
         `;
-        div.onclick = () => toggleDeviceSelect(id);
+        div.onclick = () => toggleDeviceSelect(key);
       } else {
         div.innerHTML = `
           <div class="device-icon">📱</div>
           <div class="device-info">
             <h3>${htmlEscape(d.info?.name || 'Perangkat')}</h3>
             <p style="font-size:0.8rem;color:#666">${htmlEscape(d.info?.model || '')}${htmlEscape(androidVer)}${htmlEscape(batt)}</p>
+            ${ownerLine}
             <p style="font-size:0.72rem;margin-top:2px;color:#999">Terakhir aktif: ${last}</p>
           </div>
           <div class="status-dot ${online ? 'online' : 'offline'}"></div>
         `;
-        div.onclick = () => selectDevice(id, d);
+        div.onclick = () => {
+          activeDeviceOwner = owner;
+          selectDevice(id, d);
+        };
       }
       el.appendChild(div);
     });
+  },
+  err => {
+    const el = document.getElementById('device-list');
+    if (!el) return;
+    el.innerHTML = `<div class="no-devices"><i class="fa-solid fa-triangle-exclamation"></i><p>${
+      err && err.message === 'Permission denied'
+        ? 'Tidak bisa membaca daftar perangkat: rules database belum dipublikasikan.'
+        : 'Tidak bisa membaca daftar perangkat: ' + ((err && err.message) || 'koneksi gagal')
+    }</p></div>`;
   });
 }
 
@@ -1588,8 +1628,9 @@ async function deleteSelectedDevices() {
   });
   if (!confirm(`Hapus ${selectedDeviceIds.size} perangkat berikut?\n\n${names.join('\n')}\n\nData perangkat di server akan dihapus permanen.`)) return;
   const promises = [];
-  selectedDeviceIds.forEach(id => {
-    promises.push(db.ref(`phoneset/users/${currentUser.uid}/devices/${id}`).remove());
+  selectedDeviceIds.forEach(key => {
+    const [owner, id] = key.split('|');
+    promises.push(db.ref(`phoneset/users/${owner}/devices/${id}`).remove());
   });
   try {
     await Promise.all(promises);

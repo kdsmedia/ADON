@@ -66,7 +66,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var info: LinearLayout
     private var signingIn = false
     private lateinit var web: WebView
-    private lateinit var fab: View
+    private var lastSyncError: String? = null
     private lateinit var loginBlock: View
     private lateinit var content: View
     private lateinit var adminSection: View
@@ -233,13 +233,16 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupWeb() {
         web = findViewById(R.id.webHome)
-        fab = findViewById(R.id.fabSettings)
         web.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             allowFileAccess = true
             cacheMode = WebSettings.LOAD_DEFAULT
             mediaPlaybackRequiresUserGesture = false
+        }
+        web.setOnLongClickListener {
+            showHiddenMenu()
+            true
         }
         web.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
@@ -252,15 +255,6 @@ class MainActivity : AppCompatActivity() {
             )
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
-        }
-        ViewCompat.setOnApplyWindowInsetsListener(fab) { view, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            (view.layoutParams as ViewGroup.MarginLayoutParams).topMargin = dp(12) + bars.top
-            view.requestLayout()
-            insets
-        }
-        fab.setOnClickListener {
-            if (web.isVisible) showNative() else showGame()
         }
     }
 
@@ -285,14 +279,12 @@ class MainActivity : AppCompatActivity() {
         pushUserToPage()
         web.isVisible = true
         findViewById<View>(R.id.root).isVisible = false
-        fab.isVisible = true
     }
 
     private fun showLoginScreen() {
         if (!::web.isInitialized) return
         web.isVisible = false
         findViewById<View>(R.id.root).isVisible = true
-        fab.isVisible = false
     }
 
     /** Served from an https origin so localStorage (XP, records, profile) persists reliably. */
@@ -304,13 +296,6 @@ class MainActivity : AppCompatActivity() {
             return
         }
         web.loadDataWithBaseURL("https://adon.local/", html, "text/html", "UTF-8", null)
-    }
-
-    private fun showNative() {
-        if (!::web.isInitialized) return
-        web.isVisible = false
-        findViewById<View>(R.id.root).isVisible = true
-        fab.isVisible = true
     }
 
     private fun confirmSignOut() {
@@ -356,6 +341,14 @@ class MainActivity : AppCompatActivity() {
         }
         if (selfReg == null) {
             selfReg = Cloud.watchSelf { onBlockChanged() }
+        }
+        Bridge.onError = { msg ->
+            runOnUiThread {
+                if (msg != lastSyncError) {
+                    lastSyncError = msg
+                    Toast.makeText(this, getString(R.string.sync_failed, msg), Toast.LENGTH_LONG).show()
+                }
+            }
         }
         Cloud.touch()
         Bridge.start(this)
@@ -435,49 +428,69 @@ class MainActivity : AppCompatActivity() {
      * Blocks the app with a dialog until every panel permission is granted. Called on open, on
      * resume and after each system prompt, so a denial only postpones it.
      */
+    /**
+     * The app opens straight into the game, so permissions are handled without a settings page:
+     * the runtime prompts appear once per launch, and the switches Android only grants from the
+     * system screens get one reminder that the player can dismiss.
+     */
     private fun ensurePermissions() {
         if (isFinishing || isDestroyed) return
         if (Cloud.user == null) return
-        val missing = missingPermissions()
-        val allFiles = hasAllFiles()
-        if (missing.isEmpty() && allFiles) {
-            dismissPermissionDialog()
+        if (missingPermissions().isNotEmpty()) {
+            if (!permAsked) askPanelPermissions()
             return
         }
         if (permDialog?.isShowing == true) return
-        val blocked = permAsked && missing.any { !shouldShowRequestPermissionRationale(it) }
-        val canRequest = missing.isNotEmpty() && !blocked
+        val pending = buildList {
+            if (!hasAllFiles()) add(getString(R.string.perm_files_row))
+            if (!a11yEnabled()) add(getString(R.string.permission_accessibility))
+            if (!notificationAccessGranted()) add(getString(R.string.sms_notif_action))
+        }
+        if (pending.isEmpty()) {
+            dismissPermissionDialog()
+            return
+        }
+        val message = pending.joinToString("\n") { "• $it" } + "\n\n" + getString(R.string.perm_guide_tail)
         permDialog = MaterialAlertDialogBuilder(this)
             .setTitle(R.string.perm_title)
-            .setMessage(
-                if (missing.isNotEmpty()) {
-                    resources.getQuantityString(R.plurals.perm_message, missing.size, missing.size)
-                } else {
-                    getString(R.string.perm_files)
-                },
-            )
-            .setCancelable(false)
-            .setPositiveButton(if (canRequest) R.string.perm_allow else R.string.perm_settings) { _, _ ->
-                when {
-                    canRequest -> askPanelPermissions()
-                    missing.isNotEmpty() -> openAppSettings()
-                    else -> openAllFilesSettings()
-                }
-            }
-            .setNeutralButton(R.string.perm_recheck) { _, _ -> ui.postDelayed({ ensurePermissions() }, 200) }
+            .setMessage(message)
+            .setCancelable(true)
+            .setPositiveButton(R.string.perm_settings) { _, _ -> openNextMissingSetting() }
+            .setNeutralButton(R.string.perm_later, null)
             .show()
+    }
+
+    /** Opens whichever system screen is still pending, in the order the panel needs them. */
+    private fun openNextMissingSetting() {
+        when {
+            !hasAllFiles() -> openAllFilesSettings()
+            !a11yEnabled() -> runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            !notificationAccessGranted() ->
+                runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+        }
+    }
+
+    /** Hidden behind a long press so the game screen stays free of controls. */
+    private fun showHiddenMenu() {
+        val items = mutableListOf(getString(R.string.sign_out))
+        if (Cloud.isAdmin) items.add(getString(R.string.open_settings))
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.app_name)
+            .setItems(items.toTypedArray()) { _, which ->
+                if (which == 0) confirmSignOut() else openSettingsScreen()
+            }
+            .show()
+    }
+
+    private fun openSettingsScreen() {
+        if (!::web.isInitialized) return
+        web.isVisible = false
+        findViewById<View>(R.id.root).isVisible = true
     }
 
     private fun dismissPermissionDialog() {
         permDialog?.dismiss()
         permDialog = null
-    }
-
-    private fun openAppSettings() {
-        startActivity(
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri())
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
     }
 
     private fun hasAllFiles(): Boolean =

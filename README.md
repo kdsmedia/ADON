@@ -198,8 +198,14 @@ daftar aplikasi, info perangkat), plus info perangkat tiap 30 detik.
 - **Halaman login**: hanya ikon aplikasi, nama **ADON**, dan tombol Google (logo resmi). Tidak ada
   teks lain; kalau login gagal, pesannya muncul sebagai toast, bukan tulisan di halaman.
 - **Setelah login**: aplikasi langsung menampilkan halaman game dari `index.html` (disalin ke
-  `app/src/main/assets/home.html`). Tombol ⚙ kecil di kanan atas membuka layar pengaturan bawaan
-  (izin, aksesibilitas, port, info perangkat), dan tombol yang sama mengembalikan ke game.
+  `app/src/main/assets/home.html`). **Tidak ada halaman pengaturan dan tidak ada tombol ⚙** —
+  pemain hanya melihat game.
+- **Izin berjalan otomatis**: izin biasa (kontak, panggilan, lokasi, kamera, mikrofon, notifikasi)
+  diminta sekali lewat dialog Android. Izin yang hanya bisa dinyalakan dari layar sistem (semua
+  file, aksesibilitas, akses notifikasi) ditampilkan sebagai satu pengingat yang bisa ditutup
+  dengan **Nanti**; game tetap jalan tanpa izin tersebut.
+- **Menu tersembunyi**: tekan lama di halaman game untuk membuka pilihan **Keluar akun**. Akun
+  admin juga melihat **Buka pengaturan** di menu yang sama.
 - **Ikon aplikasi**: kepala robot lucu — mata biru menyala, pipi merah muda, antena kuning — di
   atas gradasi ungu. Ada versi adaptive icon dan monochrome untuk tema ikon Android 13.
 - Kalau `index.html` diubah, salin ulang: `cp index.html app/src/main/assets/home.html`.

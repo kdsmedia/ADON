@@ -131,6 +131,10 @@ const db = firebase.database();
 
 let uid = null;
 let deviceId = null;
+// Admin memilih perangkat milik akun mana pun, jadi pemiliknya ikut disimpan.
+let ownerUid = null;
+const ADMIN_EMAIL = 'altomediaindonesia@gmail.com';
+const isAdminUser = () => auth.currentUser?.email === ADMIN_EMAIL;
 let path = '/';
 let filesUnsub = null;
 let appsCache = {};
@@ -145,7 +149,7 @@ function log(msg) {
   log._t = setTimeout(() => { el.style.display = 'none'; }, 6000);
 }
 
-const devPath = () => `phoneset/users/${uid}/devices/${deviceId}`;
+const devPath = () => `phoneset/users/${ownerUid || uid}/devices/${deviceId}`;
 const safePath = p => p.replace(/\//g, '_').replace(/^_/, '') || 'root';
 const fmtSize = n => {
   n = Number(n || 0);
@@ -191,6 +195,7 @@ $('btnLogout').onclick = () => auth.signOut();
 auth.onAuthStateChanged(user => {
   if (!user) {
     uid = null;
+    ownerUid = null;
     $('app').hidden = true;
     $('login').hidden = false;
     return;
@@ -203,23 +208,38 @@ auth.onAuthStateChanged(user => {
 
 // ---------------------------------------------------------------- devices
 function watchDevices() {
-  db.ref(`phoneset/users/${uid}/devices`).on('value', snap => {
-    const list = snap.val() || {};
+  const admin = isAdminUser();
+  db.ref(admin ? 'phoneset/users' : `phoneset/users/${uid}/devices`).on('value', snap => {
+    const raw = snap.val() || {};
     const sel = $('device');
-    const ids = Object.keys(list);
-    if (!ids.length) {
+    const entries = [];
+    if (admin) {
+      Object.entries(raw).forEach(([owner, userData]) => {
+        const email = userData?.profile?.email || userData?.email || owner;
+        Object.entries(userData?.devices || {}).forEach(([id, d]) => {
+          entries.push({ key: `${owner}|${id}`, id, owner, d, email });
+        });
+      });
+    } else {
+      Object.entries(raw).forEach(([id, d]) => entries.push({ key: id, id, owner: uid, d, email: '' }));
+    }
+    if (!entries.length) {
       sel.innerHTML = '<option value="">Belum ada perangkat</option>';
       deviceId = null;
+      ownerUid = null;
       return;
     }
-    const keep = deviceId && ids.includes(deviceId) ? deviceId : ids[0];
-    sel.innerHTML = ids.map(id => {
-      const info = (list[id] && list[id].info) || {};
-      const name = info.name || info.model || id;
-      return `<option value="${esc(id)}"${id === keep ? ' selected' : ''}>${esc(name)}</option>`;
+    const currentKey = deviceId ? (admin ? `${ownerUid || uid}|${deviceId}` : deviceId) : null;
+    const keep = entries.find(e => e.key === currentKey) || entries[0];
+    sel.innerHTML = entries.map(e => {
+      const info = (e.d && e.d.info) || {};
+      const name = info.name || info.model || e.id;
+      const label = admin ? `${name} — ${e.email}` : name;
+      return `<option value="${esc(e.key)}"${e.key === keep.key ? ' selected' : ''}>${esc(label)}</option>`;
     }).join('');
-    if (deviceId !== keep) {
-      deviceId = keep;
+    if (deviceId !== keep.id || ownerUid !== keep.owner) {
+      deviceId = keep.id;
+      ownerUid = keep.owner;
       path = '/';
       loadFiles();
       loadInfo();
@@ -228,7 +248,14 @@ function watchDevices() {
 }
 
 $('device').onchange = e => {
-  deviceId = e.target.value;
+  const parts = String(e.target.value).split('|');
+  if (parts.length === 2) {
+    ownerUid = parts[0];
+    deviceId = parts[1];
+  } else {
+    ownerUid = uid;
+    deviceId = parts[0];
+  }
   path = '/';
   loadFiles();
   loadInfo();

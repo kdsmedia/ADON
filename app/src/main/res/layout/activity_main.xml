@@ -457,18 +457,4 @@
         android:layout_height="match_parent"
         android:background="#0B1020"
         android:visibility="gone" />
-
-    <com.google.android.material.floatingactionbutton.FloatingActionButton
-        android:id="@+id/fabSettings"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top|end"
-        android:layout_margin="12dp"
-        android:contentDescription="@string/section_device"
-        android:src="@drawable/ic_settings"
-        android:visibility="gone"
-        app:backgroundTint="#B3151B2E"
-        app:elevation="0dp"
-        app:fabSize="mini"
-        app:tint="#FFFFFF" />
 </FrameLayout>

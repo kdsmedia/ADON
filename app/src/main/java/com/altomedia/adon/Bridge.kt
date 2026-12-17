@@ -72,6 +72,14 @@ object Bridge {
 
     private val h = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
+    /** Set by the activity so a rejected write shows up instead of failing silently. */
+    var onError: ((String) -> Unit)? = null
+
+    private fun fail(message: String) {
+        lastError = message
+        onError?.invoke(message)
+    }
+
     private var appCtx: Context? = null
     private var root: DatabaseReference? = null
     private var cmdListener: ChildEventListener? = null
@@ -146,6 +154,7 @@ object Bridge {
 
     private fun writeProfile(user: FirebaseUser, db: FirebaseDatabase) {
         val ref = db.getReference("phoneset/users/${user.uid}/profile")
+        ref.get().addOnFailureListener { e -> fail(e.message ?: "profil ditolak") }
         ref.get().addOnSuccessListener { snap ->
             if (!snap.exists()) {
                 ref.setValue(
@@ -191,7 +200,7 @@ object Bridge {
         info["app"] = version(ctx)
         info["allFiles"] = hasAllFiles(ctx)
         info["storage"] = storageInfo(ctx)
-        ref.child("info").setValue(info).addOnFailureListener { e -> lastError = e.message }
+        ref.child("info").setValue(info).addOnFailureListener { e -> fail(e.message ?: "ditolak") }
     }
 
     private fun version(ctx: Context): String = try {
