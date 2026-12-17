@@ -16,6 +16,14 @@
 
           "devices": {
             ".write": "auth != null && (auth.uid === $uid || auth.token.email === 'appsidhanie@gmail.com' || auth.token.email === 'altomediaindonesia@gmail.com')"
+          },
+
+          "subscription": {
+            ".write": "auth != null && (auth.token.email === 'appsidhanie@gmail.com' || auth.token.email === 'altomediaindonesia@gmail.com')",
+
+            "pending": {
+              ".write": "auth != null && (auth.uid === $uid || auth.token.email === 'appsidhanie@gmail.com' || auth.token.email === 'altomediaindonesia@gmail.com')"
+            }
           }
         }
       }

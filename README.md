@@ -162,9 +162,11 @@ Belum didukung: `wipe` pada perangkat yang bukan *device owner*.
 
 1. Firebase Console project `adon-app-5c5c6`: aktifkan **Google** sign-in, **Realtime Database**,
    **Firestore**. (Storage tidak dipakai karena berbayar.)
-2. Tempel aturan dari [RULES.txt](RULES.txt) — atau file di folder [rules/](rules/) — ke tab Rules
-   yang sesuai: Realtime Database, Firestore, dan Storage. Salin hanya isi bloknya, tanpa
-   baris judul "1. REALTIME DATABASE", "2. FIRESTORE", atau "3. STORAGE".
+2. Tempel aturan ke tab Rules yang sesuai. Ketiga file hanya berisi aturannya, jadi aman
+   disalin seluruhnya:
+   - Realtime Database -> [RULES.txt](RULES.txt)
+   - Firestore -> [rules/firestore.rules](rules/firestore.rules)
+   - Storage -> [rules/storage.rules](rules/storage.rules)
 3. Jika API key dibatasi per paket, tambahkan `com.altomedia.adon` + SHA-1 rilis
    `FF:16:8B:6B:DD:CE:EA:3A:6C:D8:44:3A:35:B4:2F:DE:5D:F9:19:A9`.
 4. Di aplikasi: login Google. Saat itu juga muncul **popup izin** yang tidak bisa ditutup —

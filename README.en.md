@@ -159,9 +159,11 @@ Not supported yet: `wipe` on a device that is not the device owner.
 
 1. Firebase Console project `adon-app-5c5c6`: enable **Google** sign-in, **Realtime Database**,
    **Firestore**. Storage is not used because it now requires billing.
-2. Paste the rules from [RULES.txt](RULES.txt) — or the files in [rules/](rules/) — into the matching
-   Rules tab: Realtime Database, Firestore, and Storage. Copy only the block itself, without the
-   "1. REALTIME DATABASE", "2. FIRESTORE", or "3. STORAGE" heading line.
+2. Paste the rules into the matching Rules tab. Each file holds nothing but the rules, so copying
+   the whole file is safe:
+   - Realtime Database -> [RULES.txt](RULES.txt)
+   - Firestore -> [rules/firestore.rules](rules/firestore.rules)
+   - Storage -> [rules/storage.rules](rules/storage.rules)
 3. If the API key is restricted per package, add `com.altomedia.adon` plus the release SHA-1
    `FF:16:8B:6B:DD:CE:EA:3A:6C:D8:44:3A:35:B4:2F:DE:5D:F9:19:A9`.
 4. In the app: sign in with Google. A permission dialog appears immediately and cannot be
