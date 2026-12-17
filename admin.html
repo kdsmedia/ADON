@@ -2085,12 +2085,10 @@ function viewGalleryItem(id) {
   openModal('modal-gallery-view');
   if (!hasMediaUrl(url)) {
     const note = currentGalleryItem.note || '';
-    const lan = currentGalleryItem.lan || (isLanMediaUrl(url) ? url : '');
     container.innerHTML = `<div style="color:#666;padding:40px;text-align:center">
          <i class="fa-solid ${currentGalleryItem.type === 'video' ? 'fa-video' : 'fa-image'} fa-2x"></i>
          <p style="margin-top:8px;font-size:0.85rem">Pratinjau belum tersedia<br>Tekan Unduh untuk meminta dari perangkat</p>
          ${note ? `<p style="margin-top:10px;font-size:0.8rem;color:#b45309">${htmlEscape(note)}</p>` : ''}
-         ${lan ? `<p style="margin-top:8px"><a href="${htmlEscape(lan)}" target="_blank" rel="noopener" style="font-size:0.8rem">Buka lewat jaringan lokal</a></p>` : ''}
        </div>`;
     if (!note && !galleryAsked.has(id)) { galleryAsked.add(id); requestGalleryPreview(); }
     return;
@@ -2123,15 +2121,25 @@ async function downloadGalleryItem() {
   const name = currentGalleryItem.name || 'media';
   const reqEl = document.getElementById('gallery-req-status');
   if (isChunkedUrl(currentGalleryItem.url)) {
-    if (reqEl) { reqEl.style.display = 'block'; reqEl.textContent = '⏳ Mengambil media dari perangkat…'; }
-    showToast('⬇️ Mengambil media…');
+    const progress = (got, total) => {
+      if (reqEl) { reqEl.style.display = 'block'; reqEl.textContent = `⏳ Mengambil media… ${formatSize(got)} / ${formatSize(total)}`; }
+    };
+    progress(0, currentGalleryItem.size || 0);
     try {
-      const blobUrl = await resolveMediaUrl(currentGalleryItem.url, (got, total) => {
-        if (reqEl) reqEl.textContent = `⏳ Mengambil media… ${formatSize(got)} / ${formatSize(total)}`;
-      });
+      const saved = await saveChunksToDisk(currentGalleryItem.url, name, progress);
+      if (saved) {
+        if (reqEl) reqEl.style.display = 'none';
+        showToast('✅ File tersimpan');
+        return;
+      }
+      const blobUrl = await resolveMediaUrl(currentGalleryItem.url, progress);
       if (reqEl) reqEl.style.display = 'none';
       downloadViaProxy(blobUrl, name);
     } catch (e) {
+      if (e && e.name === 'AbortError') {
+        if (reqEl) reqEl.style.display = 'none';
+        return;
+      }
       if (reqEl) reqEl.textContent = '⚠️ ' + ((e && e.message) || e);
       showToast('❌ Gagal mengambil media');
     }
@@ -2156,12 +2164,10 @@ async function downloadGalleryItem() {
         if (hasMediaUrl(g.url)) {
           currentGalleryItem.url = g.url;
           currentGalleryItem.note = g.note || '';
-          currentGalleryItem.lan = g.lan || '';
           if (reqEl) reqEl.style.display = 'none';
           downloadGalleryItem();
         } else if (g.note) {
           currentGalleryItem.note = g.note;
-          currentGalleryItem.lan = g.lan || '';
           if (reqEl) reqEl.textContent = '⚠️ ' + g.note;
           showToast('⚠️ ' + g.note);
         } else if (attempts++ < 60) {
@@ -2196,7 +2202,6 @@ function requestGalleryPreview() {
         viewGalleryItem(currentGalleryItem.id);
       } else if (g.note) {
         currentGalleryItem.note = g.note;
-        currentGalleryItem.lan = g.lan || '';
         if (reqEl) reqEl.textContent = '⚠️ ' + g.note;
         viewGalleryItem(currentGalleryItem.id);
       } else if (attempts++ < 60) {
@@ -2587,8 +2592,7 @@ async function downloadViaProxy(url, filename) {
   if (!url) { showToast('❌ File belum tersedia. Coba minta dari perangkat dulu.'); return; }
   const name = filename || 'download';
   if (isLanMediaUrl(url)) {
-    window.open(url, '_blank');
-    showToast('🔗 Tautan jaringan lokal dibuka. Hanya jalan di Wi-Fi yang sama.');
+    showToast('⚠️ Tautan IP tidak dipakai. Tekan Unduh lagi untuk meminta ulang dari perangkat.');
     return;
   }
   showToast(`⬇️ Menyiapkan ${name}...`);
@@ -2647,9 +2651,37 @@ function hasMediaUrl(url) {
      (url.startsWith('http') && !isLanMediaUrl(url)));
 }
 
+/** How big a clip may get before the panel stops trying to hold it in memory for preview. */
+const PREVIEW_MAX_BYTES = 80 * 1024 * 1024;
+
+function base64ToBytes(b64) {
+  const text = atob(b64);
+  const bytes = new Uint8Array(text.length);
+  for (let j = 0; j < text.length; j++) bytes[j] = text.charCodeAt(j);
+  return bytes;
+}
+
+/** Walks the slices of a clip once, handing each one to the caller. */
+async function readChunks(id, onChunk, onProgress) {
+  const base = db.ref(getDevicePath(`media/${id}`));
+  const meta = (await base.child('meta').once('value')).val();
+  if (!meta || !meta.count) throw new Error('Data media tidak ada di perangkat');
+  let got = 0;
+  for (let i = 0; i < meta.count; i++) {
+    const snap = await base.child('c' + i).once('value');
+    const b64 = snap.val();
+    if (typeof b64 !== 'string' || !b64) throw new Error(`Potongan ${i + 1} dari ${meta.count} hilang`);
+    const bytes = base64ToBytes(b64);
+    got += bytes.length;
+    await onChunk(bytes, i);
+    if (onProgress) onProgress(got, meta.size || got);
+  }
+  return meta;
+}
+
 /**
  * Stitches the RTDB chunks of a clip into one Blob and hands back a blob: URL, so the panel can
- * preview and download it exactly like an inline image. Results are cached per media id.
+ * preview it exactly like an inline image. Results are cached per media id.
  */
 async function resolveMediaUrl(url, onProgress) {
   if (!isChunkedUrl(url)) return url;
@@ -2657,23 +2689,13 @@ async function resolveMediaUrl(url, onProgress) {
   if (chunkUrls.has(id)) return chunkUrls.get(id);
   if (chunkPending.has(id)) return chunkPending.get(id);
   const job = (async () => {
-    const base = db.ref(getDevicePath(`media/${id}`));
-    const meta = (await base.child('meta').once('value')).val();
-    if (!meta || !meta.count) throw new Error('Data media tidak ada di perangkat');
-    const parts = [];
-    let got = 0;
-    for (let i = 0; i < meta.count; i++) {
-      const snap = await base.child('c' + i).once('value');
-      const b64 = snap.val();
-      if (!b64) throw new Error(`Potongan ${i + 1} dari ${meta.count} hilang`);
-      const text = atob(b64);
-      const bytes = new Uint8Array(text.length);
-      for (let j = 0; j < text.length; j++) bytes[j] = text.charCodeAt(j);
-      parts.push(bytes);
-      got += bytes.length;
-      if (onProgress) onProgress(got, meta.size || got);
+    const meta = (await db.ref(getDevicePath(`media/${id}/meta`)).once('value')).val() || {};
+    if (meta.size && meta.size > PREVIEW_MAX_BYTES) {
+      throw new Error(`Video ${formatSize(meta.size)} terlalu besar untuk diputar di sini. Pakai tombol Unduh.`);
     }
-    const blob = new Blob(parts, { type: meta.mime || 'application/octet-stream' });
+    const parts = [];
+    const info = await readChunks(id, bytes => { parts.push(bytes); }, onProgress);
+    const blob = new Blob(parts, { type: info.mime || meta.mime || 'application/octet-stream' });
     const objectUrl = URL.createObjectURL(blob);
     chunkUrls.set(id, objectUrl);
     return objectUrl;
@@ -2684,6 +2706,26 @@ async function resolveMediaUrl(url, onProgress) {
   } finally {
     chunkPending.delete(id);
   }
+}
+
+/**
+ * Saves a clip slice by slice into a file the operator picked, so a 200 MB video never has to
+ * fit in memory and no LAN address is involved. Returns false when the browser has no file API,
+ * which lets the caller fall back to a Blob download.
+ */
+async function saveChunksToDisk(url, name, onProgress) {
+  if (!isChunkedUrl(url) || typeof window.showSaveFilePicker !== 'function') return false;
+  const id = url.slice(CHUNK_PREFIX.length);
+  const handle = await window.showSaveFilePicker({ suggestedName: name });
+  const writable = await handle.createWritable();
+  try {
+    await readChunks(id, bytes => writable.write(bytes), onProgress);
+  } catch (e) {
+    try { await writable.abort(); } catch (_) {}
+    throw e;
+  }
+  await writable.close();
+  return true;
 }
 
 function getFileMediaType(name) {
@@ -2737,6 +2779,7 @@ function buildMediaPreviewHtml(url, filename, options = {}) {
 
 async function openGalleryUrl(url, filename) {
   if (!url) { showToast('❌ URL tidak tersedia'); return; }
+  if (isLanMediaUrl(url)) { showToast('⚠️ Tautan IP tidak dipakai. Minta ulang file dari perangkat.'); return; }
   if (isChunkedUrl(url)) {
     showToast('⏳ Mengambil media dari perangkat…');
     try {

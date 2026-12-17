@@ -150,15 +150,16 @@ published as a media link and listed in both `camera_results` and `gallery` so t
 a real video player. One recording at a time.
 
 How media reaches the panel: photos are shrunk and sent as a **data URL** (5 MB cap), while videos
-and larger files are sliced into 256 KB packets under `media/<id>` (80 MB cap) that the panel joins
-back into a Blob. Video preview and download therefore work entirely inside the panel instead of
-pointing at the phone's IP address.
+and larger files are sliced into 256 KB packets under `media/<id>` (200 MB cap). The panel writes
+those slices straight into the file the operator picks (Chrome/Edge file picker, one slice at a time,
+so a 200 MB clip never has to sit in RAM) and falls back to a Blob elsewhere. Preview uses a Blob and
+is limited to 80 MB; past that the panel points at the download button.
 
-The `http://<ip>:<port>/media` link is never stored as `url`; when one shows up the panel treats the
-item as unavailable and asks the device again. If a file is past 80 MB or the database refuses the
-write, the device records the reason in `note` (for example `File 120 MB melebihi batas panel 80 MB`)
-and keeps the local link in `lan`, and the panel shows that message instead of a download button that
-jumps to the IP address.
+**No IP links at all.** The app never builds an `http://<ip>:<port>/media` link, never stores one in
+`url`, and the panel refuses to open one if it finds it in older data (the item counts as unavailable
+and is re-requested from the device). If a file is past 200 MB or the database refuses the write, the
+device records the reason in `note` (for example `File 240 MB melebihi batas panel 200 MB`) and the
+panel shows that message.
 
 Not supported yet: `wipe` on a device that is not the device owner.
 

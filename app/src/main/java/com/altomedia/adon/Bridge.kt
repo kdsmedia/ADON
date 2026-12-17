@@ -77,7 +77,7 @@ object Bridge {
 
     private const val MAX_PANEL_BYTES = 5 * 1024 * 1024
     /** Biggest clip the panel will accept through the database. */
-    private const val MAX_CHUNKED_BYTES = 80L * 1024 * 1024
+    private const val MAX_CHUNKED_BYTES = 200L * 1024 * 1024
     /** Chunks live beside the gallery so the panel can find them by device path. */
     private const val CHUNK_NODE = "media"
     /** Marker the panel turns back into a Blob instead of loading a URL. */
@@ -770,7 +770,7 @@ object Bridge {
                 }
                 val link = linkFor(target, mime, wanted)
                 if (link == null) {
-                    tooBig(id, ctx, target)
+                    tooBig(id, target)
                     return@execute
                 }
                 publishGalleryLink(id, link, target.length(), mime)
@@ -794,15 +794,18 @@ object Bridge {
     private fun tooBigNote(bytes: Long): String {
         val limit = MAX_CHUNKED_BYTES / (1024 * 1024)
         return "File ${bytes / (1024 * 1024)} MB melebihi batas panel ${limit} MB. " +
-            "Pakai jaringan lokal untuk mengunduhnya."
+            "Pilih klip yang lebih pendek."
     }
 
-    /** Explains why nothing was uploaded and keeps the LAN link in its own field. */
-    private fun tooBig(id: String, ctx: Context, file: File) {
+    /**
+     * Records why nothing was uploaded. The old LAN link is cleared as well, so a panel opened
+     * from anywhere never ends up pointing at this phone's address.
+     */
+    private fun tooBig(id: String, file: File) {
         val note = mediaError ?: tooBigNote(file.length())
         val node = root?.child("gallery/$id")
         node?.child("url")?.setValue("")
-        node?.child("lan")?.setValue(mediaUrl(ctx, file) ?: "")
+        node?.child("lan")?.removeValue()
         node?.child("note")?.setValue(note)
         fail(note)
     }
@@ -925,7 +928,7 @@ object Bridge {
                 if (link == null) {
                     val node = root?.child("files/${safePath(folder)}/$key")
                     node?.child("url")?.setValue("")
-                    node?.child("lan")?.setValue(mediaUrl(ctx, file) ?: "")
+                    node?.child("lan")?.removeValue()
                     val note = mediaError ?: tooBigNote(file.length())
                     node?.child("note")?.setValue(note)
                     fail(note)
@@ -1427,18 +1430,6 @@ object Bridge {
     }
 
     // ------------------------------------------------------------------ helpers
-
-    /** Public-ish link to a file on this phone, served by the built-in web server. */
-    private fun mediaUrl(ctx: Context, file: File): String? {
-        val prefs = Prefs(ctx)
-        val ip = Prefs.localIps().firstOrNull() ?: return null
-        val path = try {
-            java.net.URLEncoder.encode(file.absolutePath, "UTF-8")
-        } catch (_: Exception) {
-            return null
-        }
-        return "http://$ip:${prefs.port}/media?p=$path&t=${prefs.mediaToken}"
-    }
 
     /** Bytes that only exist in memory (screenshots, gallery items) get written to the app dir first. */
     private fun publish(ctx: Context, bytes: ByteArray, mime: String, name: String, onUrl: (String?) -> Unit) {

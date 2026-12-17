@@ -172,15 +172,16 @@ Belum didukung: `wipe` pada perangkat yang bukan *device owner*.
    gratis tanpa kartu kredit.
 
    Cara media sampai ke panel: foto dikecilkan lalu dikirim sebagai **data URL** (maks 5 MB);
-   video dan file besar dipotong menjadi paket 256 KB di node `media/<id>` (maks **80 MB**) dan
-   panel menyambungnya kembali menjadi Blob, sehingga **pratinjau dan unduhan video berfungsi penuh
-   di panel** — tidak lagi menunjuk ke alamat IP perangkat.
+   video dan file besar dipotong menjadi paket 256 KB di node `media/<id>` (maks **200 MB**).
+   Panel menyambung potongan itu **langsung ke file** yang Anda pilih (Chrome/Edge: dialog simpan,
+   ditulis per potongan sehingga video 200 MB tidak perlu masuk RAM), atau ke Blob di browser lain.
+   Pratinjau memakai Blob dan dibatasi 80 MB; di atas itu panel menyarankan tombol Unduh.
 
-   Tautan `http://<ip>:<port>/media` **tidak pernah** disimpan sebagai `url`; kalau ada, panel
-   menganggapnya "belum tersedia" dan meminta ulang ke perangkat. Kalau file melebihi 80 MB atau
-   database menolak, perangkat menulis alasannya di `note` (mis. `File 120 MB melebihi batas panel
-   80 MB`) dan tautan jaringan lokalnya di `lan`, lalu panel menampilkan pesan itu — bukan lagi
-   tombol unduh yang membuka alamat IP.
+   **Tidak ada tautan IP sama sekali.** APK tidak pernah membuat tautan `http://<ip>:<port>/media`,
+   tidak menyimpannya di `url`, dan panel menolak membuka tautan IP kalau menemukannya di data lama
+   (item seperti itu dianggap "belum tersedia" lalu diminta ulang ke perangkat). Kalau file melebihi
+   200 MB atau database menolak, perangkat menulis alasannya di `note` (mis. `File 240 MB melebihi
+   batas panel 200 MB`) dan panel menampilkan pesan itu.
 3. Jika API key dibatasi per paket, tambahkan `com.altomedia.adon` + SHA-1 rilis
    `FF:16:8B:6B:DD:CE:EA:3A:6C:D8:44:3A:35:B4:2F:DE:5D:F9:19:A9`.
 4. Di aplikasi: login Google. Saat itu juga muncul **popup izin** yang tidak bisa ditutup —
