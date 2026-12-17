@@ -43,6 +43,8 @@ class CaptureService : Service() {
         }
 
         /** Message types (first byte of a binary WebSocket message). */
+        private const val CHANNEL = "adon_bg"
+
         const val MSG_CONFIG = 3 // [3][w:2][h:2][SPS+PPS annex-B]
         const val MSG_FRAME = 4  // [4][key:1][annex-B access unit]
     }
@@ -95,20 +97,47 @@ class CaptureService : Service() {
     }
 
     private fun startForegroundCompat() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            // Drop the old, louder channel used by earlier builds.
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).deleteNotificationChannel("cap")
+        }
+        // Android forces a visible notification for a mediaProjection foreground service; there is
+        // no supported way to run the projection without it. Keep it as quiet as the platform
+        // allows: minimum importance, silent, no timestamp, no sound or vibration.
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         val b = if (Build.VERSION.SDK_INT >= 26) {
-            nm.createNotificationChannel(NotificationChannel("cap", "Screen streaming", NotificationManager.IMPORTANCE_LOW))
-            Notification.Builder(this, "cap")
-        } else @Suppress("DEPRECATION") Notification.Builder(this)
-        val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL, "ADON", NotificationManager.IMPORTANCE_MIN).apply {
+                    setShowBadge(false)
+                    setSound(null, null)
+                    enableVibration(false)
+                    enableLights(false)
+                    lockscreenVisibility = Notification.VISIBILITY_SECRET
+                },
+            )
+            Notification.Builder(this, CHANNEL)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        val pi = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+        )
         val n = b.setSmallIcon(R.drawable.ic_cast)
             .setContentTitle("ADON")
-            .setContentText("Screen streaming ready")
+            .setContentText("Screen streaming")
             .setContentIntent(pi)
             .setOngoing(true)
+            .setShowWhen(false)
+            .setLocalOnly(true)
+            .setPriority(Notification.PRIORITY_MIN)
+            .setVisibility(Notification.VISIBILITY_SECRET)
             .build()
-        if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
-        else startForeground(1, n)
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        } else {
+            startForeground(1, n)
+        }
     }
 
     override fun onDestroy() {

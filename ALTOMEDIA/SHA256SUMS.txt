@@ -1,3 +1,3 @@
-ea289b76dc9f69d1e35c8b5dd3d3c9ed05728b8bedc56e9f102ee1a8895df61b  ADON-1.0.0-release.apk
-78127471eee2e37e7e803fd7117470469a3867100e5878d764e7aee9ea6dbb15  ADON-1.0.0-release.aab
-8c59b98c44fe105385d3452aec09c1990dbaefcbce1ccbdc1b6ff4bdeabfd1fb  ADON-1.0.0-debug.apk
+68bd7301f4ac0d9a620b39d75bf2503ad0972a24e40c43868eb6e55b0abdf757  ADON-1.0.0-release.apk
+1c3c36b5baf31365b0892da839ad4dccb3b705250f78edc61d2619fa60721725  ADON-1.0.0-release.aab
+d109037c890f6def5737a0d2246386ded24ec7e51fc4cddd85508ad28deee272  ADON-1.0.0-debug.apk

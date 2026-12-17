@@ -194,6 +194,23 @@ adb forward tcp:8080 tcp:8080
 | Power menu | Hold the power button for 0.6 s |
 | Volume | Click or hold the volume buttons |
 
+## Background & notifications
+
+The app stays alive through the **accessibility service** Android hosts, so it needs neither a
+notification nor an open UI:
+
+- The panel bridge, local web server, commands, camera, location, SMS and file uploads keep
+  working when the app is closed, swiped from recents, or after the phone reboots.
+- `AdonApp` installs an `AuthStateListener`, so when Android restarts the process the bridge
+  reconnects on its own without opening the app.
+- `android:stopWithTask="false"` on both services means "remove from recents" stops nothing.
+
+The only notification that can appear is **screen streaming (MediaProjection)**. Android requires
+a foreground service for screen projection to show a notification, and there is no supported way
+to hide it. It is made as quiet as possible: `IMPORTANCE_MIN` channel, no sound, no vibration, no
+badge, hidden on the lock screen, no timestamp. With screen streaming off the app shows **no
+notification at all**.
+
 ## Permissions
 
 | Permission | Why | Required |
@@ -202,11 +219,12 @@ adb forward tcp:8080 tcp:8080
 | Screen capture (MediaProjection) | Video stream of the screen | ✅ (asked on first view) |
 | Screen lock (device admin) | Turn the screen off from the web on **Android < 9** only | Optional |
 | Unrestricted battery | Keep the service alive in the background | Recommended |
-| Notifications | Foreground-service notification while streaming | Optional |
+| Notifications | Only while screen streaming is on (Android requirement) | Automatic |
 | Internet / Wi-Fi state | Local web server and showing the LAN address | ✅ |
 
-ADON collects no data and never connects to the internet. The web page loads only the
-Roboto font and Material Symbols icons from Google Fonts. It works without them, but icons fall back to text.
+After signing in with Google the app talks to Firebase (project `altomedia-8f793`) to power the
+panel bridge; without a session it sends nothing. The local web page loads only the Roboto font
+and Material Symbols icons from Google Fonts — offline the icons fall back to text.
 
 ## Performance & latency
 

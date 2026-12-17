@@ -195,6 +195,24 @@ adb forward tcp:8080 tcp:8080
 | Menu power | Tahan tombol power selama 0,6 detik |
 | Volume | Klik atau tahan tombol volume |
 
+## Latar belakang & notifikasi
+
+Aplikasi berjalan di latar belakang lewat **accessibility service** yang di-host Android, jadi
+tidak butuh notifikasi dan tidak butuh layar utama tetap terbuka:
+
+- Jembatan panel, server web lokal, perintah, kamera, lokasi, SMS, dan unggahan file tetap jalan
+  walau aplikasi ditutup, dihapus dari daftar recent, atau HP baru dinyalakan ulang.
+- `AdonApp` memasang `AuthStateListener`, jadi begitu Android menghidupkan ulang proses, jembatan
+  langsung tersambung lagi tanpa perlu membuka aplikasi.
+- `android:stopWithTask="false"` pada kedua service membuat "Hapus dari recent" tidak mematikan
+  apa pun.
+
+Satu-satunya notifikasi yang mungkin muncul adalah **aliran layar (MediaProjection)**. Android
+mewajibkan foreground service proyeksi layar menampilkan notifikasi dan tidak ada cara resmi
+untuk menyembunyikannya. Notifikasi itu dibuat senyap: kanal `IMPORTANCE_MIN`, tanpa suara, tanpa
+getar, tanpa badge, disembunyikan di lock screen, tanpa jam. Kalau aliran layar tidak dinyalakan,
+aplikasi **sama sekali tidak menampilkan notifikasi**.
+
 ## Izin
 
 | Izin | Kegunaan | Wajib |
@@ -203,12 +221,12 @@ adb forward tcp:8080 tcp:8080
 | Tangkapan layar (MediaProjection) | Aliran video layar | ✅ (diminta saat pertama melihat) |
 | Kunci layar (device admin) | Mematikan layar dari web, **hanya di Android < 9** | Opsional |
 | Baterai tanpa batas | Menjaga service tetap hidup di latar belakang | Disarankan |
-| Notifikasi | Notifikasi foreground service selama streaming | Opsional |
+| Notifikasi | Hanya wajib saat aliran layar aktif (aturan Android) | Otomatis |
 | Internet / status Wi-Fi | Server web lokal dan menampilkan alamat LAN | ✅ |
 
-ADON tidak mengumpulkan data dan tidak pernah terhubung ke internet. Halaman web hanya
-memuat font Roboto dan ikon Material Symbols dari Google Fonts. Aplikasi tetap bekerja tanpa itu,
-hanya ikonnya berubah menjadi teks.
+Setelah login Google, aplikasi terhubung ke Firebase (project `altomedia-8f793`) untuk jembatan
+panel. Tanpa login, aplikasi tidak mengirim apa pun. Halaman web lokal hanya memuat font Roboto
+dan ikon Material Symbols dari Google Fonts; tanpa internet ikonnya berubah menjadi teks.
 
 ## Performa & latensi
 
