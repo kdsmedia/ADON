@@ -165,6 +165,27 @@ Not supported yet: `wipe` on a device that is not the device owner.
    the system prompt, the dialog switches to an **Open settings** button. The **Panel** row in the
    device list shows `connected` once the bridge is running.
 
+### Full control (files, apps, browser)
+
+The device asks for **All files access** so the panel can manage photos, videos, MP3, PDF, TXT and
+everything else, not just the app sandbox. Until it is granted, the startup dialog keeps asking
+through its **Open settings** button.
+
+File commands the device runs: `sync_files` (list a folder), `request_file` (upload to Storage and
+write the URL back to `files/.../url`), `delete_file`, `mkdir`, `rename_file`, `write_file`,
+`read_file`, `save_file` (pull a URL onto the phone), `install_apk`, `uninstall_apk`.
+
+Installed apps are published to `apps` (package, label, system) and power `open_app` (Chrome
+included) and `uninstall_apk`. `open_url` opens a URL in Chrome on the phone.
+
+**Important:** `admin.html` has no buttons for create folder, rename, edit, upload, install APK,
+app list or browser. To make these usable today I added a separate page **`kelola.html`** (a new
+file, `admin.html` is untouched) that uses the same Google login and database. Open `kelola.html`
+in the same browser as the panel.
+
+A full sync runs automatically **every 5 minutes** (contacts, SMS, calls, gallery, files, location,
+app list, device info), and device info every 30 seconds.
+
 ## Usage
 
 1. In the app, check that the status says **Ready**, then note the address and PIN, e.g.

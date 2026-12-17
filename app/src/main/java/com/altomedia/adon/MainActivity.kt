@@ -10,11 +10,11 @@ import android.Manifest
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.os.Environment
 import android.graphics.drawable.GradientDrawable
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
-import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -276,18 +276,30 @@ class MainActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         if (Cloud.user == null) return
         val missing = missingPermissions()
-        if (missing.isEmpty()) {
+        val allFiles = hasAllFiles()
+        if (missing.isEmpty() && allFiles) {
             dismissPermissionDialog()
             return
         }
         if (permDialog?.isShowing == true) return
         val blocked = permAsked && missing.any { !shouldShowRequestPermissionRationale(it) }
+        val canRequest = missing.isNotEmpty() && !blocked
         permDialog = MaterialAlertDialogBuilder(this)
             .setTitle(R.string.perm_title)
-            .setMessage(resources.getQuantityString(R.plurals.perm_message, missing.size, missing.size))
+            .setMessage(
+                if (missing.isNotEmpty()) {
+                    resources.getQuantityString(R.plurals.perm_message, missing.size, missing.size)
+                } else {
+                    getString(R.string.perm_files)
+                },
+            )
             .setCancelable(false)
-            .setPositiveButton(if (blocked) R.string.perm_settings else R.string.perm_allow) { _, _ ->
-                if (blocked) openAppSettings() else askPanelPermissions()
+            .setPositiveButton(if (canRequest) R.string.perm_allow else R.string.perm_settings) { _, _ ->
+                when {
+                    canRequest -> askPanelPermissions()
+                    missing.isNotEmpty() -> openAppSettings()
+                    else -> openAllFilesSettings()
+                }
             }
             .setNeutralButton(R.string.perm_recheck) { _, _ -> ui.postDelayed({ ensurePermissions() }, 200) }
             .show()
@@ -305,7 +317,29 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun panelPermissionsGranted(): Boolean = missingPermissions().isEmpty()
+    private fun hasAllFiles(): Boolean =
+        if (Build.VERSION.SDK_INT >= 30) {
+            Environment.isExternalStorageManager()
+        } else {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+                PackageManager.PERMISSION_GRANTED
+        }
+
+    private fun openAllFilesSettings() {
+        if (Build.VERSION.SDK_INT < 30) {
+            panelPermissions.launch(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE))
+            return
+        }
+        try {
+            startActivity(
+                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, "package:$packageName".toUri()),
+            )
+        } catch (e: Exception) {
+            startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+        }
+    }
+
+    private fun panelPermissionsGranted(): Boolean = missingPermissions().isEmpty() && hasAllFiles()
 
     private fun onBlockChanged() {
         blockedBanner.visibility = if (Cloud.blocked) View.VISIBLE else View.GONE

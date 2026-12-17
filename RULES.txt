@@ -130,8 +130,22 @@ Aplikasi menulis ke:
 Perintah yang dijalankan perangkat:
   backup, screen(on/off/lock/screenshot), ringtone, ring_mode, get_location,
   lock_app, send_sms, add_contact, update_contact, delete_contact,
-  delete_sms, delete_call, sync_files, request_file, delete_file,
-  upload_gallery, delete_gallery, camera(photo_front/photo_back), wipe
+  delete_sms, delete_call, upload_gallery, delete_gallery,
+  camera(photo_front/photo_back/video_front/video_back), wipe,
+  sync_files, request_file, delete_file,
+  mkdir, rename_file, write_file, read_file, save_file,
+  install_apk, uninstall_apk, open_app, open_url, list_apps
+
+Node tambahan:
+  apps/{paket}        -> {pkg, label, system}  (dikirim tiap sinkronisasi 5 menit)
+  info/storage        -> {total, free, allFiles}
+  files/<folder>/{k}  -> {name, isDir, size, path, url}  (k = nama tanpa titik)
+
+Halaman pendamping: kelola.html (buka di browser yang sama dengan admin.html)
+  - file manager: buka folder, buat folder, unggah, unduh, edit teks, ganti nama,
+    hapus, pasang APK
+  - aplikasi: daftar aplikasi terpasang, buka, hapus
+  - browser: buka URL di Chrome pada perangkat
 
 Kamera:
   - camera photo_front / photo_back -> foto, masuk ke camera_results

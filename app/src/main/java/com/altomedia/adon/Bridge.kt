@@ -9,6 +9,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.StatFs
 import android.graphics.Bitmap
 import android.hardware.display.DisplayManager
 import android.media.AudioManager
@@ -39,6 +40,7 @@ import androidx.camera.video.Recorder
 import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -182,6 +184,8 @@ object Bridge {
         info["lastSeen"] = System.currentTimeMillis()
         info["port"] = Prefs(ctx).port
         info["app"] = version(ctx)
+        info["allFiles"] = hasAllFiles(ctx)
+        info["storage"] = storageInfo(ctx)
         ref.child("info").setValue(info).addOnFailureListener { e -> lastError = e.message }
     }
 
@@ -247,6 +251,16 @@ object Bridge {
         "delete_gallery" -> deleteGallery(value?.toString())
         "camera" -> camera(value?.toString() ?: "photo_back")
         "wipe" -> wipe()
+        "mkdir" -> mkdir(value)
+        "rename_file" -> renameFile(value as? Map<*, *>)
+        "write_file" -> writeFile(value as? Map<*, *>)
+        "read_file" -> readFile(value as? Map<*, *>)
+        "save_file" -> saveFile(value as? Map<*, *>)
+        "install_apk" -> installApk(value as? Map<*, *>)
+        "uninstall_apk" -> uninstallApk(value?.toString())
+        "open_app" -> openApp(value?.toString())
+        "open_url" -> openUrl(value?.toString())
+        "list_apps" -> { syncApps(); "daftar aplikasi diperbarui" }
         else -> "perintah tidak dikenal: $type"
     }
 
@@ -277,7 +291,12 @@ object Bridge {
     private fun screenshot(): String {
         val ctx = appCtx ?: return "no context"
         val svc = RemoteService.instance ?: return "aksesibilitas belum aktif"
-        if (Build.VERSION.SDK_INT < 30) return "screenshot butuh Android 11+"
+        if (Build.VERSION.SDK_INT < 30) {
+            if (Build.VERSION.SDK_INT < 28) return "screenshot butuh Android 9+"
+            svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT)
+            h.postDelayed({ uploadLatestScreenshot(ctx) }, 1500)
+            return "screenshot diambil lewat sistem"
+        }
         val latch = java.util.concurrent.CountDownLatch(1)
         var out = "gagal mengambil screenshot"
         svc.takeScreenshot(Display.DEFAULT_DISPLAY, ContextCompat.getMainExecutor(ctx), object : android.accessibilityservice.AccessibilityService.TakeScreenshotCallback {
@@ -309,6 +328,33 @@ object Bridge {
         })
         latch.await(6, java.util.concurrent.TimeUnit.SECONDS)
         return out
+    }
+
+    /** Android 9/10 cannot hand a bitmap to apps, so pick up the file the system just saved. */
+    private fun uploadLatestScreenshot(ctx: Context) {
+        io.execute {
+            try {
+                val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                val projection = arrayOf(MediaStore.MediaColumns._ID)
+                ctx.contentResolver.query(
+                    collection, projection, null, null,
+                    "${MediaStore.MediaColumns.DATE_ADDED} DESC",
+                )?.use { c ->
+                    if (!c.moveToNext()) return@use
+                    val item = ContentUris.withAppendedId(collection, c.getLong(0))
+                    val bytes = ctx.contentResolver.openInputStream(item)?.use { it.readBytes() } ?: return@use
+                    upload(ctx, bytes, "image/jpeg", "shots/${deviceId}_${System.currentTimeMillis()}.jpg") { url ->
+                        if (url != null) {
+                            root?.child("screenshots/${System.currentTimeMillis()}")?.setValue(
+                                mapOf("url" to url, "timestamp" to System.currentTimeMillis()),
+                            )
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "legacy screenshot failed", e)
+            }
+        }
     }
 
     private fun ringtone(action: String): String {
@@ -678,15 +724,59 @@ object Bridge {
 
     // ------------------------------------------------------------------ files
 
-    private fun rootDir(ctx: Context): File =
+    fun hasAllFiles(ctx: Context): Boolean =
         if (Build.VERSION.SDK_INT >= 30) {
-            ctx.getExternalFilesDir(null) ?: Environment.getExternalStorageDirectory()
+            Environment.isExternalStorageManager()
         } else {
-            Environment.getExternalStorageDirectory()
+            granted(ctx, Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }
+
+    /** Shared storage when the user granted "all files access", otherwise the app sandbox. */
+    private fun rootDir(ctx: Context): File =
+        if (hasAllFiles(ctx)) {
+            Environment.getExternalStorageDirectory()
+        } else {
+            ctx.getExternalFilesDir(null) ?: Environment.getExternalStorageDirectory()
+        }
+
+    private fun resolve(path: String, name: String? = null): File? {
+        val ctx = appCtx ?: return null
+        val base = rootDir(ctx)
+        val dir = if (path == "/" || path.isBlank()) base else File(base, path.trimStart('/'))
+        return if (name.isNullOrBlank()) dir else File(dir, name)
+    }
 
     private fun safePath(path: String): String =
         path.replace("/", "_").trimStart('_').ifBlank { "root" }
+
+    /** Realtime Database rejects keys containing . # $ [ ], and file/package names are full of dots. */
+    private fun safeKey(name: String): String =
+        name.replace(Regex("[.#$\\[\\]]"), "_").ifBlank { "item" }
+
+    /** admin.html sends the file's full path, the companion page sends the folder; accept both. */
+    private fun folderOf(path: String): String {
+        val ctx = appCtx ?: return path
+        val base = rootDir(ctx)
+        val f = if (path == "/" || path.isBlank()) base else File(base, path.trimStart('/'))
+        if (f.isDirectory) return if (path.isBlank()) "/" else path
+        val rel = f.parentFile?.absolutePath?.removePrefix(base.absolutePath) ?: ""
+        return rel.ifBlank { "/" }
+    }
+
+    /** The panel addresses files by their sanitised key; map it back to the real name. */
+    private fun realName(path: String, id: String): String {
+        val ref = root ?: return id
+        return try {
+            val snap = com.google.android.gms.tasks.Tasks.await(
+                ref.child("files/${safePath(path)}/$id/name").get(),
+                4,
+                java.util.concurrent.TimeUnit.SECONDS,
+            )
+            snap.getValue(String::class.java) ?: id
+        } catch (e: Exception) {
+            id
+        }
+    }
 
     private fun syncFiles(path: String): String {
         val ctx = appCtx ?: return "no context"
@@ -695,7 +785,9 @@ object Bridge {
         val out = LinkedHashMap<String, Any>()
         val kids = dir.listFiles() ?: return "folder tidak bisa dibaca"
         kids.take(400).forEach { f ->
-            out[f.name] = mapOf(
+            var key = safeKey(f.name)
+            if (out.containsKey(key)) key = "${key}_${f.name.hashCode().toString().takeLast(4)}"
+            out[key] = mapOf(
                 "name" to f.name,
                 "isDir" to f.isDirectory,
                 "size" to (if (f.isFile) f.length() else 0L),
@@ -709,17 +801,18 @@ object Bridge {
 
     private fun requestFile(value: Map<*, *>?): String {
         val ctx = appCtx ?: return "data kosong"
-        val name = value?.get("id")?.toString() ?: return "nama kosong"
-        val path = value?.get("path")?.toString() ?: "/"
-        val base = rootDir(ctx)
-        val dir = if (path == "/" || path.isBlank()) base else File(base, path.trimStart('/'))
+        val key = value?.get("id")?.toString() ?: return "nama kosong"
+        val folder = folderOf(value?.get("path")?.toString() ?: "/")
+        val name = realName(folder, key)
+        val dir = resolve(folder) ?: return "no context"
         val file = File(dir, name)
+        if (file.isDirectory) return "itu folder, bukan file"
         if (!file.isFile) return "file tidak ada"
         if (file.length() > 25 * 1024 * 1024) return "file terlalu besar (>25MB)"
         io.execute {
             try {
-                upload(ctx, file.readBytes(), "application/octet-stream", "files/${deviceId}/${safePath(path)}/$name") { url ->
-                    if (url != null) root?.child("files/${safePath(path)}/$name/url")?.setValue(url)
+                upload(ctx, file.readBytes(), "application/octet-stream", "files/${deviceId}/${safePath(folder)}/$name") { url ->
+                    if (url != null) root?.child("files/${safePath(folder)}/$key/url")?.setValue(url)
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "upload file failed", e)
@@ -730,14 +823,15 @@ object Bridge {
 
     private fun deleteFile(value: Map<*, *>?): String {
         val ctx = appCtx ?: return "data kosong"
-        val name = value?.get("id")?.toString() ?: return "nama kosong"
-        val path = value?.get("path")?.toString() ?: "/"
-        val base = rootDir(ctx)
-        val dir = if (path == "/" || path.isBlank()) base else File(base, path.trimStart('/'))
+        val key = value?.get("id")?.toString() ?: return "nama kosong"
+        val folder = folderOf(value?.get("path")?.toString() ?: "/")
+        val name = realName(folder, key)
+        val dir = resolve(folder) ?: return "no context"
         val file = File(dir, name)
-        val ok = file.delete()
-        if (ok) root?.child("files/${safePath(path)}/$name")?.removeValue()
-        return if (ok) "file dihapus" else "gagal menghapus file"
+        if (!file.exists()) return "file tidak ada"
+        val ok = if (file.isDirectory) file.deleteRecursively() else file.delete()
+        if (ok) root?.child("files/${safePath(folder)}/$key")?.removeValue()
+        return if (ok) "dihapus: $name" else "gagal menghapus $name"
     }
 
     // ------------------------------------------------------------------ camera
@@ -755,6 +849,8 @@ object Bridge {
                 val provider = future.get()
                 val capture = ImageCapture.Builder()
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                    .setJpegQuality(95)
+                    .setFlashMode(if (front) ImageCapture.FLASH_MODE_OFF else ImageCapture.FLASH_MODE_AUTO)
                     .build()
                 val selector = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
                 provider.unbindAll()
@@ -812,7 +908,7 @@ object Bridge {
                 val recorder = Recorder.Builder()
                     .setQualitySelector(
                         QualitySelector.fromOrderedList(
-                            listOf(Quality.HD, Quality.SD),
+                            listOf(Quality.FHD, Quality.HD, Quality.SD),
                             FallbackStrategy.lowerQualityOrHigherThan(Quality.SD),
                         ),
                     )
@@ -881,6 +977,190 @@ object Bridge {
         return "rekaman ${if (front) "depan" else "belakang"} ${VIDEO_MS / 1000} detik dimulai"
     }
 
+
+    // ------------------------------------------------------------------ file management
+
+    private fun pairOf(value: Any?): Pair<String, String> = when (value) {
+        is Map<*, *> -> (value["path"]?.toString() ?: "/") to (value["name"]?.toString() ?: "")
+        null -> "/" to ""
+        else -> "/" to value.toString()
+    }
+
+    private fun mkdir(value: Any?): String {
+        val (rawPath, name) = pairOf(value)
+        if (name.isBlank()) return "nama folder kosong"
+        val path = folderOf(rawPath)
+        val dir = resolve(path) ?: return "no context"
+        val target = File(dir, name)
+        if (target.exists()) return "folder sudah ada"
+        val ok = target.mkdirs()
+        syncFiles(path)
+        return if (ok) "folder dibuat: $name" else "gagal membuat folder"
+    }
+
+    private fun renameFile(value: Map<*, *>?): String {
+        val folder = folderOf(value?.get("path")?.toString() ?: "/")
+        val rawFrom = value?.get("from")?.toString() ?: value?.get("id")?.toString() ?: return "nama asal kosong"
+        val from = realName(folder, rawFrom)
+        val to = value?.get("to")?.toString() ?: return "nama baru kosong"
+        val dir = resolve(folder) ?: return "no context"
+        val src = File(dir, from)
+        if (!src.exists()) return "file tidak ada"
+        if (File(dir, to).exists()) return "nama tujuan sudah dipakai"
+        val ok = src.renameTo(File(dir, to))
+        syncFiles(folder)
+        return if (ok) "diganti nama: $from -> $to" else "gagal mengganti nama"
+    }
+
+    private fun writeFile(value: Map<*, *>?): String {
+        val folder = folderOf(value?.get("path")?.toString() ?: "/")
+        val name = value?.get("name")?.toString() ?: return "nama file kosong"
+        val content = value?.get("content")?.toString() ?: ""
+        val dir = resolve(folder) ?: return "no context"
+        val file = File(dir, name)
+        return try {
+            file.parentFile?.mkdirs()
+            file.writeText(content)
+            syncFiles(folder)
+            "file disimpan: $name (${content.length} karakter)"
+        } catch (e: Exception) {
+            "gagal menyimpan: ${e.message}"
+        }
+    }
+
+    private fun readFile(value: Map<*, *>?): String {
+        val folder = folderOf(value?.get("path")?.toString() ?: "/")
+        val name = value?.get("name")?.toString()
+            ?: realName(folder, value?.get("id")?.toString() ?: return "nama file kosong")
+        val dir = resolve(folder) ?: return "no context"
+        val file = File(dir, name)
+        if (!file.isFile) return "file tidak ada"
+        if (file.length() > 200 * 1024) return "file terlalu besar untuk diedit (>200KB)"
+        return try {
+            file.readText()
+        } catch (e: Exception) {
+            "gagal membaca: ${e.message}"
+        }
+    }
+
+    private fun saveFile(value: Map<*, *>?): String {
+        val ctx = appCtx ?: return "no context"
+        val folder = folderOf(value?.get("path")?.toString() ?: "/")
+        val name = value?.get("name")?.toString() ?: return "nama file kosong"
+        val url = value?.get("url")?.toString() ?: return "url kosong"
+        val dir = resolve(folder) ?: return "no context"
+        io.execute {
+            try {
+                val bytes = java.net.URL(url).openStream().use { it.readBytes() }
+                val file = File(dir, name)
+                file.parentFile?.mkdirs()
+                file.writeBytes(bytes)
+                syncFiles(folder)
+            } catch (e: Exception) {
+                lastError = "unduh gagal: ${e.message}"
+            }
+        }
+        return "mengunduh $name"
+    }
+
+    private fun installApk(value: Map<*, *>?): String {
+        val ctx = appCtx ?: return "no context"
+        val folder = folderOf(value?.get("path")?.toString() ?: "/")
+        val name = value?.get("name")?.toString()
+            ?: realName(folder, value?.get("id")?.toString() ?: return "nama apk kosong")
+        val file = resolve(folder, name) ?: return "no context"
+        if (!file.isFile) return "apk tidak ada"
+        return try {
+            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)
+            val intent = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            ctx.startActivity(intent)
+            "pemasangan $name dibuka di perangkat"
+        } catch (e: Exception) {
+            "gagal memasang: ${e.message}"
+        }
+    }
+
+    private fun uninstallApk(pkg: String?): String {
+        val ctx = appCtx ?: return "no context"
+        if (pkg.isNullOrBlank()) return "nama paket kosong"
+        return try {
+            ctx.startActivity(
+                Intent(Intent.ACTION_DELETE, "package:$pkg".toUri())
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            "permintaan hapus $pkg dikirim"
+        } catch (e: Exception) {
+            "gagal menghapus: ${e.message}"
+        }
+    }
+
+    private fun openApp(pkg: String?): String {
+        val ctx = appCtx ?: return "no context"
+        if (pkg.isNullOrBlank()) return "nama paket kosong"
+        val pm = ctx.packageManager
+        val launch = pm.getLaunchIntentForPackage(pkg)
+            ?: return "aplikasi tidak punya layar utama atau tidak terpasang: $pkg"
+        return try {
+            ctx.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            "membuka $pkg"
+        } catch (e: Exception) {
+            "gagal membuka: ${e.message}"
+        }
+    }
+
+    private fun openUrl(url: String?): String {
+        val ctx = appCtx ?: return "no context"
+        if (url.isNullOrBlank()) return "url kosong"
+        val target = if (url.startsWith("http")) url else "https://$url"
+        val intent = Intent(Intent.ACTION_VIEW, target.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // Prefer Chrome so the admin sees a normal browser session, not a chooser.
+        val chrome = "com.android.chrome"
+        return try {
+            if (ctx.packageManager.getLaunchIntentForPackage(chrome) != null) intent.setPackage(chrome)
+            ctx.startActivity(intent)
+            "membuka $target"
+        } catch (e: Exception) {
+            try {
+                intent.setPackage(null)
+                ctx.startActivity(intent)
+                "membuka $target"
+            } catch (e2: Exception) {
+                "tidak ada browser: ${e2.message}"
+            }
+        }
+    }
+
+    private fun syncApps() {
+        val ctx = appCtx ?: return
+        val pm = ctx.packageManager
+        val out = LinkedHashMap<String, Any>()
+        try {
+            pm.getInstalledApplications(PackageManager.GET_META_DATA).take(400).forEach { app ->
+                out[safeKey(app.packageName)] = mapOf(
+                    "pkg" to app.packageName,
+                    "label" to pm.getApplicationLabel(app).toString(),
+                    "system" to ((app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0),
+                )
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "app list failed", e)
+        }
+        root?.child("apps")?.setValue(out)
+    }
+
+    private fun storageInfo(ctx: Context): Map<String, Any> = try {
+        val stat = StatFs(Environment.getExternalStorageDirectory().path)
+        mapOf(
+            "total" to stat.blockCountLong * stat.blockSizeLong,
+            "free" to stat.availableBlocksLong * stat.blockSizeLong,
+            "allFiles" to hasAllFiles(ctx),
+        )
+    } catch (e: Exception) {
+        mapOf("allFiles" to hasAllFiles(ctx))
+    }
+
     // ------------------------------------------------------------------ wipe
 
     private fun wipe(): String {
@@ -906,7 +1186,9 @@ object Bridge {
             try { syncCalls() } catch (e: Exception) { errors += "panggilan" }
             try { syncGallery() } catch (e: Exception) { errors += "galeri" }
             try { syncFiles("/") } catch (e: Exception) { errors += "file" }
+            try { syncApps() } catch (e: Exception) { errors += "aplikasi" }
             syncLocation()
+            publishInfo()
             root?.child("backup_timestamp")?.setValue(System.currentTimeMillis())
             val msg = if (errors.isEmpty()) "sinkronisasi selesai" else "sebagian gagal: ${errors.joinToString(",")}"
             lastError = if (errors.isEmpty()) null else msg

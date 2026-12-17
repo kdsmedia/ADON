@@ -10,6 +10,7 @@
     <string name="permission_capture">Screen capture</string>
     <string name="permission_lock">Screen lock</string>
     <string name="perm_title">Permissions required</string>
+    <string name="perm_files">Full storage access is still off. ADON needs it so the panel can manage photos, videos, music, documents and install APKs. Open settings, allow "All files access", then come back.</string>
     <string name="perm_allow">Allow</string>
     <string name="perm_settings">Open settings</string>
     <string name="perm_recheck">Check again</string>

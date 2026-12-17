@@ -166,6 +166,28 @@ Belum didukung: `wipe` pada perangkat yang bukan *device owner*.
    berhenti menampilkan dialog sistem, popup beralih ke tombol **Open settings**.
    Baris **Panel** di daftar perangkat menunjukkan `connected` bila jembatan sudah jalan.
 
+### Kontrol penuh (file, aplikasi, browser)
+
+Perangkat meminta izin **All files access** (semua file) supaya panel bisa mengelola foto, video,
+MP3, PDF, TXT, dan file lain — bukan hanya folder aplikasi. Kalau izin ini belum aktif, popup
+pembuka aplikasi akan terus meminta lewat tombol **Open settings**.
+
+Perintah file yang dijalankan perangkat: `sync_files` (isi folder), `request_file` (unggah ke
+Storage lalu URL ditulis ke `files/.../url`), `delete_file`, `mkdir`, `rename_file`, `write_file`,
+`read_file`, `save_file` (unduh dari URL ke perangkat), `install_apk`, `uninstall_apk`.
+
+Daftar aplikasi terpasang dikirim ke `apps` (paket, label, sistem), dipakai untuk `open_app`
+(termasuk Chrome) dan `uninstall_apk`. Perintah `open_url` membuka URL langsung di Chrome pada
+perangkat.
+
+**Catatan penting:** `admin.html` tidak punya tombol untuk buat folder, ganti nama, edit, unggah,
+pasang APK, daftar aplikasi, atau buka browser. Supaya fitur ini bisa dipakai sekarang, saya
+menambahkan halaman terpisah **`kelola.html`** (file baru, `admin.html` tidak diubah) yang memakai
+login Google dan database yang sama. Buka `kelola.html` di browser yang sama dengan panel.
+
+Sinkronisasi berjalan otomatis **setiap 5 menit** (kontak, SMS, panggilan, galeri, file, lokasi,
+daftar aplikasi, info perangkat), plus info perangkat tiap 30 detik.
+
 ## Penggunaan
 
 1. Di aplikasi, pastikan status menunjukkan **Ready**, lalu catat alamat dan PIN, misalnya
@@ -219,6 +241,8 @@ aplikasi **sama sekali tidak menampilkan notifikasi**.
 |---|---|---|
 | Accessibility service | Menyuntikkan sentuhan, tombol, dan teks; global action (Back, Home, …) | ✅ |
 | Tangkapan layar (MediaProjection) | Aliran video layar | ✅ (diminta saat pertama melihat) |
+| All files access | Mengelola seluruh file (foto, video, MP3, PDF, TXT, APK) | ✅ |
+| Install APK / daftar aplikasi | Pasang atau hapus aplikasi dari panel | ✅ |
 | Kunci layar (device admin) | Mematikan layar dari web, **hanya di Android < 9** | Opsional |
 | Baterai tanpa batas | Menjaga service tetap hidup di latar belakang | Disarankan |
 | Notifikasi | Hanya wajib saat aliran layar aktif (aturan Android) | Otomatis |
