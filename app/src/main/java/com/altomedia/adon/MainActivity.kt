@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Environment
+import android.util.Log
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -215,7 +216,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showGame() {
         if (!::web.isInitialized) return
-        if (web.url == null) web.loadUrl("file:///android_asset/home.html")
+        if (web.url == null) loadGame()
         web.isVisible = true
         findViewById<View>(R.id.root).isVisible = false
         fab.isVisible = true
@@ -226,6 +227,17 @@ class MainActivity : AppCompatActivity() {
         web.isVisible = false
         findViewById<View>(R.id.root).isVisible = true
         fab.isVisible = false
+    }
+
+    /** Served from an https origin so localStorage (XP, records, profile) persists reliably. */
+    private fun loadGame() {
+        val html = try {
+            assets.open("home.html").bufferedReader().use { it.readText() }
+        } catch (e: Exception) {
+            Log.w("ADON", "home.html missing", e)
+            return
+        }
+        web.loadDataWithBaseURL("https://adon.local/", html, "text/html", "UTF-8", null)
     }
 
     private fun showNative() {
