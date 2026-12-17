@@ -38,6 +38,11 @@ missing) and no instrumented tests, so on-device behaviour has to be verified by
   see `resolveMediaUrl` in `admin.html`), and only then the LAN `/media` link. Chunk sets carry an
   entry in `media_index/<id>` and are swept after 48 hours.
 
+- System bars are handled in exactly one place: `MainActivity` pads `rootHost` with
+  `systemBars + displayCutout + tappableElement` (IME aware). Do not add insets inside
+  `GameScreen` — it is transparent and lets the host paint the arena gradient behind the bars.
+  `ScreenFit` holds the width breakpoints (2 columns, 3 from 600 dp) and is unit tested.
+
 ## Conventions
 
 - Minimal changes, no redundant comments. A comment earns its place only when the code cannot

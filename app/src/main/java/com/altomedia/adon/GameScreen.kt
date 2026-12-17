@@ -3,7 +3,6 @@ package com.altomedia.adon
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -11,8 +10,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isNotEmpty
 import androidx.core.view.isVisible
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -39,15 +36,18 @@ class GameScreen(private val host: ArenaHost) {
     val context: Context get() = host.arenaContext
     val store = GameStore(context)
 
+    /** Transparent on purpose: MainActivity paints the gradient behind the system bars. */
     private val root = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        background = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Arena.BG_TOP, Arena.BG_BOTTOM),
-        )
     }
-    private val titleView = Arena.label(context, "", 19f, Arena.TEXT, true)
-    private val subtitleView = Arena.label(context, "", 12f, Arena.MUTED)
+    private val titleView = Arena.label(context, "", 19f, Arena.TEXT, true).apply {
+        isSingleLine = true
+        ellipsize = android.text.TextUtils.TruncateAt.END
+    }
+    private val subtitleView = Arena.label(context, "", 12f, Arena.MUTED).apply {
+        isSingleLine = true
+        ellipsize = android.text.TextUtils.TruncateAt.END
+    }
     private val coinsView = Arena.label(context, "", 13f, Arena.AMBER, true).apply {
         background = Arena.fill(0x33FBBF24, 20)
         setPadding(Arena.dp(10), Arena.dp(5), Arena.dp(10), Arena.dp(5))
@@ -91,14 +91,7 @@ class GameScreen(private val host: ArenaHost) {
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT),
         )
         buildNav()
-        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
-            val bars = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
-            )
-            header.setPadding(Arena.dp(12), Arena.dp(10) + bars.top, Arena.dp(12), Arena.dp(10))
-            navBar.setPadding(bars.left, Arena.dp(6), bars.right, Arena.dp(6) + bars.bottom)
-            insets
-        }
+        navBar.setPadding(Arena.dp(12), Arena.dp(6), Arena.dp(12), Arena.dp(6))
         showHome()
     }
 
@@ -275,8 +268,10 @@ class GameScreen(private val host: ArenaHost) {
     // ---------------------------------------------------------------- hub
 
     private fun hub(): View {
+        val width = context.resources.configuration.screenWidthDp
+        val side = Arena.dp(ScreenFit.sidePadding(width))
         val col = Arena.column(context).apply {
-            setPadding(Arena.dp(16), Arena.dp(8), Arena.dp(16), Arena.dp(28))
+            setPadding(side, Arena.dp(8), side, Arena.dp(28))
         }
         col.addView(playerCard())
         col.addView(
@@ -284,7 +279,7 @@ class GameScreen(private val host: ArenaHost) {
                 setPadding(0, Arena.dp(20), 0, Arena.dp(10))
             },
         )
-        GameSpecs.ALL.chunked(2).forEach { pair ->
+        GameSpecs.ALL.chunked(ScreenFit.columns(width)).forEach { pair ->
             val row = Arena.row(context).apply { gravity = Gravity.TOP }
             pair.forEach { spec ->
                 row.addView(

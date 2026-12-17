@@ -45,6 +45,7 @@ import androidx.core.view.isVisible
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -72,6 +73,7 @@ class MainActivity : AppCompatActivity(), ArenaHost {
     private lateinit var info: LinearLayout
     private var signingIn = false
     private lateinit var gameHost: FrameLayout
+    private lateinit var rootHost: FrameLayout
     private var gameScreen: GameScreen? = null
     private var settingsRequested = false
     private var lastSyncError: String? = null
@@ -124,9 +126,20 @@ class MainActivity : AppCompatActivity(), ArenaHost {
         onBackPressedDispatcher.addCallback(this, backToArena)
         backToArena.isEnabled = true
 
-        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { v, ins ->
-            val b = ins.getInsets(WindowInsetsCompat.Type.systemBars())
-            v.setPadding(b.left, b.top, b.right, b.bottom); ins
+        rootHost = findViewById(R.id.rootHost)
+        // One place owns the system bars: the scroll view and the arena both live inside it,
+        // so neither has to guess the status bar height (which OEM skins report differently).
+        ViewCompat.setOnApplyWindowInsetsListener(rootHost) { v, ins ->
+            // tappableElement is taller than the gesture handle on many skins, which is what
+            // keeps the arena menu out of the system bar's swipe zone.
+            val bars = ins.getInsets(
+                WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.tappableElement(),
+            )
+            val ime = ins.getInsets(WindowInsetsCompat.Type.ime())
+            v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+            ins
         }
 
         info = findViewById(R.id.info)
@@ -270,14 +283,33 @@ class MainActivity : AppCompatActivity(), ArenaHost {
             )
         }
         screen.refresh()
+        rootHost.background = Arena.gradient(Arena.BG_TOP, Arena.BG_BOTTOM, 0)
+        systemBarsLight(false)
         gameHost.isVisible = true
         findViewById<View>(R.id.root).isVisible = false
     }
 
-    private fun showLoginScreen() {
+    /** The arena is dark, so the bar icons have to turn light; the panel follows the theme. */
+    private fun systemBarsLight(light: Boolean) {
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = light
+            isAppearanceLightNavigationBars = light
+        }
+    }
+
+    private fun nightMode(): Boolean =
+        (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+
+    /** Login and settings share the same themed chrome. */
+    private fun showPanel() {
+        rootHost.background = null
+        systemBarsLight(!nightMode())
         gameHost.isVisible = false
         findViewById<View>(R.id.root).isVisible = true
     }
+
+    private fun showLoginScreen() = showPanel()
 
     override val arenaContext: Context get() = this
 
@@ -292,8 +324,7 @@ class MainActivity : AppCompatActivity(), ArenaHost {
     /** Hides the arena so the panel settings can take over; back returns to the game. */
     override fun showSettings() {
         settingsRequested = true
-        gameHost.isVisible = false
-        findViewById<View>(R.id.root).isVisible = true
+        showPanel()
     }
 
     override fun showAppInfo() = openAppInfo()
@@ -329,12 +360,7 @@ class MainActivity : AppCompatActivity(), ArenaHost {
         }
         loginBlock.visibility = View.GONE
         content.visibility = View.VISIBLE
-        if (settingsRequested) {
-            gameHost.isVisible = false
-            findViewById<View>(R.id.root).isVisible = true
-        } else {
-            showGame()
-        }
+        if (settingsRequested) showPanel() else showGame()
         accName.text = user.displayName ?: (user.email ?: "")
         accEmail.text = user.email
         val admin = Cloud.isAdmin
