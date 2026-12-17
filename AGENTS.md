@@ -49,5 +49,11 @@ missing) and no instrumented tests, so on-device behaviour has to be verified by
   properties the release build silently falls back to the debug key, so always verify with
   `apksigner verify --print-certs` — the DN must read `CN=ALTOMEDIA`.
 - `index.html` has no build step; run `node --check` on the extracted script after editing it.
+  It is only the browser version now — the APK ships native games instead.
+- The in-app game is native Kotlin, not a WebView: `GameScreen` (hub, tabs, navigation) hosts the
+  ten `MiniGame` subclasses in `GamesBoard.kt` / `GamesFast.kt`, with progress in `GameStore`
+  (`SharedPreferences` key `arena_profile`). Rules live in `GameStoreTest`; keep it green when
+  changing XP, coins, streak, quests or records. A running game must be stopped through
+  `MiniGame.stop()` / `GameScreen.release()` — every clock is a `Handler` callback.
 - The git credential for pushing lives in `.git/adon-credentials` (repo-local `store` helper).
   Never commit it and never delete it.
