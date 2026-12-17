@@ -450,6 +450,7 @@
         </LinearLayout>
     </LinearLayout>
 </ScrollView>
+
     <FrameLayout
         android:id="@+id/gameHost"
         android:layout_width="match_parent"
