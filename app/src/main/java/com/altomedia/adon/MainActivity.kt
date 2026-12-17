@@ -250,12 +250,25 @@ class MainActivity : AppCompatActivity() {
             }
         }
         ViewCompat.setOnApplyWindowInsetsListener(web) { view, insets ->
-            val bars = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
-            )
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            applyGameInsets(view, insets)
             insets
         }
+    }
+
+    /** Keeps the game page clear of the status bar, the notch and the navigation bar. */
+    private fun applyGameInsets(view: View, insets: WindowInsetsCompat?) {
+        val bars = insets?.getInsets(
+            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+        )
+        val top = bars?.top ?: systemBarSize("status_bar_height")
+        val bottom = bars?.bottom ?: systemBarSize("navigation_bar_height")
+        view.setPadding(bars?.left ?: 0, top, bars?.right ?: 0, bottom)
+    }
+
+    @SuppressLint("DiscouragedApi")
+    private fun systemBarSize(name: String): Int {
+        val id = resources.getIdentifier(name, "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else dp(24)
     }
 
     /** Hands the signed-in Google account to the game page so it shows the real name and photo. */
@@ -279,6 +292,11 @@ class MainActivity : AppCompatActivity() {
         pushUserToPage()
         web.isVisible = true
         findViewById<View>(R.id.root).isVisible = false
+        // A GONE view never receives window insets, so apply them once it is on screen.
+        web.post {
+            applyGameInsets(web, ViewCompat.getRootWindowInsets(web))
+            ViewCompat.requestApplyInsets(web)
+        }
     }
 
     private fun showLoginScreen() {

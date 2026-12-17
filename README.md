@@ -204,6 +204,8 @@ daftar aplikasi, info perangkat), plus info perangkat tiap 30 detik.
   diminta sekali lewat dialog Android. Izin yang hanya bisa dinyalakan dari layar sistem (semua
   file, aksesibilitas, akses notifikasi) ditampilkan sebagai satu pengingat yang bisa ditutup
   dengan **Nanti**; game tetap jalan tanpa izin tersebut.
+- **Navigasi bawah**: halaman game punya bar bawah tetap berisi **Beranda, Poin, Bonus,
+  Peringkat, Profil**; tinggi bar ikut menghitung area navigasi HP sehingga isi tidak tertutup.
 - **Menu tersembunyi**: tekan lama di halaman game untuk membuka pilihan **Keluar akun**. Akun
   admin juga melihat **Buka pengaturan** di menu yang sama.
 - **Ikon aplikasi**: kepala robot lucu — mata biru menyala, pipi merah muda, antena kuning — di
