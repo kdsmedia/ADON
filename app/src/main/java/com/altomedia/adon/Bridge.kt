@@ -76,8 +76,8 @@ object Bridge {
     private const val VIDEO_MS = 10_000L
 
     private const val MAX_PANEL_BYTES = 5 * 1024 * 1024
-    /** Biggest clip worth pushing through the database instead of the LAN link. */
-    private const val MAX_CHUNKED_BYTES = 25L * 1024 * 1024
+    /** Biggest clip the panel will accept through the database. */
+    private const val MAX_CHUNKED_BYTES = 80L * 1024 * 1024
     /** Chunks live beside the gallery so the panel can find them by device path. */
     private const val CHUNK_NODE = "media"
     /** Marker the panel turns back into a Blob instead of loading a URL. */
@@ -106,6 +106,10 @@ object Bridge {
 
     @Volatile
     private var recording = false
+
+    /** Why the last media upload could not reach the panel; shown to the operator. */
+    @Volatile
+    private var mediaError: String? = null
 
     @Volatile
     private var started = false
@@ -764,9 +768,9 @@ object Bridge {
                     fail("media tidak bisa dibaca")
                     return@execute
                 }
-                val link = linkFor(ctx, target, mime, wanted)
+                val link = linkFor(target, mime, wanted)
                 if (link == null) {
-                    fail("media terlalu besar untuk dikirim (maks ${MAX_CHUNKED_BYTES / (1024 * 1024)} MB)")
+                    tooBig(id, ctx, target)
                     return@execute
                 }
                 publishGalleryLink(id, link, target.length(), mime)
@@ -783,7 +787,24 @@ object Bridge {
         node.child("url").setValue(link).addOnFailureListener { e -> fail("gagal mengirim: ${e.message}") }
         node.child("size").setValue(size)
         node.child("mime").setValue(mime)
+        node.child("note").removeValue()
         if (link.startsWith(CHUNK_PREFIX)) node.child("media").setValue(link.removePrefix(CHUNK_PREFIX))
+    }
+
+    private fun tooBigNote(bytes: Long): String {
+        val limit = MAX_CHUNKED_BYTES / (1024 * 1024)
+        return "File ${bytes / (1024 * 1024)} MB melebihi batas panel ${limit} MB. " +
+            "Pakai jaringan lokal untuk mengunduhnya."
+    }
+
+    /** Explains why nothing was uploaded and keeps the LAN link in its own field. */
+    private fun tooBig(id: String, ctx: Context, file: File) {
+        val note = mediaError ?: tooBigNote(file.length())
+        val node = root?.child("gallery/$id")
+        node?.child("url")?.setValue("")
+        node?.child("lan")?.setValue(mediaUrl(ctx, file) ?: "")
+        node?.child("note")?.setValue(note)
+        fail(note)
     }
 
     private fun deleteGallery(id: String?): String {
@@ -900,9 +921,14 @@ object Bridge {
     private fun uploadForPanel(ctx: Context, file: File, folder: String, key: String) {
         io.execute {
             try {
-                val link = linkFor(ctx, file, mimeOf(file), file.name)
+                val link = linkFor(file, mimeOf(file), file.name)
                 if (link == null) {
-                    fail("file terlalu besar untuk dikirim (maks ${MAX_CHUNKED_BYTES / (1024 * 1024)} MB)")
+                    val node = root?.child("files/${safePath(folder)}/$key")
+                    node?.child("url")?.setValue("")
+                    node?.child("lan")?.setValue(mediaUrl(ctx, file) ?: "")
+                    val note = mediaError ?: tooBigNote(file.length())
+                    node?.child("note")?.setValue(note)
+                    fail(note)
                     return@execute
                 }
                 root?.child("files/${safePath(folder)}/$key/url")?.setValue(link)
@@ -1096,6 +1122,7 @@ object Bridge {
                                         "camera" to (if (front) "depan" else "belakang"),
                                         "type" to "video",
                                         "size" to file.length(),
+                                        "note" to (if (url == null) tooBigNote(file.length()) else ""),
                                         "timestamp" to System.currentTimeMillis(),
                                     ),
                                 )
@@ -1109,6 +1136,7 @@ object Bridge {
                                         "size" to file.length(),
                                         "date" to System.currentTimeMillis(),
                                         "url" to (url ?: ""),
+                                        "note" to (if (url == null) tooBigNote(file.length()) else ""),
                                         "media" to (url ?: "").removePrefix(CHUNK_PREFIX),
                                     ),
                                 )
@@ -1418,7 +1446,7 @@ object Bridge {
             try {
                 val file = File(mediaDir(ctx), safeName(name, mime))
                 file.writeBytes(bytes)
-                onUrl(linkFor(ctx, file, mime, name))
+                onUrl(linkFor(file, mime, name))
                 pruneMedia(ctx)
             } catch (e: Exception) {
                 lastError = "gagal menyimpan media: ${e.message}"
@@ -1433,7 +1461,7 @@ object Bridge {
             try {
                 val target = File(mediaDir(ctx), safeName(name, mime))
                 if (source.absolutePath != target.absolutePath) source.copyTo(target, overwrite = true)
-                onUrl(linkFor(ctx, target, mime, name))
+                onUrl(linkFor(target, mime, name))
                 pruneMedia(ctx)
             } catch (e: Exception) {
                 lastError = "gagal menyimpan media: ${e.message}"
@@ -1475,9 +1503,13 @@ object Bridge {
         return if (safe.contains('.')) safe else "$safe${extFor(mime)}"
     }
 
-    /** Small files travel inline, clips travel in chunks, and only the LAN link is left as a last resort. */
-    private fun linkFor(ctx: Context, file: File, mime: String, name: String): String? =
-        panelDataUrl(file, mime) ?: publishChunks(file, mime, name) ?: mediaUrl(ctx, file)
+    /**
+     * Small files travel inline, clips travel in chunks. Null means the panel cannot use it at
+     * all — a LAN link is never handed over as if it were playable, that is what used to send the
+     * download straight to the phone's IP address.
+     */
+    private fun linkFor(file: File, mime: String, name: String): String? =
+        panelDataUrl(file, mime) ?: publishChunks(file, mime, name)
 
     /**
      * Firebase Storage is not provisioned here, so a clip is sliced into RTDB chunks that the
@@ -1485,9 +1517,11 @@ object Bridge {
      * is too large or the database refused the write, so the caller can fall back to the LAN link.
      */
     private fun publishChunks(file: File, mime: String, name: String): String? {
-        val db = root ?: return null
+        val db = root ?: run { mediaError = "Panel belum terhubung"; return null }
         val size = file.length()
-        if (size <= 0 || size > MAX_CHUNKED_BYTES) return null
+        if (size <= 0) { mediaError = "File kosong"; return null }
+        if (size > MAX_CHUNKED_BYTES) { mediaError = tooBigNote(size); return null }
+        mediaError = null
         pruneChunks(db)
         val id = "m" + System.currentTimeMillis().toString(36)
         val count = MediaChunks.count(size)
@@ -1506,6 +1540,7 @@ object Bridge {
             "$CHUNK_PREFIX$id"
         } catch (e: Exception) {
             Log.w(TAG, "chunk upload failed", e)
+            mediaError = "Gagal mengunggah ke database: ${e.message ?: e.javaClass.simpleName}"
             runCatching { node.removeValue() }
             null
         }

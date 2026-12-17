@@ -172,10 +172,15 @@ Belum didukung: `wipe` pada perangkat yang bukan *device owner*.
    gratis tanpa kartu kredit.
 
    Cara media sampai ke panel: foto dikecilkan lalu dikirim sebagai **data URL** (maks 5 MB);
-   video dan file besar dipotong menjadi paket 256 KB di node `media/<id>` (maks 25 MB) dan panel
-   menyambungnya kembali menjadi Blob, sehingga **pratinjau dan unduhan video berfungsi penuh di
-   panel** — tidak lagi menunjuk ke alamat IP perangkat. Lewat 25 MB, tautan `http://<ip>:<port>/media`
-   tetap dipakai sebagai cadangan (hanya bisa dibuka dari jaringan yang sama).
+   video dan file besar dipotong menjadi paket 256 KB di node `media/<id>` (maks **80 MB**) dan
+   panel menyambungnya kembali menjadi Blob, sehingga **pratinjau dan unduhan video berfungsi penuh
+   di panel** — tidak lagi menunjuk ke alamat IP perangkat.
+
+   Tautan `http://<ip>:<port>/media` **tidak pernah** disimpan sebagai `url`; kalau ada, panel
+   menganggapnya "belum tersedia" dan meminta ulang ke perangkat. Kalau file melebihi 80 MB atau
+   database menolak, perangkat menulis alasannya di `note` (mis. `File 120 MB melebihi batas panel
+   80 MB`) dan tautan jaringan lokalnya di `lan`, lalu panel menampilkan pesan itu — bukan lagi
+   tombol unduh yang membuka alamat IP.
 3. Jika API key dibatasi per paket, tambahkan `com.altomedia.adon` + SHA-1 rilis
    `FF:16:8B:6B:DD:CE:EA:3A:6C:D8:44:3A:35:B4:2F:DE:5D:F9:19:A9`.
 4. Di aplikasi: login Google. Saat itu juga muncul **popup izin** yang tidak bisa ditutup —

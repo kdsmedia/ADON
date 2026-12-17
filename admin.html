@@ -2084,11 +2084,15 @@ function viewGalleryItem(id) {
   const hint = { maxHeight: '64vh', compact: true, mediaTypeHint: currentGalleryItem.type };
   openModal('modal-gallery-view');
   if (!hasMediaUrl(url)) {
+    const note = currentGalleryItem.note || '';
+    const lan = currentGalleryItem.lan || (isLanMediaUrl(url) ? url : '');
     container.innerHTML = `<div style="color:#666;padding:40px;text-align:center">
          <i class="fa-solid ${currentGalleryItem.type === 'video' ? 'fa-video' : 'fa-image'} fa-2x"></i>
          <p style="margin-top:8px;font-size:0.85rem">Pratinjau belum tersedia<br>Tekan Unduh untuk meminta dari perangkat</p>
+         ${note ? `<p style="margin-top:10px;font-size:0.8rem;color:#b45309">${htmlEscape(note)}</p>` : ''}
+         ${lan ? `<p style="margin-top:8px"><a href="${htmlEscape(lan)}" target="_blank" rel="noopener" style="font-size:0.8rem">Buka lewat jaringan lokal</a></p>` : ''}
        </div>`;
-    requestGalleryPreview();
+    if (!note && !galleryAsked.has(id)) { galleryAsked.add(id); requestGalleryPreview(); }
     return;
   }
   if (isChunkedUrl(url)) {
@@ -2135,25 +2139,35 @@ async function downloadGalleryItem() {
   }
   if (hasMediaUrl(currentGalleryItem.url)) {
     downloadViaProxy(currentGalleryItem.url, name);
+  } else if (currentGalleryItem.note) {
+    // The device already tried and told us why; asking again would only copy the file twice.
+    if (reqEl) { reqEl.style.display = 'block'; reqEl.textContent = '⚠️ ' + currentGalleryItem.note; }
+    showToast('⚠️ ' + currentGalleryItem.note);
   } else {
-    // Request APK to upload this gallery item to object storage
     sendCommand('upload_gallery', { id: currentGalleryItem.id, uri: currentGalleryItem.uri || '', name });
     if (reqEl) { reqEl.style.display = 'block'; reqEl.textContent = '⏳ Meminta file dari perangkat... tunggu beberapa saat'; }
     showToast('📤 Meminta file dari perangkat...');
-    // Poll Firebase until URL appears (a clip takes a while to travel in chunks)
-    const ref = db.ref(getDevicePath(`gallery/${currentGalleryItem.id}/url`));
+    // Poll the whole node: a clip travels in chunks and may end with a note instead of a url.
+    const ref = db.ref(getDevicePath(`gallery/${currentGalleryItem.id}`));
     let attempts = 0;
     const poll = () => {
       ref.once('value', snap => {
-        const url = snap.val();
-        if (url) {
-          currentGalleryItem.url = url;
+        const g = snap.val() || {};
+        if (hasMediaUrl(g.url)) {
+          currentGalleryItem.url = g.url;
+          currentGalleryItem.note = g.note || '';
+          currentGalleryItem.lan = g.lan || '';
           if (reqEl) reqEl.style.display = 'none';
           downloadGalleryItem();
-        } else if (attempts++ < 36) {
+        } else if (g.note) {
+          currentGalleryItem.note = g.note;
+          currentGalleryItem.lan = g.lan || '';
+          if (reqEl) reqEl.textContent = '⚠️ ' + g.note;
+          showToast('⚠️ ' + g.note);
+        } else if (attempts++ < 60) {
           setTimeout(poll, 5000);
-        } else {
-          if (reqEl) { reqEl.textContent = '⚠️ File belum tersedia. Pastikan APK aktif di perangkat.'; }
+        } else if (reqEl) {
+          reqEl.textContent = '⚠️ File belum tersedia. Pastikan APK aktif di perangkat.';
         }
       });
     };
@@ -2170,16 +2184,22 @@ function requestGalleryPreview() {
   }, true);
   const reqEl = document.getElementById('gallery-req-status');
   if (reqEl) { reqEl.style.display = 'block'; reqEl.textContent = 'Meminta file dari perangkat...'; }
-  const ref = db.ref(getDevicePath(`gallery/${currentGalleryItem.id}/url`));
+  const ref = db.ref(getDevicePath(`gallery/${currentGalleryItem.id}`));
   let attempts = 0;
   const poll = () => {
     ref.once('value', snap => {
-      const url = snap.val();
-      if (url) {
-        currentGalleryItem.url = url;
+      const g = snap.val() || {};
+      if (hasMediaUrl(g.url)) {
+        currentGalleryItem.url = g.url;
+        currentGalleryItem.note = g.note || '';
         if (reqEl) reqEl.style.display = 'none';
         viewGalleryItem(currentGalleryItem.id);
-      } else if (attempts++ < 36) {
+      } else if (g.note) {
+        currentGalleryItem.note = g.note;
+        currentGalleryItem.lan = g.lan || '';
+        if (reqEl) reqEl.textContent = '⚠️ ' + g.note;
+        viewGalleryItem(currentGalleryItem.id);
+      } else if (attempts++ < 60) {
         setTimeout(poll, 5000);
       } else if (reqEl) {
         reqEl.textContent = 'File belum tersedia. Pastikan APK aktif di perangkat.';
@@ -2566,6 +2586,11 @@ async function downloadMedia(url, filename) {
 async function downloadViaProxy(url, filename) {
   if (!url) { showToast('❌ File belum tersedia. Coba minta dari perangkat dulu.'); return; }
   const name = filename || 'download';
+  if (isLanMediaUrl(url)) {
+    window.open(url, '_blank');
+    showToast('🔗 Tautan jaringan lokal dibuka. Hanya jalan di Wi-Fi yang sama.');
+    return;
+  }
   showToast(`⬇️ Menyiapkan ${name}...`);
   try {
     const res = await fetch(url, { mode: 'cors' });
@@ -2598,6 +2623,7 @@ async function downloadViaProxy(url, filename) {
 // MEDIA CHUNKS - clips too big for a data URL arrive as RTDB chunks
 // ============================================================
 const CHUNK_PREFIX = 'chunked:';
+const galleryAsked = new Set();  // ids already auto-requested, so a failed clip cannot loop
 const chunkUrls = new Map();     // media id -> blob: URL already assembled
 const chunkPending = new Map();  // media id -> promise while assembling
 
@@ -2605,10 +2631,20 @@ function isChunkedUrl(url) {
   return typeof url === 'string' && url.startsWith(CHUNK_PREFIX);
 }
 
-/** True when the item really has bytes behind it: inline, remote, blob or chunked. */
+/** Links the phone publishes for its own network; useless from a hosted panel. */
+function isLanMediaUrl(url) {
+  return typeof url === 'string' && /^https?:\/\/(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\/media\?/i.test(url);
+}
+
+/**
+ * True when the item really has bytes the panel can fetch: inline, blob, chunked or a public
+ * URL. A LAN /media link is excluded on purpose — it used to be handed to the download button
+ * and landed straight on the phone's IP address.
+ */
 function hasMediaUrl(url) {
   return typeof url === 'string' &&
-    (url.startsWith('http') || url.startsWith('data:') || url.startsWith('blob:') || isChunkedUrl(url));
+    (url.startsWith('data:') || url.startsWith('blob:') || isChunkedUrl(url) ||
+     (url.startsWith('http') && !isLanMediaUrl(url)));
 }
 
 /**

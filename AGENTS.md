@@ -34,9 +34,10 @@ missing) and no instrumented tests, so on-device behaviour has to be verified by
   `port+1` exists for that reason). Deleting the asset breaks the LAN server.
 
 - Media for the panel travels three ways, picked by size in `Bridge.linkFor`: a data URL up to
-  5 MB, `MediaChunks` slices under `media/<id>` up to 25 MB (the panel stitches them into a Blob,
-  see `resolveMediaUrl` in `admin.html`), and only then the LAN `/media` link. Chunk sets carry an
-  entry in `media_index/<id>` and are swept after 48 hours.
+  5 MB, `MediaChunks` slices under `media/<id>` up to 80 MB (the panel stitches them into a Blob,
+  see `resolveMediaUrl` in `admin.html`). A LAN `/media` link is never written to `url`: the panel
+  ignores such links (`isLanMediaUrl`), re-requests the item, and shows `note`/`lan` when the device
+  cannot ship it. Chunk sets carry an entry in `media_index/<id>` and are swept after 48 hours.
 
 - System bars are handled in exactly one place: `MainActivity` pads `rootHost` with
   `systemBars + displayCutout + tappableElement` (IME aware). Do not add insets inside
