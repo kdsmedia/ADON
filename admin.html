@@ -2495,6 +2495,7 @@ function loadSettings(snap) {
   if (r2On) r2On.checked = s.useR2 === true;
   if (r2Url) r2Url.value = s.r2Worker || '';
   r2WorkerUrl = (s.r2Worker || '').trim();
+  try { if (r2WorkerUrl) localStorage.setItem('adon_r2_worker', r2WorkerUrl); } catch (e) {}
   const sync = s.sync || {};
   document.querySelectorAll('#set-features input[data-feat]').forEach(el => {
     el.checked = sync[el.dataset.feat] !== false;
@@ -2549,6 +2550,7 @@ function saveSettings() {
     by: (currentUser && currentUser.email) || ''
   };
   r2WorkerUrl = payload.r2Worker;
+  try { localStorage.setItem('adon_r2_worker', r2WorkerUrl); } catch (e) {}
   db.ref(getDevicePath('settings')).set(payload)
     .then(() => showToast('✅ Pengaturan disimpan'))
     .catch(e => showToast('❌ Gagal menyimpan: ' + ((e && e.message) || e)));
@@ -3607,7 +3609,9 @@ async function downloadViaProxy(url, filename) {
 const CHUNK_PREFIX = 'chunked:';
 const R2_PREFIX = 'r2:';
 /** Base URL of the Cloudflare Worker that signs R2 URLs; filled from the device settings. */
-let r2WorkerUrl = '';
+let r2WorkerUrl = (() => {
+  try { return localStorage.getItem('adon_r2_worker') || ''; } catch (e) { return ''; }
+})();
 
 function isR2Url(url) {
   return typeof url === 'string' && url.startsWith(R2_PREFIX);
