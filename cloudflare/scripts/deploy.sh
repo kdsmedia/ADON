@@ -33,6 +33,27 @@ except Exception:
     pass
 PY
 
+# Cloudflare documents that an API token doubles as an R2 S3 credential:
+# Access Key ID = the token id, Secret Access Key = SHA-256 of the token value.
+if [ -z "${R2_ACCESS_KEY_ID:-}" ] || [ -z "${R2_SECRET_ACCESS_KEY:-}" ]; then
+  echo "== menurunkan kunci S3 dari token API"
+  VERIFY=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$API/user/tokens/verify")
+  TOKEN_ID=$(printf '%s' "$VERIFY" | python3 -c "import json,sys
+try:
+    d = json.load(sys.stdin)
+    print((d.get('result') or {}).get('id') or '')
+except Exception:
+    print('')")
+  if [ -n "$TOKEN_ID" ]; then
+    R2_ACCESS_KEY_ID=$TOKEN_ID
+    R2_SECRET_ACCESS_KEY=$(printf '%s' "$CLOUDFLARE_API_TOKEN" | sha256sum | awk '{print $1}')
+    echo "   Access Key ID : ${TOKEN_ID:0:8}… (sisanya disembunyikan)"
+    echo "   Secret        : sha256(token) - tidak ditampilkan"
+  else
+    echo "   token tidak bisa diverifikasi, lewati (isi R2_ACCESS_KEY_ID/SECRET manual bila perlu)"
+  fi
+fi
+
 echo "== CORS (agar panel bisa mengunduh dari browser)"
 curl -s -o /tmp/adon-r2-cors.json -w '   pasang CORS  -> HTTP %{http_code}\n' \
   -X PUT "${AUTH[@]}" -H 'Content-Type: application/json' \

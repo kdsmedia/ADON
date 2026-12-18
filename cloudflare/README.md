@@ -60,7 +60,17 @@ bash scripts/deploy.sh                 # bucket + CORS + secret + deploy
 ```
 
 Account ID dibaca dari `wrangler.toml` dan `FIREBASE_API_KEY` diambil otomatis dari `admin.html`
-(keduanya bukan rahasia), jadi hanya tiga nilai di atas yang perlu disiapkan.
+(keduanya bukan rahasia).
+
+**Cukup satu token.** Menurut dokumentasi Cloudflare, token API juga berfungsi sebagai kredensial
+S3: `Access Key ID` = *id* token, `Secret Access Key` = **SHA-256 dari nilai token**. Skrip ini
+menurunkannya sendiri lewat `/user/tokens/verify`, jadi Anda hanya perlu membuat satu token dengan
+izin **Workers Scripts: Edit** + **Workers R2 Storage Bucket Item: Edit** dan menyimpan satu nilai:
+
+```bash
+export CLOUDFLARE_API_TOKEN=...
+bash scripts/deploy.sh
+```
 
 **Cara manual, kalau lebih suka:**
 
