@@ -36,7 +36,8 @@ missing) and no instrumented tests, so on-device behaviour has to be verified by
 - Media for the panel travels three ways, picked by size in `Bridge.linkFor`: a data URL up to
   5 MB, `MediaChunks` slices under `media/<id>` up to 200 MB. The panel streams the slices into the
   file the operator picks (`saveChunksToDisk`) or into a Blob (`resolveMediaUrl`, preview capped at
-  80 MB). No IP link exists anywhere: the bridge has no generator for one, the panel treats any
+  60 MB). Nothing fetches media on its own above `AUTO_FETCH_BYTES` (8 MB) and no poll may call a
+  download function: a save dialog needs a real click, otherwise the clip lands in RAM. No IP link exists anywhere: the bridge has no generator for one, the panel treats any
   `/media?` LAN url as unavailable (`isLanMediaUrl`) and re-requests the item, and a failure writes
   `note` only. Chunk sets carry an entry in `media_index/<id>` and are swept after 48 hours.
 
@@ -71,3 +72,10 @@ missing) and no instrumented tests, so on-device behaviour has to be verified by
   `MiniGame.stop()` / `GameScreen.release()` — every clock is a `Handler` callback.
 - The git credential for pushing lives in `.git/adon-credentials` (repo-local `store` helper).
   Never commit it and never delete it.
+
+## Build
+
+`bash tools/build.sh <gradle tasks>` reinstalls the JDK/SDK when the sandbox lost them (this
+container resets often) and then runs Gradle, e.g.
+`bash tools/build.sh testDebugUnitTest lintDebug assembleRelease bundleRelease`.
+Release artifacts are copied to `ALTOMEDIA/` with `SHA256SUMS.txt`.

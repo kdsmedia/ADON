@@ -175,7 +175,11 @@ Belum didukung: `wipe` pada perangkat yang bukan *device owner*.
    video dan file besar dipotong menjadi paket 256 KB di node `media/<id>` (maks **200 MB**).
    Panel menyambung potongan itu **langsung ke file** yang Anda pilih (Chrome/Edge: dialog simpan,
    ditulis per potongan sehingga video 200 MB tidak perlu masuk RAM), atau ke Blob di browser lain.
-   Pratinjau memakai Blob dan dibatasi 80 MB; di atas itu panel menyarankan tombol Unduh.
+   **Tidak ada unduhan otomatis**: file besar hanya diambil setelah Anda menekan **Unduh** (browser
+   menolak dialog simpan kalau unduhan dimulai dari timer, dan seluruh file akan masuk RAM).
+   Pratinjau juga tidak dimuat otomatis di atas 8 MB — ada tombol "Muat pratinjau" (maks 60 MB).
+   Kalau browser tanpa dialog simpan dan file > 60 MB, panel menolak dengan pesan jelas alih-alih
+   kehabisan memori.
 
    **Tidak ada tautan IP sama sekali.** APK tidak pernah membuat tautan `http://<ip>:<port>/media`,
    tidak menyimpannya di `url`, dan panel menolak membuka tautan IP kalau menemukannya di data lama

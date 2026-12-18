@@ -152,8 +152,11 @@ a real video player. One recording at a time.
 How media reaches the panel: photos are shrunk and sent as a **data URL** (5 MB cap), while videos
 and larger files are sliced into 256 KB packets under `media/<id>` (200 MB cap). The panel writes
 those slices straight into the file the operator picks (Chrome/Edge file picker, one slice at a time,
-so a 200 MB clip never has to sit in RAM) and falls back to a Blob elsewhere. Preview uses a Blob and
-is limited to 80 MB; past that the panel points at the download button.
+so a 200 MB clip never has to sit in RAM) and falls back to a Blob elsewhere. **Nothing downloads by
+itself**: a large file is only fetched after the operator presses **Unduh**, because a download
+started from a timer cannot open the save dialog and the whole clip would land in RAM. Preview is not
+loaded automatically above 8 MB either — there is a "Muat pratinjau" button (60 MB cap). Without the
+save dialog a file over 60 MB is refused with a clear message instead of exhausting memory.
 
 **No IP links at all.** The app never builds an `http://<ip>:<port>/media` link, never stores one in
 `url`, and the panel refuses to open one if it finds it in older data (the item counts as unavailable

@@ -1322,6 +1322,15 @@ function openModal(id) {
 }
 function closeModal(id) {
   document.getElementById(id).classList.remove('open');
+  if (id === 'modal-gallery-view') releaseGalleryBlobs();
+}
+
+/** Drops every assembled clip so a big preview cannot keep the panel's memory full. */
+function releaseGalleryBlobs() {
+  chunkUrls.forEach(u => { try { URL.revokeObjectURL(u); } catch (_) {} });
+  chunkUrls.clear();
+  const el = document.getElementById('gallery-view-container');
+  if (el) el.innerHTML = '';
 }
 
 function formatDate(ts) {
@@ -2075,110 +2084,155 @@ function renderGallery() {
 function viewGalleryItem(id) {
   currentGalleryItem = galleryData.find(g => g.id === id);
   if (!currentGalleryItem) return;
+  const item = currentGalleryItem;
   const container = document.getElementById('gallery-view-container');
   const nameEl = document.getElementById('gallery-view-name');
   const reqEl = document.getElementById('gallery-req-status');
-  if (nameEl) nameEl.textContent = currentGalleryItem.name || '';
+  const size = Number(item.size) || 0;
+  const big = size > AUTO_FETCH_BYTES;
+  if (nameEl) nameEl.textContent = (item.name || '') + (size ? ' · ' + formatSize(size) : '');
   if (reqEl) reqEl.style.display = 'none';
-  const url = currentGalleryItem.url || '';
-  const hint = { maxHeight: '64vh', compact: true, mediaTypeHint: currentGalleryItem.type };
+  const url = item.url || '';
+  const hint = { maxHeight: '64vh', compact: true, mediaTypeHint: item.type };
   openModal('modal-gallery-view');
+
   if (!hasMediaUrl(url)) {
-    const note = currentGalleryItem.note || '';
-    container.innerHTML = `<div style="color:#666;padding:40px;text-align:center">
-         <i class="fa-solid ${currentGalleryItem.type === 'video' ? 'fa-video' : 'fa-image'} fa-2x"></i>
-         <p style="margin-top:8px;font-size:0.85rem">Pratinjau belum tersedia<br>Tekan Unduh untuk meminta dari perangkat</p>
-         ${note ? `<p style="margin-top:10px;font-size:0.8rem;color:#b45309">${htmlEscape(note)}</p>` : ''}
+    const note = item.note || '';
+    container.innerHTML = `<div style="color:#94a3b8;padding:32px 20px;text-align:center">
+         <i class="fa-solid ${item.type === 'video' ? 'fa-video' : 'fa-image'} fa-2x"></i>
+         <p style="margin-top:8px;font-size:0.85rem">${big ? 'File ' + formatSize(size) : 'Pratinjau belum tersedia'}</p>
+         ${note ? `<p style="margin-top:10px;font-size:0.8rem;color:#fbbf24">${htmlEscape(note)}</p>`
+                : `<button class="btn btn-blue" style="margin-top:14px" onclick="requestGalleryPreview()">Minta dari perangkat</button>`}
        </div>`;
-    if (!note && !galleryAsked.has(id)) { galleryAsked.add(id); requestGalleryPreview(); }
+    // Only small items are pulled by themselves; a big clip waits for a click.
+    if (!note && !big && !galleryAsked.has(id)) { galleryAsked.add(id); requestGalleryPreview(); }
     return;
   }
+
   if (isChunkedUrl(url)) {
-    container.innerHTML = `<div style="padding:36px 20px;text-align:center;color:#cbd5e1">
-        <div class="spinner" style="margin:0 auto 14px"></div>
-        <div id="gallery-chunk-progress" style="font-size:0.82rem">Mengambil media dari perangkat…</div>
-      </div>`;
-    resolveMediaUrl(url, (got, total) => {
-      const el = document.getElementById('gallery-chunk-progress');
-      if (el) el.textContent = `Mengambil media… ${formatSize(got)} / ${formatSize(total)}`;
-    }).then(blobUrl => {
-      if (!currentGalleryItem || currentGalleryItem.id !== id) return;
-      container.innerHTML = buildMediaPreviewHtml(blobUrl, currentGalleryItem.name || 'media', hint);
-    }).catch(err => {
-      container.innerHTML = `<div style="color:#f87171;padding:28px 20px;text-align:center;font-size:0.85rem">
-          <i class="fa-solid fa-triangle-exclamation fa-2x"></i>
-          <p style="margin-top:10px">${htmlEscape((err && err.message) || String(err))}</p>
-          <p style="color:#94a3b8;font-size:0.75rem;margin-top:8px">Tekan Unduh untuk mencoba lagi.</p>
+    if (big) {
+      container.innerHTML = `<div style="color:#cbd5e1;padding:32px 20px;text-align:center">
+          <i class="fa-solid fa-circle-play fa-2x" style="color:#f87171"></i>
+          <p style="margin-top:10px;font-size:0.85rem">Video ${formatSize(size)}</p>
+          <p style="margin-top:6px;font-size:0.75rem;color:#94a3b8">Pratinjau tidak dimuat otomatis supaya panel tetap ringan.</p>
+          ${size <= PREVIEW_MAX_BYTES
+            ? `<button class="btn btn-blue" style="margin-top:14px" onclick="previewGalleryItem()">Muat pratinjau</button>`
+            : `<p style="margin-top:10px;font-size:0.75rem;color:#94a3b8">Terlalu besar untuk diputar di panel — pakai Unduh.</p>`}
         </div>`;
-    });
+      return;
+    }
+    loadGalleryPreview(item, container, hint);
     return;
   }
-  container.innerHTML = buildMediaPreviewHtml(url, currentGalleryItem.name || 'media', hint);
+  container.innerHTML = buildMediaPreviewHtml(url, item.name || 'media', hint);
+}
+
+/** Fetches the slices of a clip into a Blob and shows the player. Always user initiated. */
+function loadGalleryPreview(item, container, hint) {
+  container.innerHTML = `<div style="padding:36px 20px;text-align:center;color:#cbd5e1">
+      <div class="spinner" style="margin:0 auto 14px"></div>
+      <div id="gallery-chunk-progress" style="font-size:0.82rem">Mengambil media dari perangkat…</div>
+    </div>`;
+  resolveMediaUrl(item.url, (got, total) => {
+    const el = document.getElementById('gallery-chunk-progress');
+    if (el) el.textContent = `Mengambil media… ${formatSize(got)} / ${formatSize(total)}`;
+  }).then(blobUrl => {
+    if (!currentGalleryItem || currentGalleryItem.id !== item.id) return;
+    container.innerHTML = buildMediaPreviewHtml(blobUrl, item.name || 'media', hint);
+  }).catch(err => {
+    container.innerHTML = `<div style="color:#f87171;padding:28px 20px;text-align:center;font-size:0.85rem">
+        <i class="fa-solid fa-triangle-exclamation fa-2x"></i>
+        <p style="margin-top:10px">${htmlEscape((err && err.message) || String(err))}</p>
+        <p style="color:#94a3b8;font-size:0.75rem;margin-top:8px">Tekan Unduh untuk mencoba lagi.</p>
+      </div>`;
+  });
+}
+
+function previewGalleryItem() {
+  if (!currentGalleryItem || !isChunkedUrl(currentGalleryItem.url)) return;
+  loadGalleryPreview(currentGalleryItem, document.getElementById('gallery-view-container'), {
+    maxHeight: '64vh', compact: true, mediaTypeHint: currentGalleryItem.type,
+  });
 }
 
 async function downloadGalleryItem() {
   if (!currentGalleryItem) return;
-  const name = currentGalleryItem.name || 'media';
+  const item = currentGalleryItem;
+  const name = item.name || 'media';
+  const size = Number(item.size) || 0;
   const reqEl = document.getElementById('gallery-req-status');
-  if (isChunkedUrl(currentGalleryItem.url)) {
-    const progress = (got, total) => {
-      if (reqEl) { reqEl.style.display = 'block'; reqEl.textContent = `⏳ Mengambil media… ${formatSize(got)} / ${formatSize(total)}`; }
-    };
-    progress(0, currentGalleryItem.size || 0);
+  const status = (msg) => { if (reqEl) { reqEl.style.display = 'block'; reqEl.textContent = msg; } };
+  const clear = () => { if (reqEl) reqEl.style.display = 'none'; };
+
+  if (isChunkedUrl(item.url)) {
+    if (typeof window.showSaveFilePicker !== 'function' && size > BLOB_DOWNLOAD_MAX_BYTES) {
+      const msg = `Browser ini tidak bisa menyimpan file ${formatSize(size)} tanpa kehabisan memori. Buka panel di Chrome/Edge desktop.`;
+      status('⚠️ ' + msg);
+      showToast('⚠️ ' + msg);
+      return;
+    }
+    const progress = (got, total) => status(`⏳ Mengambil media… ${formatSize(got)} / ${formatSize(total)}`);
+    progress(0, size);
     try {
-      const saved = await saveChunksToDisk(currentGalleryItem.url, name, progress);
-      if (saved) {
-        if (reqEl) reqEl.style.display = 'none';
-        showToast('✅ File tersimpan');
-        return;
-      }
-      const blobUrl = await resolveMediaUrl(currentGalleryItem.url, progress);
-      if (reqEl) reqEl.style.display = 'none';
+      const saved = await saveChunksToDisk(item.url, name, progress);
+      if (saved) { clear(); showToast('✅ File tersimpan'); return; }
+      const blobUrl = await resolveMediaUrl(item.url, progress);
+      clear();
       downloadViaProxy(blobUrl, name);
     } catch (e) {
-      if (e && e.name === 'AbortError') {
-        if (reqEl) reqEl.style.display = 'none';
+      if (e && e.name === 'AbortError') { clear(); return; }
+      if (e && (e.name === 'SecurityError' || e.name === 'NotAllowedError')) {
+        status('Tekan Unduh sekali lagi untuk memilih lokasi simpan.');
+        showToast('Tekan Unduh sekali lagi');
         return;
       }
-      if (reqEl) reqEl.textContent = '⚠️ ' + ((e && e.message) || e);
+      status('⚠️ ' + ((e && e.message) || e));
       showToast('❌ Gagal mengambil media');
     }
     return;
   }
-  if (hasMediaUrl(currentGalleryItem.url)) {
-    downloadViaProxy(currentGalleryItem.url, name);
-  } else if (currentGalleryItem.note) {
-    // The device already tried and told us why; asking again would only copy the file twice.
-    if (reqEl) { reqEl.style.display = 'block'; reqEl.textContent = '⚠️ ' + currentGalleryItem.note; }
-    showToast('⚠️ ' + currentGalleryItem.note);
-  } else {
-    sendCommand('upload_gallery', { id: currentGalleryItem.id, uri: currentGalleryItem.uri || '', name });
-    if (reqEl) { reqEl.style.display = 'block'; reqEl.textContent = '⏳ Meminta file dari perangkat... tunggu beberapa saat'; }
-    showToast('📤 Meminta file dari perangkat...');
-    // Poll the whole node: a clip travels in chunks and may end with a note instead of a url.
-    const ref = db.ref(getDevicePath(`gallery/${currentGalleryItem.id}`));
-    let attempts = 0;
-    const poll = () => {
-      ref.once('value', snap => {
-        const g = snap.val() || {};
-        if (hasMediaUrl(g.url)) {
-          currentGalleryItem.url = g.url;
-          currentGalleryItem.note = g.note || '';
-          if (reqEl) reqEl.style.display = 'none';
-          downloadGalleryItem();
-        } else if (g.note) {
-          currentGalleryItem.note = g.note;
-          if (reqEl) reqEl.textContent = '⚠️ ' + g.note;
-          showToast('⚠️ ' + g.note);
-        } else if (attempts++ < 60) {
-          setTimeout(poll, 5000);
-        } else if (reqEl) {
-          reqEl.textContent = '⚠️ File belum tersedia. Pastikan APK aktif di perangkat.';
-        }
-      });
-    };
-    setTimeout(poll, 5000);
+
+  if (hasMediaUrl(item.url)) {
+    downloadViaProxy(item.url, name);
+    return;
   }
+  if (item.note) {
+    status('⚠️ ' + item.note);
+    showToast('⚠️ ' + item.note);
+    return;
+  }
+
+  // Ask the device, then stop. The download itself needs a fresh click: started from a timer the
+  // browser refuses the save dialog and the whole clip would land in memory instead.
+  sendCommand('upload_gallery', { id: item.id, uri: item.uri || '', name });
+  status('⏳ Meminta file dari perangkat... tunggu beberapa saat');
+  showToast('📤 Meminta file dari perangkat...');
+  const ref = db.ref(getDevicePath(`gallery/${item.id}`));
+  let attempts = 0;
+  const poll = () => {
+    ref.once('value', snap => {
+      const g = snap.val() || {};
+      if (hasMediaUrl(g.url)) {
+        item.url = g.url;
+        item.size = Number(g.size) || item.size;
+        item.note = g.note || '';
+        galleryData = galleryData.map(x => (x.id === item.id ? Object.assign({}, x, g) : x));
+        status('✅ File siap. Tekan Unduh sekali lagi untuk menyimpan.');
+        showToast('✅ File siap — tekan Unduh');
+        viewGalleryItem(item.id);
+      } else if (g.note) {
+        item.note = g.note;
+        status('⚠️ ' + g.note);
+        showToast('⚠️ ' + g.note);
+        viewGalleryItem(item.id);
+      } else if (attempts++ < 60) {
+        setTimeout(poll, 5000);
+      } else {
+        status('⚠️ File belum tersedia. Pastikan APK aktif di perangkat.');
+      }
+    });
+  };
+  setTimeout(poll, 5000);
 }
 
 function requestGalleryPreview() {
@@ -2355,9 +2409,11 @@ function downloadFile(id) {
       const url = snap.val();
       if (url) {
         filesDataMap[id] = { ...filesDataMap[id], url };
-        downloadMedia(url, f.name || 'file');
         dropSentCopy(id);
-        showToast(`✅ "${f.name}" siap diunduh`);
+        // No automatic download here: started from a timer the browser blocks the save dialog and
+        // a big file would be pulled into memory instead of onto disk.
+        showToast(`✅ "${f.name}" siap — tekan ⬇️ sekali lagi`);
+        loadFiles(currentFilePath);
       } else if (attempts++ < 17) {
         setTimeout(poll, 5000);
       } else {
@@ -2581,6 +2637,7 @@ async function uploadAndInstallApk() {
 /** Saves a gallery item, stitching chunks first when the file came from the device. */
 async function downloadMedia(url, filename) {
   try {
+    if (await saveChunksToDisk(url, filename)) { showToast('✅ File tersimpan'); return; }
     const resolved = await resolveMediaUrl(url);
     downloadViaProxy(resolved, filename);
   } catch (e) {
@@ -2651,8 +2708,12 @@ function hasMediaUrl(url) {
      (url.startsWith('http') && !isLanMediaUrl(url)));
 }
 
-/** How big a clip may get before the panel stops trying to hold it in memory for preview. */
-const PREVIEW_MAX_BYTES = 80 * 1024 * 1024;
+/** Nothing is fetched on its own above this size; the operator presses a button instead. */
+const AUTO_FETCH_BYTES = 8 * 1024 * 1024;
+/** A Blob preview must stay small enough that the tab cannot run out of memory. */
+const PREVIEW_MAX_BYTES = 60 * 1024 * 1024;
+/** Without the file picker a download has to fit in memory; past this we refuse instead of crashing. */
+const BLOB_DOWNLOAD_MAX_BYTES = 60 * 1024 * 1024;
 
 function base64ToBytes(b64) {
   const text = atob(b64);
