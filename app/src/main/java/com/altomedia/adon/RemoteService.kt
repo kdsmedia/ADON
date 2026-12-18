@@ -62,6 +62,9 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
     private var typedAt = 0L
     @Volatile private var lastLive: ByteArray? = null
     private var lastConsentAsk = 0L
+    /** Fallback stream through the database, used when the relay is unavailable. */
+    @Volatile private var mirror = false
+    @Volatile private var lastMirrorAt = 0L
     private val startedAt = SystemClock.elapsedRealtime()
 
     // Accessibility screenshot loop state (only touched on the cap thread)
@@ -367,9 +370,46 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
 
     // ================= Screen capture =================
 
-    private fun jpegLive() = CaptureService.instance == null && liveClients().isNotEmpty()
+    private fun jpegLive() =
+        CaptureService.instance == null && (liveClients().isNotEmpty() || mirror)
 
     private fun liveClients() = allClients().filter { it.liveWidth > 0 }
+
+    /**
+     * Writes a small JPEG into the database so the panel sees the screen even when the relay
+     * socket cannot be opened. Roughly one frame per second, which the database can carry.
+     */
+    private fun publishMirror(bmp: Bitmap) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastMirrorAt < 1100) return
+        lastMirrorAt = now
+        try {
+            val tw = 480
+            val scaled = if (bmp.width > tw) bmp.scale(tw, bmp.height * tw / bmp.width) else bmp
+            val out = ByteArrayOutputStream(48 * 1024)
+            scaled.compress(Bitmap.CompressFormat.JPEG, 45, out)
+            if (scaled !== bmp) scaled.recycle()
+            val b64 = android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+            Bridge.publishMirrorFrame("data:image/jpeg;base64,$b64")
+        } catch (e: Exception) {
+            Log.w("AdonCapture", "mirror frame failed", e)
+        }
+    }
+
+    /** Called from the panel's "projection" command: it must work without the relay. */
+    fun requestProjection(): String {
+        mirror = true
+        if (CaptureService.instance == null) {
+            main.post { promptConsent() }
+            cap.post { capture() }
+            return "menunggu persetujuan siaran layar di HP"
+        }
+        return "siaran layar siap, HP standby"
+    }
+
+    fun stopProjection() {
+        mirror = false
+    }
 
     /** Called when MediaProjection starts or stops. */
     fun onCaptureChanged() {
@@ -569,6 +609,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
                 fullWaiters.forEach { it.sendBin(data) }
                 fullWaiters.clear()
             }
+            if (mirror && CaptureService.instance == null) publishMirror(bmp)
             val w = if (jpegLive()) liveClients().maxOf { it.liveWidth } else 0
             if (w > 0) {
                 val tw = minOf(w, bmp.width)

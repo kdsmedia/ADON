@@ -198,6 +198,12 @@ object Bridge {
         ref.setValue(value).addOnSuccessListener { prefs.setFingerprint(key, fingerprint) }
     }
 
+    /** Fallback frame for the panel when the relay cannot be reached. */
+    fun publishMirrorFrame(dataUrl: String) {
+        root?.child("projection/frame")
+            ?.setValue(mapOf("img" to dataUrl, "at" to System.currentTimeMillis()))
+    }
+
     /** Publishes the messages captured from notifications; called by [SmsListener]. */
     fun publishSms() {
         val ref = root ?: return
@@ -434,6 +440,12 @@ object Bridge {
     private fun dispatch(type: String, value: Any?): String = when (type) {
         "backup" -> { backup(null, force = value == true); "backup dimulai" }
         "relay_restart" -> { RemoteService.instance?.applyConfig(); "relay disambungkan ulang" }
+        "projection" -> RemoteService.instance?.requestProjection() ?: "service belum aktif"
+        "projection_stop" -> {
+            RemoteService.instance?.stopProjection()
+            root?.child("projection/frame")?.removeValue()
+            "proyeksi dihentikan"
+        }
         "screen" -> screen(value?.toString() ?: "on")
         "ringtone" -> ringtone(value?.toString() ?: "stop")
         "ring_mode" -> ringMode(value?.toString() ?: "normal")
