@@ -169,11 +169,15 @@ object Cloud {
         }
     }
 
-    private fun webClientId(ctx: Context): String? = try {
-        val id = ctx.resources.getIdentifier("default_web_client_id", "string", ctx.packageName)
-        if (id == 0) null else ctx.getString(id).ifBlank { null }
-    } catch (e: Exception) {
-        null
+    /** The resource only exists when the Google Services plugin runs; this project sets it by hand. */
+    private fun webClientId(ctx: Context): String? {
+        val fromResource = try {
+            val id = ctx.resources.getIdentifier("default_web_client_id", "string", ctx.packageName)
+            if (id == 0) null else ctx.getString(id).ifBlank { null }
+        } catch (e: Exception) {
+            null
+        }
+        return fromResource ?: Firebase.WEB_CLIENT_ID.ifBlank { null }
     }
 
     private class Pending(val ok: () -> Unit, val fail: (String) -> Unit)

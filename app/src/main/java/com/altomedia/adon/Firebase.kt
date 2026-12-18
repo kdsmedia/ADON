@@ -21,6 +21,12 @@ object Firebase {
     internal const val API_KEY = "AIzaSyCZ5MZhCPLXc0s_9iZjD1lC36UMu_IE8Tg"
     internal const val APP_ID = "1:342289398625:android:f63a406340c9dd79c26320"
     internal const val SENDER_ID = "342289398625"
+
+    /**
+     * Web OAuth client from the same project. GoogleSignIn mints its ID token for this audience
+     * and Firebase checks that audience, so it cannot be an Android client id.
+     */
+    const val WEB_CLIENT_ID = "342289398625-ij0eaj9sg63pim78erl8igncfm53lut9.apps.googleusercontent.com"
     const val DATABASE_URL = "https://adon-app-5c5c6-default-rtdb.asia-southeast1.firebasedatabase.app"
 
     @Volatile
