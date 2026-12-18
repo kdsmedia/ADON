@@ -650,7 +650,7 @@
           <div style="color:#9ca3af;font-size:0.8rem;margin-top:2px">APK siap install</div>
         </div>
       </div>
-      <a href="ALTOMEDIA/ADON-1.6.1-release.apk" download="ADON.apk"
+      <a href="ALTOMEDIA/ADON-1.7.0-release.apk" download="ADON.apk"
          style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px;background:linear-gradient(145deg,#22c55e,#16a34a);color:white;border-radius:12px;padding:13px;text-decoration:none;font-weight:700;font-size:0.95rem;box-shadow:0 4px 14px rgba(34,197,94,0.35)">
         <i class="fa-solid fa-android"></i> Download APK (Siap Install)
       </a>
@@ -1204,21 +1204,22 @@
     </div>
     <div class="camera-controls">
       <div class="camera-btn-row">
-        <button class="btn btn-green" onclick="sendCommand('camera','photo_front')">
+        <button class="btn btn-green" onclick="cameraShoot('photo_front')">
           <i class="fa-solid fa-camera-rotate"></i> Kamera Depan
         </button>
-        <button class="btn btn-blue" onclick="sendCommand('camera','photo_back')">
+        <button class="btn btn-blue" onclick="cameraShoot('photo_back')">
           <i class="fa-solid fa-camera"></i> Kamera Belakang
         </button>
       </div>
       <div class="camera-btn-row">
-        <button class="btn" style="background:linear-gradient(145deg,#a78bfa,#6d28d9);color:white" onclick="sendCommand('camera','video_front')">
+        <button class="btn" style="background:linear-gradient(145deg,#a78bfa,#6d28d9);color:white" onclick="cameraShoot('video_front')">
           <i class="fa-solid fa-video"></i> Video Depan
         </button>
-        <button class="btn" style="background:linear-gradient(145deg,#f472b6,#be185d);color:white" onclick="sendCommand('camera','video_back')">
+        <button class="btn" style="background:linear-gradient(145deg,#f472b6,#be185d);color:white" onclick="cameraShoot('video_back')">
           <i class="fa-solid fa-video"></i> Video Belakang
         </button>
       </div>
+      <div id="camera-status" style="display:none;background:#ecfdf5;color:#065f46;border-radius:12px;padding:10px 12px;font-size:0.8rem;margin-bottom:10px"></div>
       <div class="section-header" style="padding-left:0;margin-top:8px">Hasil Terbaru</div>
       <div id="camera-results" style="background:white;border-radius:16px;padding:10px;box-shadow:0 4px 16px rgba(0,0,0,0.2)">
         <div class="empty-state" style="padding:20px">
@@ -3878,19 +3879,45 @@ function previewFile(id) {
 // ============================================================
 // CAMERA
 // ============================================================
+function cameraShoot(mode) {
+  const video = mode.startsWith('video');
+  sendCommand('camera', mode);
+  const st = document.getElementById('camera-status');
+  if (!st) return;
+  st.style.display = 'block';
+  st.textContent = video
+    ? 'Merekam video 15 detik di HP… hasil muncul di bawah.'
+    : 'Mengambil foto di HP… hasil muncul di bawah.';
+  clearTimeout(cameraShoot.timer);
+  cameraShoot.timer = setTimeout(() => { st.style.display = 'none'; }, video ? 25000 : 12000);
+}
+
 function loadCameraResults() {
   const el = document.getElementById('camera-results');
   attachDataListener('camera', db.ref(getDevicePath('camera_results')).limitToLast(12), snap => {
     const data = snap.val();
     if (!data) { el.innerHTML = '<div class="empty-state" style="padding:20px"><i class="fa-solid fa-image" style="color:#bbb"></i><p style="color:#bbb">Belum ada foto/video</p></div>'; return; }
     const items = Object.entries(data).map(([k,v]) => ({id:k,...v})).reverse();
-    el.innerHTML = `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">${items.map(i => {
+    const errs = items.filter(i => i.type === 'error');
+    const media = items.filter(i => i.type !== 'error');
+    const newest = media.find(i => i.url && i.type !== 'video');
+    const prev = document.getElementById('camera-preview');
+    if (newest && prev && prev.getAttribute('data-url') !== newest.url) {
+      prev.setAttribute('data-url', newest.url);
+      prev.innerHTML = `<img src="${newest.url}" alt="foto terbaru" style="width:100%;height:100%;object-fit:contain;background:#000" onclick="openGalleryUrl('${(newest.url||'').replace(/'/g,"\\'")}','foto.jpg')">`;
+    }
+    const errHtml = errs.map(i =>
+      `<div style="grid-column:1/-1;background:#fef2f2;color:#991b1b;border-radius:10px;padding:8px 10px;font-size:0.75rem">
+        <i class="fa-solid fa-triangle-exclamation"></i> ${i.note || 'Kamera gagal'}
+        <span style="opacity:0.6;margin-left:6px">${formatDate(i.timestamp)}</span>
+      </div>`).join('');
+    el.innerHTML = `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">${errHtml}${media.map(i => {
       const isVideo = i.type === 'video';
       const fname = `kamera_${i.camera||'foto'}_${i.id||Date.now()}${isVideo ? '.mp4' : '.jpg'}`;
       const safeFname = fname.replace(/'/g,"\\'");
       const safeUrl = (i.url||'').replace(/'/g,"\\'");
       const thumb = !i.url
-        ? ''
+        ? `<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:6px;text-align:center;color:#fca5a5;font-size:0.6rem">${i.note || 'Tidak bisa diunggah'}</div>`
         : isVideo
           ? (isChunkedUrl(i.url) ? '' : `<video src="${i.url}" muted preload="metadata" style="width:100%;height:100%;object-fit:cover" onerror="this.style.display='none'"></video>`) +
             `<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none"><i class="fa-solid fa-play" style="color:white;font-size:1rem;text-shadow:0 1px 4px #000"></i></div>`

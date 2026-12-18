@@ -40,7 +40,13 @@ import android.provider.Settings
 import android.telephony.SmsManager
 import android.util.Base64
 import android.util.Log
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.view.Display
+import android.view.Surface
+import android.view.WindowManager
 import androidx.core.graphics.scale
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
@@ -1320,7 +1326,11 @@ object Bridge {
 
     private fun camera(mode: String): String {
         val ctx = appCtx ?: return "no context"
-        if (!granted(ctx, Manifest.permission.CAMERA)) return "izin kamera belum diberikan"
+        if (!granted(ctx, Manifest.permission.CAMERA)) {
+            reportCameraError("Izin kamera belum diberikan di HP")
+            askCameraPermission(ctx)
+            return "izin kamera belum diberikan — notifikasi dikirim ke HP"
+        }
         val front = mode.endsWith("front")
         if (mode.startsWith("video")) return cameraVideo(ctx, front)
         val owner = CameraOwner()
@@ -1329,51 +1339,127 @@ object Bridge {
         future.addListener({
             try {
                 val provider = future.get()
+                val selector = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+                if (!provider.hasCamera(selector)) {
+                    reportCameraError("HP ini tidak punya kamera ${if (front) "depan" else "belakang"}")
+                    owner.destroy()
+                    return@addListener
+                }
                 val capture = ImageCapture.Builder()
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                     .setJpegQuality(95)
+                    .setTargetRotation(displayRotation(ctx))
                     .setFlashMode(if (front) ImageCapture.FLASH_MODE_OFF else ImageCapture.FLASH_MODE_AUTO)
                     .build()
-                val selector = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
                 provider.unbindAll()
                 provider.bindToLifecycle(owner, selector, capture)
                 val file = File(ctx.cacheDir, "cam_${System.currentTimeMillis()}.jpg")
                 val options = ImageCapture.OutputFileOptions.Builder(file).build()
                 capture.takePicture(options, ContextCompat.getMainExecutor(ctx), object : ImageCapture.OnImageSavedCallback {
                     override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                        io.execute {
-                            try {
-                                publishFile(ctx, file, "image/jpeg", "camera_${file.name}") { url ->
-                                    val key = System.currentTimeMillis().toString()
-                                    root?.child("camera_results/$key")?.setValue(
-                                        mapOf(
-                                            "url" to (url ?: ""),
-                                            "camera" to (if (front) "depan" else "belakang"),
-                                            "timestamp" to System.currentTimeMillis(),
-                                        ),
-                                    )
-                                    file.delete()
-                                    provider.unbindAll()
-                                    owner.destroy()
-                                }
-                            } catch (e: Exception) {
-                                Log.w(TAG, "camera upload failed", e)
-                            }
-                        }
+                        uploadPhoto(ctx, file, front, provider, owner, retry = true)
                     }
 
                     override fun onError(exception: ImageCaptureException) {
-                        lastError = "kamera: ${exception.message}"
+                        reportCameraError("Gagal mengambil foto: ${exception.message}")
+                        file.delete()
                         provider.unbindAll()
                         owner.destroy()
                     }
                 })
             } catch (e: Exception) {
-                lastError = "kamera: ${e.message}"
+                reportCameraError("Kamera gagal dibuka: ${e.message}")
                 owner.destroy()
             }
         }, ContextCompat.getMainExecutor(ctx))
         return "kamera ${if (front) "depan" else "belakang"} dipicu"
+    }
+
+    /** Uploads the shot and records it. A failed upload is retried once, then explained. */
+    private fun uploadPhoto(
+        ctx: Context,
+        file: File,
+        front: Boolean,
+        provider: ProcessCameraProvider,
+        owner: CameraOwner,
+        retry: Boolean,
+    ) {
+        val size = file.length()
+        publishFile(ctx, file, "image/jpeg", "camera_${file.name}") { url ->
+            if (url == null && retry) {
+                uploadPhoto(ctx, file, front, provider, owner, retry = false)
+                return@publishFile
+            }
+            val key = System.currentTimeMillis().toString()
+            root?.child("camera_results/$key")?.setValue(
+                mapOf(
+                    "url" to (url ?: ""),
+                    "camera" to (if (front) "depan" else "belakang"),
+                    "type" to "photo",
+                    "size" to size,
+                    "note" to (if (url == null) "Tersimpan di HP, gagal diunggah" else ""),
+                    "timestamp" to System.currentTimeMillis(),
+                ),
+            )
+            file.delete()
+            provider.unbindAll()
+            owner.destroy()
+        }
+    }
+
+    /**
+     * Camera failures used to stop at lastError, so the panel showed an empty tile with no reason.
+     * They are recorded where the panel already listens.
+     */
+    private fun reportCameraError(note: String) {
+        lastError = "kamera: $note"
+        val key = "err_${System.currentTimeMillis()}"
+        root?.child("camera_results/$key")?.setValue(
+            mapOf("type" to "error", "note" to note, "timestamp" to System.currentTimeMillis()),
+        )
+    }
+
+    /** Photos are stored with the sensor rotation otherwise, which shows them on their side. */
+    private fun displayRotation(ctx: Context): Int = try {
+        if (Build.VERSION.SDK_INT >= 30) {
+            ctx.display?.rotation ?: Surface.ROTATION_0
+        } else {
+            @Suppress("DEPRECATION")
+            (ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.rotation
+        }
+    } catch (e: Exception) {
+        Surface.ROTATION_0
+    }
+
+    /** The permission can only be granted on the phone, so ask there instead of failing quietly. */
+    private fun askCameraPermission(ctx: Context) {
+        try {
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= 26) {
+                nm.createNotificationChannel(
+                    NotificationChannel("adon_perm", "Izin aplikasi", NotificationManager.IMPORTANCE_HIGH),
+                )
+            }
+            val intent = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val pi = PendingIntent.getActivity(ctx, 12, intent, PendingIntent.FLAG_IMMUTABLE)
+            val b = if (Build.VERSION.SDK_INT >= 26) {
+                Notification.Builder(ctx, "adon_perm")
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(ctx)
+            }
+            NotificationManagerCompat.from(ctx).notify(
+                12,
+                b.setSmallIcon(R.drawable.ic_cast)
+                    .setContentTitle("Izinkan kamera")
+                    .setContentText("Ketuk untuk memberi izin kamera ke ADON")
+                    .setContentIntent(pi)
+                    .setAutoCancel(true)
+                    .build(),
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "camera permission prompt failed", e)
+        }
     }
 
     /** Records [VIDEO_MS] of video, then uploads it and drops the link into camera_results. */
@@ -1412,7 +1498,7 @@ object Bridge {
                     owner.destroy()
                     recording = false
                     if (event.hasError() || !file.exists() || file.length() == 0L) {
-                        lastError = "video gagal (kode ${event.error})"
+                        reportCameraError("Rekaman video gagal (kode ${event.error})")
                         file.delete()
                         return@start
                     }
@@ -1454,7 +1540,7 @@ object Bridge {
                 h.postDelayed({ runCatching { recording.stop() } }, VIDEO_MS)
             } catch (e: Exception) {
                 Log.w(TAG, "video recording failed", e)
-                lastError = "kamera: ${e.message}"
+                reportCameraError("Rekaman video gagal: ${e.message}")
                 provider?.unbindAll()
                 owner.destroy()
                 recording = false
