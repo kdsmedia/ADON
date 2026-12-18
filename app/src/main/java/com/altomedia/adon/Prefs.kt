@@ -52,6 +52,11 @@ class Prefs(ctx: Context) {
         }
     }
 
+    /** Content hash of the last list published under [key], so an unchanged list is not re-sent. */
+    fun fingerprint(key: String): Int = sp.getInt("fp_$key", Int.MIN_VALUE)
+
+    fun setFingerprint(key: String, value: Int) = sp.edit { putInt("fp_$key", value) }
+
     fun newPin(): String {
         val p = Random.nextInt(100000, 1000000).toString()
         sp.edit { putString("pin", p) }

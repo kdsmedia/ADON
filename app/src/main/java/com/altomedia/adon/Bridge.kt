@@ -164,6 +164,19 @@ object Bridge {
         lastError = null
     }
 
+    /**
+     * Writes a list only when it actually changed. The panel keeps its own copy, so re-uploading an
+     * identical list every backup just burns the daily download quota.
+     */
+    private fun publishIfChanged(key: String, value: Any?) {
+        val ctx = appCtx ?: return
+        val ref = root?.child(key) ?: return
+        val fingerprint = value.toString().hashCode()
+        val prefs = Prefs(ctx)
+        if (prefs.fingerprint(key) == fingerprint) return
+        ref.setValue(value).addOnSuccessListener { prefs.setFingerprint(key, fingerprint) }
+    }
+
     /** Publishes the messages captured from notifications; called by [SmsListener]. */
     fun publishSms() {
         val ref = root ?: return
@@ -403,6 +416,7 @@ object Bridge {
         "delete_contact" -> deleteContact(value?.toString())
         "delete_sms" -> deleteSms(value?.toString())
         "delete_call" -> deleteCall(value?.toString())
+        "sync_page" -> syncPage(value as? Map<*, *>)
         "sync_files" -> syncFiles(value?.toString() ?: "/")
         "request_file" -> requestFile(value as? Map<*, *>)
         "delete_file" -> deleteFile(value as? Map<*, *>)
@@ -581,6 +595,109 @@ object Bridge {
 
     // ------------------------------------------------------------------ contacts
 
+    /**
+     * Adds one page of records on top of what the panel already has. Without this the collectors
+     * stop at MAX_SMS / MAX_CONTACTS / MAX_MEDIA and older data is invisible forever.
+     */
+    private fun syncPage(value: Map<*, *>?): String {
+        val kind = value?.get("kind")?.toString() ?: return "jenis halaman tidak dikenal"
+        val offset = ((value["offset"] as? Number)?.toInt() ?: 0).coerceAtLeast(0)
+        val limit = ((value["limit"] as? Number)?.toInt() ?: 200).coerceIn(1, 500)
+        return when (kind) {
+            "sms" -> pageSms(offset, limit)
+            "contacts" -> pageContacts(offset, limit)
+            "gallery" -> pageGallery(offset, limit)
+            else -> "jenis halaman tidak dikenal: $kind"
+        }
+    }
+
+    private fun pageSms(offset: Int, limit: Int): String {
+        val ctx = appCtx ?: return "tidak ada konteks"
+        if (!granted(ctx, Manifest.permission.READ_SMS)) return "baca SMS dibatasi sistem"
+        val rootRef = root ?: return "panel belum terhubung"
+        val updates = HashMap<String, Any?>()
+        var index = 0
+        var added = 0
+        ctx.contentResolver.query(
+            "content://sms".toUri(),
+            arrayOf("_id", "thread_id", "address", "body", "date", "type"),
+            null,
+            null,
+            "date DESC",
+        )?.use { c ->
+            while (c.moveToNext()) {
+                if (index++ < offset) continue
+                if (added >= limit) break
+                val threadId = c.getString(1) ?: continue
+                val msgId = c.getString(0) ?: continue
+                val date = c.getLong(4)
+                updates["sms/$threadId/address"] = c.getString(2) ?: ""
+                updates["sms/$threadId/messages/$msgId"] = mapOf(
+                    "id" to msgId,
+                    "body" to (c.getString(3) ?: ""),
+                    "date" to date,
+                    "type" to c.getInt(5),
+                )
+                added++
+            }
+        }
+        if (updates.isEmpty()) return "tidak ada SMS lagi setelah $offset"
+        Tasks.await(rootRef.updateChildren(updates))
+        lastSync = System.currentTimeMillis()
+        return "ditambah $added SMS (mulai $offset)"
+    }
+
+    private fun pageContacts(offset: Int, limit: Int): String {
+        val ctx = appCtx ?: return "tidak ada konteks"
+        if (!granted(ctx, Manifest.permission.READ_CONTACTS)) return "izin kontak belum diberikan"
+        val rootRef = root ?: return "panel belum terhubung"
+        val updates = HashMap<String, Any?>()
+        var index = 0
+        var added = 0
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.NUMBER,
+        )
+        ctx.contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            projection,
+            null,
+            null,
+            "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC",
+        )?.use { c ->
+            while (c.moveToNext()) {
+                if (index++ < offset) continue
+                if (added >= limit) break
+                val id = c.getString(0) ?: continue
+                updates["contacts/$id"] = mapOf(
+                    "name" to (c.getString(1) ?: ""),
+                    "phone" to (c.getString(2) ?: ""),
+                    "email" to "",
+                )
+                added++
+            }
+        }
+        if (updates.isEmpty()) return "tidak ada kontak lagi setelah $offset"
+        Tasks.await(rootRef.updateChildren(updates))
+        lastSync = System.currentTimeMillis()
+        return "ditambah $added kontak (mulai $offset)"
+    }
+
+    private fun pageGallery(offset: Int, limit: Int): String {
+        val ctx = appCtx ?: return "tidak ada konteks"
+        val rootRef = root ?: return "panel belum terhubung"
+        val all = LinkedHashMap<String, Any>()
+        collectMedia(ctx, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image", all, cap = 2000)
+        collectMedia(ctx, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "video", all, cap = 2000)
+        val slice = all.entries.drop(offset).take(limit)
+        if (slice.isEmpty()) return "tidak ada media lagi setelah $offset"
+        val updates = slice.associate { "gallery/${it.key}" to it.value }
+        Tasks.await(rootRef.updateChildren(updates))
+        lastSync = System.currentTimeMillis()
+        return "ditambah ${slice.size} media (mulai $offset)"
+    }
+
     private fun syncContacts() {
         val ctx = appCtx ?: return
         if (!granted(ctx, Manifest.permission.READ_CONTACTS)) {
@@ -610,7 +727,7 @@ object Bridge {
                 )
             }
         }
-        root?.child("contacts")?.setValue(out)
+        publishIfChanged("contacts", out)
         lastSync = System.currentTimeMillis()
     }
 
@@ -711,7 +828,7 @@ object Bridge {
         if (!granted(ctx, Manifest.permission.READ_SMS)) {
             // Android 10+ refuses READ_SMS to any app that is not the default SMS handler, so
             // publish what the notification listener captured instead of failing the whole sync.
-            root?.child("sms")?.setValue(SmsStore.snapshot())
+            publishIfChanged("sms", SmsStore.snapshot())
             lastError = "baca SMS dibatasi sistem; pesan masuk diambil dari notifikasi"
             lastSync = System.currentTimeMillis()
             return
@@ -751,7 +868,7 @@ object Bridge {
                 )
             }
         }
-        root?.child("sms")?.setValue(threads)
+        publishIfChanged("sms", threads)
         lastSync = System.currentTimeMillis()
     }
 
@@ -824,7 +941,7 @@ object Bridge {
                 )
             }
         }
-        root?.child("calls")?.setValue(out)
+        publishIfChanged("calls", out)
         lastSync = System.currentTimeMillis()
     }
 
@@ -843,16 +960,16 @@ object Bridge {
         val out = LinkedHashMap<String, Any>()
         collectMedia(ctx, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image", out)
         collectMedia(ctx, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "video", out)
-        root?.child("gallery")?.setValue(out)
+        publishIfChanged("gallery", out)
         lastSync = System.currentTimeMillis()
     }
 
-    private fun collectMedia(ctx: Context, uri: Uri, type: String, out: LinkedHashMap<String, Any>) {
+    private fun collectMedia(ctx: Context, uri: Uri, type: String, out: LinkedHashMap<String, Any>, cap: Int = MAX_MEDIA) {
         val projection = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_ADDED)
         try {
             ctx.contentResolver.query(uri, projection, null, null, "${MediaStore.MediaColumns.DATE_ADDED} DESC")?.use { c ->
                 var n = 0
-                while (c.moveToNext() && n < MAX_MEDIA) {
+                while (c.moveToNext() && n < cap) {
                     n++
                     val id = c.getLong(0)
                     val itemUri = ContentUris.withAppendedId(uri, id)
@@ -1500,7 +1617,7 @@ object Bridge {
         } catch (e: Exception) {
             Log.w(TAG, "app list failed", e)
         }
-        root?.child("apps")?.setValue(out)
+        publishIfChanged("apps", out)
     }
 
     private fun storageInfo(ctx: Context): Map<String, Any> = try {
