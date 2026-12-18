@@ -16,9 +16,16 @@ import androidx.core.app.NotificationCompat
  * Keeps this phone linked to the panel after the app is closed: the Firebase command listener stays
  * alive and a full backup runs every few minutes. Started once the user signs in.
  */
-class SyncService : Service() {
+class SyncService : Service(), RelayHost, VideoSink {
 
     companion object {
+        @Volatile var instance: SyncService? = null
+            private set
+
+        /** Relay state while this service, not the accessibility service, owns the socket. */
+        @Volatile var relayState: String = "off"
+        @Volatile var relayError: String? = null
+
         private const val CHANNEL = "adon-sync"
         private const val NOTIF_ID = 1201
         private const val SYNC_MS = 5 * 60_000L
@@ -43,6 +50,138 @@ class SyncService : Service() {
         }
     }
 
+    private var relay: RelayClient? = null
+    private var consentAsked = false
+    private var lastConsentAsk = 0L
+
+    /** The panel asks for a stream; without the accessibility service this is all we can drive. */
+    fun startRelay() {
+        if (relay != null) return
+        if (Cloud.user == null) return
+        relay = RelayClient(this, Prefs(this)).also { it.start() }
+    }
+
+    fun stopRelay() {
+        relay?.stop()
+        relay = null
+        relayState = "off"
+    }
+
+    fun relayViewer(): Viewer? = relay
+
+    override fun onRelayOpen(c: Viewer) {
+        relayState = "on"
+        relayError = null
+        c.send(info())
+    }
+
+    override fun onRelayClosed(c: Viewer) {
+        relayState = "off"
+        updateCapture()
+    }
+
+    override fun onRelayText(c: Viewer, msg: String) {
+        val rm = RemoteService.instance
+        if (rm != null) {
+            rm.handleText(c, msg)
+            return
+        }
+        if (msg.isEmpty()) return
+        if (msg[0] == '{') return
+        val arg = if (msg.length > 2) msg.substring(2) else ""
+        when (msg[0]) {
+            'V' -> {
+                val p = arg.split(',').map { it.trim().toIntOrNull() ?: 0 }
+                c.liveWidth = p.getOrElse(0) { 0 }.coerceIn(0, 1440)
+                c.kbps = p.getOrElse(1) { 2000 }.coerceIn(200, 20000)
+                c.fps = p.getOrElse(2) { 30 }.coerceIn(5, 60)
+                if (c.liveWidth > 0) consentAsked = false
+                updateCapture()
+            }
+            'i' -> c.send(info())
+            'p' -> c.send("{\"t\":\"pong\"}")
+            else -> c.send(DeviceInfo.toJson(mapOf(
+                "t" to "err",
+                "m" to "Aksesibilitas ADON belum aktif di HP, perintah sentuh tidak bisa dijalankan",
+            )))
+        }
+    }
+
+    private fun liveViewers(): List<Viewer> {
+        val list = ArrayList<Viewer>(2)
+        relay?.let { list.add(it) }
+        RemoteService.instance?.localViewers()?.let { list.addAll(it) }
+        return list.filter { it.liveWidth > 0 }
+    }
+
+    fun updateCapture() {
+        val best = liveViewers().maxByOrNull { it.liveWidth }
+        val cs = CaptureService.instance
+        when {
+            cs != null -> cs.setStream(best?.liveWidth ?: 0, best?.kbps ?: 2000, best?.fps ?: 30)
+            best == null -> {}
+            else -> if (!consentAsked) {
+                consentAsked = true
+                askConsent()
+            }
+        }
+    }
+
+    private fun askConsent() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastConsentAsk < 15_000) return
+        lastConsentAsk = now
+        val intent = Intent(this, ProjectionActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val pi = PendingIntent.getActivity(
+            this, 9, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(
+                    NotificationChannel("adon_consent", "Izin siaran layar", NotificationManager.IMPORTANCE_HIGH)
+                        .apply { setSound(null, null) },
+                )
+            }
+            val n = NotificationCompat.Builder(this, "adon_consent")
+                .setSmallIcon(R.drawable.ic_cast)
+                .setContentTitle("Izinkan siaran layar")
+                .setContentText("Ketuk untuk menyetujui siaran layar dari panel")
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .setFullScreenIntent(pi, true)
+                .setContentIntent(pi)
+                .build()
+            androidx.core.app.NotificationManagerCompat.from(this).notify(9, n)
+        } catch (e: Exception) {
+        }
+        try { startActivity(intent) } catch (e: Exception) { }
+    }
+
+    fun info(): String {
+        RemoteService.instance?.let { return it.info() }
+        return DeviceInfo.json(
+            this,
+            mapOf(
+                "clients" to 1,
+                "capture" to if (CaptureService.instance != null) "H.264 video" else "butuh aksesibilitas",
+                "video" to (CaptureService.instance != null),
+                "mirror" to false,
+                "touch" to false,
+                "relay" to relayState,
+                "ver" to (try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "" }),
+            ),
+        )
+    }
+
+    override fun broadcastVideo(msg: ByteArray, key: Boolean) {
+        relay?.queueVideo(msg, key, false)
+    }
+
+    override fun broadcastConfig(msg: ByteArray) {
+        relay?.queueVideo(msg, false, true)
+    }
+
     private val h = Handler(Looper.getMainLooper())
     private val sync = object : Runnable {
         override fun run() {
@@ -55,6 +194,7 @@ class SyncService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(
@@ -97,13 +237,19 @@ class SyncService : Service() {
     }
 
     private fun begin() {
+        instance = this
         Bridge.start(this)
+        // The relay lives here so projection keeps working with the app closed and even when the
+        // accessibility service is not enabled. It hands over while that service is running.
+        if (RemoteService.instance == null) startRelay()
         Bridge.backup()
         h.removeCallbacks(sync)
         h.postDelayed(sync, SYNC_MS)
     }
 
     override fun onDestroy() {
+        instance = null
+        stopRelay()
         h.removeCallbacksAndMessages(null)
         super.onDestroy()
     }

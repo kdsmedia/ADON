@@ -22,8 +22,8 @@ android {
         applicationId = "com.altomedia.adon"
         minSdk = 24
         targetSdk = 37
-        versionCode = 17
-        versionName = "1.4.3"
+        versionCode = 18
+        versionName = "1.5.0"
     }
 
     signingConfigs {

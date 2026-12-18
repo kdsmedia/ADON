@@ -30,6 +30,9 @@ import android.view.Surface
 class CaptureService : Service() {
 
     companion object {
+        /** The accessibility service owns the relay while it runs; the sync service owns it otherwise. */
+        private fun sink(): VideoSink? = RemoteService.instance ?: SyncService.instance
+
         @Volatile var instance: CaptureService? = null
             private set
 
@@ -246,7 +249,7 @@ class CaptureService : Service() {
                             val msg = ByteArray(2 + info.size)
                             msg[0] = MSG_FRAME.toByte(); msg[1] = if (key) 1 else 0
                             buf.get(msg, 2, info.size)
-                            RemoteService.instance?.broadcastVideo(msg, key)
+                            sink()?.broadcastVideo(msg, key)
                         }
                     }
                     codec.releaseOutputBuffer(index, false)
@@ -279,6 +282,6 @@ class CaptureService : Service() {
         msg[3] = (hh shr 8).toByte(); msg[4] = hh.toByte()
         System.arraycopy(csd, 0, msg, 5, csd.size)
         config = msg
-        RemoteService.instance?.broadcastConfig(msg)
+        sink()?.broadcastConfig(msg)
     }
 }

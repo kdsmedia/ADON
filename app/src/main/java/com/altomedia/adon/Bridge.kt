@@ -324,13 +324,13 @@ object Bridge {
         info["port"] = Prefs(ctx).port
         info["app"] = version(ctx)
         info["allFiles"] = hasAllFiles(ctx)
-        info["relay"] = RemoteService.relayState
+        info["relay"] = if (RemoteService.relayState == "on" || SyncService.relayState == "on") "on" else "off"
         // The accessibility service is what carries projection; without it the relay is dead.
         info["a11y"] = RemoteService.instance != null
         info["smsRead"] = granted(ctx, Manifest.permission.READ_SMS)
         info["notificationAccess"] =
             NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
-        info["relayError"] = RemoteService.relayError ?: ""
+        info["relayError"] = RemoteService.relayError ?: SyncService.relayError ?: ""
         info["storage"] = storageInfo(ctx)
         ref.child("info").setValue(info).addOnFailureListener { e -> fail(e.message ?: "ditolak") }
     }

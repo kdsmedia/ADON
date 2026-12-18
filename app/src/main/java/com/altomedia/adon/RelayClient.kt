@@ -20,7 +20,8 @@ import javax.net.ssl.SSLSocketFactory
  * phone has no reachable address. It speaks the same protocol as [WebServer]'s /ws, so the
  * control code has one path regardless of how the admin connected.
  */
-class RelayClient(private val owner: RemoteService, private val prefs: Prefs) : Viewer {
+class RelayClient(
+    private val owner: RelayHost, private val prefs: Prefs) : Viewer {
 
     companion object {
         private const val TAG = "AdonRelay"
@@ -62,7 +63,9 @@ class RelayClient(private val owner: RemoteService, private val prefs: Prefs) : 
                 connectOnce()
                 backoff = 2_000L
             } catch (e: Exception) {
-                RemoteService.relayError = e.message ?: e.javaClass.simpleName
+                val why = e.message ?: e.javaClass.simpleName
+                RemoteService.relayError = why
+                SyncService.relayError = why
                 Log.w(TAG, "sambungan relay berakhir", e)
             } finally {
                 closeSocket()

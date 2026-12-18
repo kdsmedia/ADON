@@ -28,7 +28,7 @@ import androidx.core.graphics.scale
 import java.io.ByteArrayOutputStream
 import java.util.zip.CRC32
 
-class RemoteService : AccessibilityService(), WebServer.Listener {
+class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, VideoSink {
 
     companion object {
         @Volatile var instance: RemoteService? = null
@@ -76,6 +76,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
 
     override fun onServiceConnected() {
         instance = this
+        SyncService.instance?.stopRelay()
         prefs = Prefs(this)
         applyConfig()
         Bridge.start(this)
@@ -93,6 +94,8 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         main.removeCallbacksAndMessages(null)
         // On rebind the new instance may be assigned before the old one is destroyed
         if (instance === this) instance = null
+        // Projection must survive the accessibility service going away.
+        SyncService.instance?.startRelay()
         super.onDestroy()
     }
 
@@ -151,6 +154,9 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
     }
 
     /** Local players and the relay share one path, so a gesture behaves the same either way. */
+    /** Local websocket players; the relay may live in the sync service instead. */
+    fun localViewers(): List<Viewer> = server?.clients?.toList() ?: emptyList()
+
     private fun allClients(): List<Viewer> {
         val list = ArrayList<Viewer>(4)
         server?.clients?.let { list.addAll(it) }
@@ -176,21 +182,21 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
 
     override fun onText(c: WebServer.Client, msg: String) = handleText(c, msg)
 
-    fun onRelayOpen(c: Viewer) {
+    override fun onRelayOpen(c: Viewer) {
         relayState = "on"
         relayError = null
         c.send(info())
     }
 
-    fun onRelayClosed(c: Viewer) {
+    override fun onRelayClosed(c: Viewer) {
         relayState = "off"
         cap.post { fullWaiters.remove(c) }
         updateCapture()
     }
 
-    fun onRelayText(c: Viewer, msg: String) = handleText(c, msg)
+    override fun onRelayText(c: Viewer, msg: String) = handleText(c, msg)
 
-    private fun handleText(c: Viewer, msg: String) {
+    fun handleText(c: Viewer, msg: String) {
         if (msg.isEmpty()) return
         if (msg[0] == '{') {
             // Relay control message. A viewer that joins after the encoder started has no
@@ -265,7 +271,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         else -> "Not supported below Android 11"
     }
 
-    private fun info(): String {
+    fun info(): String {
         val sz = DeviceInfo.screenSize(this)
         return DeviceInfo.json(
             this, mapOf(
@@ -436,11 +442,11 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
     @Volatile private var consentAsked = false
     @Volatile private var lastKeyReq = 0L
 
-    fun broadcastConfig(msg: ByteArray) {
+    override fun broadcastConfig(msg: ByteArray) {
         liveClients().forEach { it.queueVideo(msg, false, true) }
     }
 
-    fun broadcastVideo(msg: ByteArray, key: Boolean) {
+    override fun broadcastVideo(msg: ByteArray, key: Boolean) {
         var need = false
         liveClients().forEach { if (!it.queueVideo(msg, key, false)) need = true }
         val now = SystemClock.uptimeMillis()
