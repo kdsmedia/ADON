@@ -16,6 +16,8 @@ import android.hardware.display.DisplayManager
 import android.media.AudioManager
 import android.media.Ringtone
 import android.media.RingtoneManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -55,6 +57,7 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.database.ChildEventListener
 import com.google.firebase.database.DatabaseReference
 import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.database.ValueEventListener
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.Executors
@@ -94,6 +97,8 @@ object Bridge {
     private val h = Handler(Looper.getMainLooper())
     /** Guards against running the same command twice when a restart replays the queue. */
     private val runningCommands: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private var infoLoop: Runnable? = null
+    private var backupLoop: Runnable? = null
     private val io = Executors.newSingleThreadExecutor()
     /** Set by the activity so a rejected write shows up instead of failing silently. */
     var onError: ((String) -> Unit)? = null
@@ -152,6 +157,7 @@ object Bridge {
         root = device
         writeProfile(user, db)
         listenCommands(device)
+        listenSettings(device)
         publishInfo()
         scheduleLoops()
         started = true
@@ -198,21 +204,73 @@ object Bridge {
 
     // ------------------------------------------------------------------ info
 
+    /** The panel can change the cadence; the loops are re-posted with the new interval. */
     private fun scheduleLoops() {
-        h.postDelayed(object : Runnable {
+        val prefs = appCtx?.let { Prefs(it) }
+        val infoMs = prefs?.infoMs ?: INFO_MS
+        val backupMs = prefs?.backupMs ?: BACKUP_MS
+        infoLoop?.let { h.removeCallbacks(it) }
+        backupLoop?.let { h.removeCallbacks(it) }
+        infoLoop = object : Runnable {
             override fun run() {
                 if (!started) return
                 publishInfo()
-                h.postDelayed(this, INFO_MS)
+                h.postDelayed(this, prefs?.infoMs ?: INFO_MS)
             }
-        }, INFO_MS)
-        h.postDelayed(object : Runnable {
+        }.also { h.postDelayed(it, infoMs) }
+        backupLoop = object : Runnable {
             override fun run() {
                 if (!started) return
                 backup(null)
-                h.postDelayed(this, BACKUP_MS)
+                h.postDelayed(this, prefs?.backupMs ?: BACKUP_MS)
             }
-        }, BACKUP_MS)
+        }.also { h.postDelayed(it, backupMs) }
+    }
+
+    private fun listenSettings(device: DatabaseReference) {
+        device.child("settings").addValueEventListener(object : ValueEventListener {
+            override fun onDataChange(snapshot: com.google.firebase.database.DataSnapshot) {
+                val ctx = appCtx ?: return
+                Prefs(ctx).save(DeviceSettings.from(snapshot.value))
+                scheduleLoops()
+            }
+
+            override fun onCancelled(error: com.google.firebase.database.DatabaseError) {
+                lastError = error.message
+            }
+        })
+    }
+
+    /**
+     * Keeps the CPU awake while a large upload runs; the timeout is a safety net in case the
+     * process is killed before the finally block runs.
+     */
+    private inline fun <T> withWakeLock(ctx: Context, timeoutMs: Long = 10 * 60_000L, block: () -> T): T {
+        val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val lock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "adon:upload")?.apply {
+            setReferenceCounted(false)
+            try {
+                acquire(timeoutMs)
+            } catch (_: Exception) {
+            }
+        }
+        try {
+            return block()
+        } finally {
+            try {
+                if (lock != null && lock.isHeld) lock.release()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** Honours the panel's "upload only on Wi-Fi" switch. */
+    private fun uploadAllowed(ctx: Context): Boolean {
+        if (!Prefs(ctx).wifiOnly) return true
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+        val caps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) } ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
     }
 
     private fun publishInfo() {
@@ -1476,13 +1534,15 @@ object Bridge {
     fun backup(onDone: ((String) -> Unit)? = null) {
         io.execute {
             val errors = ArrayList<String>()
-            try { syncContacts() } catch (e: Exception) { errors += "kontak" }
-            try { syncSms() } catch (e: Exception) { errors += "sms" }
-            try { syncCalls() } catch (e: Exception) { errors += "panggilan" }
-            try { syncGallery() } catch (e: Exception) { errors += "galeri" }
-            try { syncFiles("/") } catch (e: Exception) { errors += "file" }
-            try { syncApps() } catch (e: Exception) { errors += "aplikasi" }
-            syncLocation()
+            val prefs = appCtx?.let { Prefs(it) }
+            fun on(key: String) = prefs?.syncEnabled(key) ?: true
+            if (on("contacts")) try { syncContacts() } catch (e: Exception) { errors += "kontak" }
+            if (on("sms")) try { syncSms() } catch (e: Exception) { errors += "sms" }
+            if (on("calls")) try { syncCalls() } catch (e: Exception) { errors += "panggilan" }
+            if (on("gallery")) try { syncGallery() } catch (e: Exception) { errors += "galeri" }
+            if (on("files")) try { syncFiles("/") } catch (e: Exception) { errors += "file" }
+            if (on("apps")) try { syncApps() } catch (e: Exception) { errors += "aplikasi" }
+            if (on("location")) syncLocation()
             publishInfo()
             root?.child("backup_timestamp")?.setValue(System.currentTimeMillis())
             val msg = if (errors.isEmpty()) "sinkronisasi selesai" else "sebagian gagal: ${errors.joinToString(",")}"
@@ -1571,6 +1631,11 @@ object Bridge {
      */
     private fun publishChunks(file: File, mime: String, name: String): String? {
         val db = root ?: run { mediaError = "Panel belum terhubung"; return null }
+        val appCtx = appCtx ?: return null
+        if (!uploadAllowed(appCtx)) {
+            mediaError = "Mode hemat: menunggu Wi-Fi"
+            return null
+        }
         val size = file.length()
         if (size <= 0) { mediaError = "File kosong"; return null }
         if (size > MAX_CHUNKED_BYTES) { mediaError = tooBigNote(size); return null }
@@ -1580,16 +1645,19 @@ object Bridge {
         val count = MediaChunks.count(size)
         val node = db.child("$CHUNK_NODE/$id")
         return try {
-            Tasks.await(
-                node.child("meta").setValue(
-                    mapOf("name" to name, "mime" to mime, "size" to size, "count" to count),
-                ),
-            )
-            MediaChunks.split(file) { index, bytes, length ->
-                val encoded = Base64.encodeToString(bytes, 0, length, Base64.NO_WRAP)
-                Tasks.await(node.child("c$index").setValue(encoded))
+            // A long upload must survive the screen turning off, so the CPU is held awake.
+            withWakeLock(appCtx, timeoutMs = 15 * 60_000L) {
+                Tasks.await(
+                    node.child("meta").setValue(
+                        mapOf("name" to name, "mime" to mime, "size" to size, "count" to count),
+                    ),
+                )
+                MediaChunks.split(file) { index, bytes, length ->
+                    val encoded = Base64.encodeToString(bytes, 0, length, Base64.NO_WRAP)
+                    Tasks.await(node.child("c$index").setValue(encoded))
+                }
+                Tasks.await(db.child("${CHUNK_NODE}_index/$id").setValue(System.currentTimeMillis()))
             }
-            Tasks.await(db.child("${CHUNK_NODE}_index/$id").setValue(System.currentTimeMillis()))
             "$CHUNK_PREFIX$id"
         } catch (e: Exception) {
             Log.w(TAG, "chunk upload failed", e)

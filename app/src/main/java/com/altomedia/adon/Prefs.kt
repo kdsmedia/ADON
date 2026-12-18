@@ -26,6 +26,32 @@ class Prefs(ctx: Context) {
             repeat(32) { append("0123456789abcdef"[Random.nextInt(16)]) }
         }.also { sp.edit { putString("media_token", it) } }
 
+    /** Sync cadence and upload rules pushed by the panel; they must survive a process restart. */
+    var infoMs: Long
+        get() = sp.getLong("info_ms", 30_000L)
+        set(v) = sp.edit { putLong("info_ms", v) }
+
+    var backupMs: Long
+        get() = sp.getLong("backup_ms", 300_000L)
+        set(v) = sp.edit { putLong("backup_ms", v) }
+
+    var wifiOnly: Boolean
+        get() = sp.getBoolean("wifi_only", false)
+        set(v) = sp.edit { putBoolean("wifi_only", v) }
+
+    fun syncEnabled(key: String): Boolean = sp.getBoolean("sync_$key", true)
+
+    fun save(settings: DeviceSettings) {
+        infoMs = settings.infoMs
+        backupMs = settings.backupMs
+        wifiOnly = settings.wifiOnly
+        sp.edit {
+            listOf("contacts", "sms", "calls", "gallery", "files", "apps", "location").forEach { key ->
+                putBoolean("sync_$key", settings.sync.enabled(key))
+            }
+        }
+    }
+
     fun newPin(): String {
         val p = Random.nextInt(100000, 1000000).toString()
         sp.edit { putString("pin", p) }

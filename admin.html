@@ -818,6 +818,42 @@
       </button>
     </div>
 
+    <!-- Per-device battery/data budget -->
+    <details style="margin:0 16px 10px;background:rgba(52,211,153,0.08);border:1px solid rgba(52,211,153,0.25);border-radius:12px;padding:10px 12px">
+      <summary style="cursor:pointer;font-weight:700;font-size:0.8rem;color:#6ee7b7">
+        ⚙️ Mode hemat &amp; sinkronisasi
+      </summary>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;font-size:0.75rem;color:#e5e7eb">
+        <label>Info tiap (detik)
+          <input type="number" id="set-info" min="10" max="3600" step="5"
+            style="width:100%;margin-top:4px;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);background:rgba(0,0,0,0.25);color:#fff">
+        </label>
+        <label>Backup tiap (detik)
+          <input type="number" id="set-backup" min="60" max="86400" step="30"
+            style="width:100%;margin-top:4px;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);background:rgba(0,0,0,0.25);color:#fff">
+        </label>
+      </div>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:0.75rem;color:#e5e7eb">
+        <input type="checkbox" id="set-wifi"> Unggah media hanya lewat Wi-Fi
+      </label>
+      <div style="margin-top:10px;font-size:0.72rem;color:#94a3b8">Yang disinkronkan:</div>
+      <div id="set-features" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px;font-size:0.74rem;color:#e5e7eb">
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-feat="contacts"> Kontak</label>
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-feat="sms"> SMS</label>
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-feat="calls"> Telepon</label>
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-feat="gallery"> Galeri</label>
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-feat="files"> File</label>
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-feat="apps"> Aplikasi</label>
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-feat="location"> Lokasi</label>
+      </div>
+      <button class="btn btn-green btn-sm" style="margin-top:12px" onclick="saveSettings()">
+        <i class="fa-solid fa-floppy-disk"></i> Simpan
+      </button>
+      <p style="font-size:0.68rem;color:#94a3b8;margin-top:8px">
+        Semakin besar interval, semakin hemat baterai dan kuota. Yang dimatikan tidak ikut backup otomatis.
+      </p>
+    </details>
+
     <!-- Command queue: nothing is fire-and-forget any more -->
     <details style="margin:0 16px 16px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.25);border-radius:12px;padding:10px 12px">
       <summary style="cursor:pointer;font-weight:700;font-size:0.8rem;color:#7dd3fc">
@@ -1862,6 +1898,7 @@ function selectDevice(id, d) {
   });
 
   // Listen to backup_timestamp to show last sync time
+  attachDataListener('settings', db.ref(getDevicePath('settings')), loadSettings);
   attachDataListener('commands', db.ref(getDevicePath('commands')).limitToLast(30), renderCommandLog);
 
   attachDataListener('backupTs', db.ref(getDevicePath('backup_timestamp')), snap => {
@@ -1934,6 +1971,48 @@ function sendCommand(type, value, silent = false) {
     by: (currentUser && currentUser.email) || ''
   }).catch(e => showToast('❌ Gagal mengirim perintah: ' + ((e && e.message) || e)));
   if (!silent) showToast('✅ Perintah dikirim ke perangkat');
+}
+
+// ============================================================
+// PER-DEVICE SETTINGS (battery + data budget)
+// ============================================================
+const SYNC_FEATURES = ['contacts', 'sms', 'calls', 'gallery', 'files', 'apps', 'location'];
+
+function loadSettings(snap) {
+  const s = snap.val() || {};
+  const info = document.getElementById('set-info');
+  const backup = document.getElementById('set-backup');
+  const wifi = document.getElementById('set-wifi');
+  if (info) info.value = s.infoSeconds || 30;
+  if (backup) backup.value = s.backupSeconds || 300;
+  if (wifi) wifi.checked = s.wifiOnly === true;
+  const sync = s.sync || {};
+  document.querySelectorAll('#set-features input[data-feat]').forEach(el => {
+    el.checked = sync[el.dataset.feat] !== false;
+  });
+}
+
+function saveSettings() {
+  if (!currentDevice) return;
+  const num = (id, min, max, def) => {
+    const v = parseInt(document.getElementById(id).value, 10);
+    return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : def;
+  };
+  const sync = {};
+  document.querySelectorAll('#set-features input[data-feat]').forEach(el => {
+    sync[el.dataset.feat] = el.checked;
+  });
+  const payload = {
+    infoSeconds: num('set-info', 10, 3600, 30),
+    backupSeconds: num('set-backup', 60, 86400, 300),
+    wifiOnly: document.getElementById('set-wifi').checked,
+    sync: sync,
+    updatedAt: Date.now(),
+    by: (currentUser && currentUser.email) || ''
+  };
+  db.ref(getDevicePath('settings')).set(payload)
+    .then(() => showToast('✅ Pengaturan disimpan'))
+    .catch(e => showToast('❌ Gagal menyimpan: ' + ((e && e.message) || e)));
 }
 
 // ============================================================
