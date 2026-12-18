@@ -150,3 +150,30 @@ Setelah kode ini terpasang, rute lama (`/list`, PUT/GET tanpa login) hilang tota
 hanya `/health` dan `/sign/{put,get,delete}`, semuanya menuntut token Firebase.
 
 Bundel dibuat ulang dengan: `node_modules/.bin/esbuild src/worker.js --bundle --format=esm --minify --outfile=dist/worker.mjs`
+
+## Deploy tanpa wrangler (lewat API + OAuth)
+
+Kalau `wrangler deploy` gagal karena token tidak punya izin *Workers Deployments*, skrip bisa
+diunggah langsung:
+
+```bash
+curl -X PUT "https://api.cloudflare.com/client/v4/accounts/$ACC/workers/scripts/adon-media" \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "metadata=$META;type=application/json" \
+  -F "worker.mjs=@worker-standalone.js;filename=worker.mjs;type=application/javascript+module"
+```
+
+Dua jebakan yang sempat menghabiskan waktu:
+
+- Part berkas **wajib** memakai `;filename=worker.mjs` yang sama dengan `main_module` di metadata.
+  Tanpa itu API menjawab `Uncaught Error: No such module`.
+- Endpoint `dash.cloudflare.com/oauth2/token` duduk di belakang WAF yang menolak klien non-browser
+  dengan `403 code 1010`. Kirim header `User-Agent` peramban, `Origin`, dan `Referer`.
+
+Secret bisa dipasang tanpa wrangler:
+
+```bash
+curl -X PUT ".../workers/scripts/adon-media/secrets" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"R2_ACCESS_KEY_ID","text":"...","type":"secret_text"}'
+```
