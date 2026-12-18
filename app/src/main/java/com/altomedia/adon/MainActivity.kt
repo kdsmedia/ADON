@@ -694,6 +694,11 @@ class MainActivity : AppCompatActivity(), ArenaHost {
 
     override fun onPause() { super.onPause(); ui.removeCallbacks(tick) }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        Cloud.handleSignInResult(this, requestCode, resultCode, data)
+    }
+
     private fun savePort(et: EditText) {
         val p = et.text.toString().toIntOrNull()
         if (p == null || p !in 1024..65535) {

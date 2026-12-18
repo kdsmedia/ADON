@@ -5,9 +5,14 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.auth.api.signin.GoogleSignInStatusCodes
+import com.google.android.gms.common.api.ApiException
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.OAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
@@ -78,20 +83,105 @@ object Cloud {
             onError("Tidak ada koneksi internet")
             return
         }
+        pending = Pending(onSuccess, onError)
+        if (!startNative(activity)) startBrowser(activity)
+    }
+
+    /**
+     * Opens the system account chooser. Returns false when this device has no usable Google
+     * Play Services, in which case the caller falls back to the OAuth tab.
+     */
+    private fun startNative(activity: Activity): Boolean {
+        val clientId = webClientId(activity) ?: return false
+        return try {
+            val options = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+                .requestIdToken(clientId)
+                .requestEmail()
+                .build()
+            val client = GoogleSignIn.getClient(activity, options)
+            // Clearing the cached account is what makes the chooser appear every time.
+            client.signOut().addOnCompleteListener {
+                try {
+                    activity.startActivityForResult(client.signInIntent, RC_GOOGLE)
+                } catch (e: Exception) {
+                    startBrowser(activity)
+                }
+            }
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** Called from the activity's onActivityResult; true when this result was ours. */
+    fun handleSignInResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        if (requestCode != RC_GOOGLE) return false
+        val current = pending ?: return true
+        val account = try {
+            GoogleSignIn.getSignedInAccountFromIntent(data).getResult(ApiException::class.java)
+        } catch (e: ApiException) {
+            if (e.statusCode == GoogleSignInStatusCodes.SIGN_IN_CANCELLED) {
+                pending = null
+                current.fail("Login dibatalkan")
+            } else {
+                // DEVELOPER_ERROR means this build's signature is not registered in Firebase,
+                // so the chooser can never succeed here: use the OAuth tab instead.
+                startBrowser(activity)
+            }
+            return true
+        }
+        val token = account.idToken
+        if (token.isNullOrEmpty()) {
+            startBrowser(activity)
+            return true
+        }
+        val a = auth
+        if (a == null) {
+            pending = null
+            current.fail("Firebase Auth tidak tersedia")
+            return true
+        }
+        a.signInWithCredential(GoogleAuthProvider.getCredential(token, null))
+            .addOnSuccessListener { pending = null; current.ok() }
+            .addOnFailureListener { e -> pending = null; current.fail(signInMessage(e)) }
+        return true
+    }
+
+    private fun startBrowser(activity: Activity) {
+        val current = pending ?: return
+        val a = auth
+        if (a == null) {
+            pending = null
+            current.fail("Firebase Auth tidak tersedia")
+            return
+        }
         try {
-            // The provider flow runs the same OAuth page the web panel uses, so no Android
-            // OAuth client id is needed in the app.
             val provider = OAuthProvider.newBuilder("google.com")
                 .setScopes(listOf("email", "profile"))
                 .addCustomParameter("prompt", "select_account")
                 .build()
             a.startActivityForSignInWithProvider(activity, provider)
-                .addOnSuccessListener { onSuccess() }
-                .addOnFailureListener { e -> onError(signInMessage(e)) }
+                .addOnSuccessListener { pending = null; current.ok() }
+                .addOnFailureListener { e -> pending = null; current.fail(signInMessage(e)) }
         } catch (e: Exception) {
-            onError(signInMessage(e))
+            pending = null
+            current.fail(signInMessage(e))
         }
     }
+
+    private fun webClientId(ctx: Context): String? = try {
+        val id = ctx.resources.getIdentifier("default_web_client_id", "string", ctx.packageName)
+        if (id == 0) null else ctx.getString(id).ifBlank { null }
+    } catch (e: Exception) {
+        null
+    }
+
+    private class Pending(val ok: () -> Unit, val fail: (String) -> Unit)
+
+    @Volatile
+    private var pending: Pending? = null
+
+    private const val RC_GOOGLE = 0x6f6f
 
     /** A failed OAuth tab looks like a hang, so check connectivity before opening it. */
     private fun hasNetwork(ctx: Context): Boolean = try {
