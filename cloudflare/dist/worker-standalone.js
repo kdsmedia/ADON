@@ -77,6 +77,9 @@ async function presign(env, method, key, ttl, extra) {
 async function whoami(request, env) {
   const header = request.headers.get("Authorization") || "";
   const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  return userFromToken(token, env);
+}
+async function userFromToken(token, env) {
   if (!token)
     return null;
   const cacheKey = token.slice(-32);
@@ -122,6 +125,76 @@ async function readJson(request) {
     return {};
   }
 }
+var DeviceRoom = class {
+  constructor(state, env) {
+    this.state = state;
+    this.env = env;
+    this.device = null;
+    this.viewers = /* @__PURE__ */ new Set();
+  }
+  async fetch(request) {
+    if (request.headers.get("Upgrade") !== "websocket") {
+      return new Response("websocket saja", { status: 426 });
+    }
+    const role = new URL(request.url).searchParams.get("role") === "device" ? "device" : "viewer";
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+    server.accept();
+    if (role === "device") {
+      if (this.device) {
+        try {
+          this.device.close(1012, "diganti");
+        } catch (e) {
+        }
+      }
+      this.device = server;
+      server.addEventListener("message", (event) => this.toViewers(event.data));
+      server.addEventListener("close", () => {
+        if (this.device !== server)
+          return;
+        this.device = null;
+        this.toViewers(JSON.stringify({ t: "device-offline" }));
+      });
+      this.toViewers(JSON.stringify({ t: "device-online" }));
+    } else {
+      this.viewers.add(server);
+      server.addEventListener("message", (event) => {
+        if (this.device) {
+          try {
+            this.device.send(event.data);
+          } catch (e) {
+          }
+        }
+      });
+      server.addEventListener("close", () => this.viewers.delete(server));
+      if (this.device) {
+        try {
+          server.send(JSON.stringify({ t: "device-online" }));
+        } catch (e) {
+        }
+        try {
+          this.device.send(JSON.stringify({ t: "viewer-joined" }));
+        } catch (e) {
+        }
+      } else {
+        try {
+          server.send(JSON.stringify({ t: "device-offline" }));
+        } catch (e) {
+        }
+      }
+    }
+    return new Response(null, { status: 101, webSocket: client });
+  }
+  toViewers(data) {
+    for (const viewer of this.viewers) {
+      try {
+        viewer.send(data);
+      } catch (e) {
+        this.viewers.delete(viewer);
+      }
+    }
+  }
+};
 var worker_standalone_default = {
   async fetch(request, env) {
     if (request.method === "OPTIONS") {
@@ -129,10 +202,27 @@ var worker_standalone_default = {
     }
     const url = new URL(request.url);
     const ttl = parseInt(cfg(env, "URL_TTL_SECONDS"), 10) || 3600;
+    const proyeksi = url.pathname.match(/^\/proyeksi\/([A-Za-z0-9_-]{1,64})$/);
+    if (proyeksi) {
+      if (request.headers.get("Upgrade") !== "websocket") {
+        return new Response("websocket saja", { status: 426, headers: corsHeaders(env) });
+      }
+      const role = url.searchParams.get("role") === "device" ? "device" : "viewer";
+      const viewer = await userFromToken(url.searchParams.get("token") || "", env);
+      if (!viewer)
+        return new Response("token Firebase tidak valid", { status: 401 });
+      if (role === "viewer" && !admins(env).includes(viewer.email)) {
+        return new Response("bukan admin", { status: 403 });
+      }
+      if (!env.ROOMS)
+        return new Response("relay belum diaktifkan", { status: 503 });
+      return env.ROOMS.get(env.ROOMS.idFromName(proyeksi[1])).fetch(request);
+    }
     if (url.pathname === "/health") {
       return json(
         {
           ok: true,
+          relay: env.ROOMS ? "on" : "off",
           bucket: cfg(env, "R2_BUCKET") ? "set" : "missing",
           keys: env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY ? "set" : "missing",
           adminCount: admins(env).length
@@ -174,6 +264,7 @@ var worker_standalone_default = {
   }
 };
 export {
+  DeviceRoom,
   worker_standalone_default as default,
   presign
 };

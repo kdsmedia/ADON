@@ -11,3 +11,12 @@ R2_BUCKET = "adon-media"
 ALLOWED_ORIGIN = "https://kdsmedia.github.io"
 ADMIN_EMAILS = "appsidhanie@gmail.com,altomediaindonesia@gmail.com"
 URL_TTL_SECONDS = "3600"
+
+# PROYEKSI: satu ruangan per perangkat, meneruskan frame layar ke panel dan perintah balik.
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "DeviceRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["DeviceRoom"]

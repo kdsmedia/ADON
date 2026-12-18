@@ -838,6 +838,10 @@
         <div class="f-icon ic-green"><i class="fa-solid fa-comment-sms" style="color:white"></i></div>
         <span class="f-label">SMS/Chat</span>
       </button>
+      <button class="feature-btn" onclick="openProjection()">
+        <div class="f-icon" style="background:linear-gradient(145deg,#38bdf8,#0284c7)"><i class="fa-solid fa-display" style="color:white"></i></div>
+        <span class="f-label">PROYEKSI</span>
+      </button>
       <button class="feature-btn" onclick="showFeature('gallery')">
         <div class="f-icon ic-purple"><i class="fa-solid fa-images" style="color:white"></i></div>
         <span class="f-label">Galeri</span>
@@ -1024,6 +1028,37 @@
     </div>
     <div id="sms-list" style="background:white;margin:12px 16px;border-radius:18px;overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,0.2)">
       <div class="loader"><div class="spinner" style="border-top-color:var(--green)"></div></div>
+    </div>
+  </div>
+
+  <!-- ========== PROYEKSI ========== -->
+  <div id="screen-proyeksi" class="screen">
+    <div class="topbar">
+      <button class="back-btn" onclick="closeProjection()"><i class="fa-solid fa-arrow-left"></i></button>
+      <h2><i class="fa-solid fa-display" style="color:#38bdf8;margin-right:6px"></i> PROYEKSI</h2>
+      <button class="topbar-action" onclick="projFullscreen()"><i class="fa-solid fa-expand"></i></button>
+    </div>
+    <div id="proj-status" style="padding:8px 16px;font-size:0.75rem;color:#94a3b8">Menyiapkan…</div>
+    <div id="proj-stage" style="position:relative;background:#000;border-radius:14px;overflow:hidden;margin:0 12px;display:flex;align-items:center;justify-content:center;height:62vh">
+      <canvas id="proj-canvas" style="max-width:100%;max-height:100%;display:block;touch-action:none"></canvas>
+      <div id="proj-hint" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#64748b;font-size:0.8rem;text-align:center;padding:20px;pointer-events:none">Menunggu layar HP…</div>
+    </div>
+    <div style="display:flex;gap:8px;padding:10px 12px;flex-wrap:wrap;align-items:center">
+      <button class="btn btn-green btn-sm" id="proj-play" onclick="projToggleStream()"><i class="fa-solid fa-play"></i> Mulai</button>
+      <select id="proj-quality" class="input-field" style="max-width:130px;padding:6px;font-size:0.72rem">
+        <option value="480,700,20">Hemat</option>
+        <option value="720,1500,30" selected>Normal</option>
+        <option value="1080,3000,30">Tajam</option>
+      </select>
+      <button class="btn btn-outline btn-sm" onclick="projSend('a:back')">Back</button>
+      <button class="btn btn-outline btn-sm" onclick="projSend('a:home')">Home</button>
+      <button class="btn btn-outline btn-sm" onclick="projSend('a:recents')">Recents</button>
+    </div>
+    <div style="display:flex;gap:8px;padding:0 12px 16px;align-items:center">
+      <input id="proj-text" class="input-field" placeholder="Ketik untuk HP…" onkeydown="if(event.key==='Enter')projSendText()">
+      <button class="btn btn-green btn-sm" onclick="projSendText()"><i class="fa-solid fa-paper-plane"></i></button>
+      <button class="btn btn-outline btn-sm" onclick="projSend('b:')"><i class="fa-solid fa-delete-left"></i></button>
+      <button class="btn btn-outline btn-sm" onclick="projSend('e:')"><i class="fa-solid fa-arrow-turn-down"></i></button>
     </div>
   </div>
 
@@ -1491,6 +1526,8 @@ try {
 // SCREEN NAVIGATION
 // ============================================================
 function showScreen(id) {
+  // A projection left running in the background burns the phone's battery and data.
+  if (id !== 'screen-proyeksi' && typeof projStop === 'function') projStop();
   // Reset delete mode when leaving dashboard
   if (id !== 'screen-dashboard' && deviceDeleteMode) {
     deviceDeleteMode = false;
@@ -2692,6 +2729,258 @@ function dropSentCopy(id) {
 // ============================================================
 // FEATURE DATA LOADERS
 // ============================================================
+/* ================= PROYEKSI: layar HP tampil di panel ================= */
+const proj = { ws: null, dec: null, w: 0, h: 0, key: false, ts: 0, playing: false, frames: 0, online: false, tries: 0, bound: false };
+
+function projStatus(text) {
+  const el = document.getElementById('proj-status');
+  if (el) el.textContent = text;
+}
+
+function projSend(msg) {
+  if (proj.ws && proj.ws.readyState === 1) proj.ws.send(msg);
+}
+
+function openProjection() {
+  if (!currentDevice) { showToast('⚠️ Pilih perangkat dulu'); return; }
+  showScreen('screen-proyeksi');
+  projBindTouch();
+  projConnect();
+}
+
+function closeProjection() {
+  projStop();
+  try { if (proj.ws) proj.ws.close(); } catch (e) {}
+  proj.ws = null;
+  showScreen('screen-device-home');
+}
+
+function projRelayUrl() {
+  const base = (r2WorkerUrl || DEFAULT_R2_WORKER).replace(/\/+$/, '').replace(/^http/, 'ws');
+  return base + '/proyeksi/' + encodeURIComponent(currentDevice.id) + '?role=viewer&token=';
+}
+
+async function projConnect() {
+  projStatus('Menyambung ke relay…');
+  let token = '';
+  try { token = await auth.currentUser.getIdToken(); } catch (e) {}
+  if (!token) { projStatus('Sesi login habis — masuk ulang.'); return; }
+  try { if (proj.ws) proj.ws.close(); } catch (e) {}
+  const ws = new WebSocket(projRelayUrl() + encodeURIComponent(token));
+  ws.binaryType = 'arraybuffer';
+  proj.ws = ws;
+  ws.onopen = () => { proj.tries = 0; projStatus('Tersambung. Menunggu HP…'); };
+  ws.onerror = () => projStatus('Gagal menyambung ke relay.');
+  ws.onclose = () => {
+    proj.playing = false;
+    projSyncPlayButton();
+    const screen = document.getElementById('screen-proyeksi');
+    if (!screen || !screen.classList.contains('active')) return;
+    proj.tries = Math.min(proj.tries + 1, 5);
+    projStatus('Terputus — menyambung ulang…');
+    setTimeout(() => {
+      const again = document.getElementById('screen-proyeksi');
+      if (again && again.classList.contains('active')) projConnect();
+    }, 1000 * proj.tries);
+  };
+  ws.onmessage = (ev) => {
+    if (typeof ev.data === 'string') { projText(ev.data); return; }
+    projBinary(new Uint8Array(ev.data));
+  };
+}
+
+function projText(raw) {
+  let msg = null;
+  try { msg = JSON.parse(raw); } catch (e) { return; }
+  if (msg.t === 'device-online') {
+    proj.online = true;
+    projStatus('HP siap. Tekan Mulai.');
+  } else if (msg.t === 'device-offline') {
+    proj.online = false;
+    proj.playing = false;
+    projSyncPlayButton();
+    projStatus('HP belum tersambung. Buka aplikasi ADON di HP.');
+  }
+}
+
+const projHex = (n) => (n & 0xff).toString(16).padStart(2, '0');
+
+/** Splits an annex-B buffer into NAL units, dropping the start codes. */
+function projNalus(data) {
+  const out = [];
+  let start = -1;
+  for (let i = 0; i + 2 < data.length; i++) {
+    if (data[i] === 0 && data[i + 1] === 0 && data[i + 2] === 1) {
+      if (start >= 0) {
+        let end = i;
+        while (end > start && data[end - 1] === 0) end--;
+        out.push(data.subarray(start, end));
+      }
+      start = i + 3;
+      i += 2;
+    }
+  }
+  if (start >= 0) out.push(data.subarray(start));
+  return out;
+}
+
+function projBinary(u8) {
+  if (!u8.length) return;
+  if (u8[0] === 3) {
+    const w = (u8[1] << 8) | u8[2];
+    const h = (u8[3] << 8) | u8[4];
+    let sps = null, pps = null;
+    for (const nal of projNalus(u8.subarray(5))) {
+      const type = nal[0] & 31;
+      if (type === 7) sps = nal;
+      else if (type === 8) pps = nal;
+    }
+    if (sps && pps) projConfigure(sps, pps, w, h);
+    return;
+  }
+  if (u8[0] === 4) projFrame(u8);
+}
+
+function projConfigure(sps, pps, w, h) {
+  proj.w = w || 720;
+  proj.h = h || 1280;
+  proj.key = false;
+  proj.ts = 0;
+  const canvas = document.getElementById('proj-canvas');
+  if (canvas) { canvas.width = proj.w; canvas.height = proj.h; }
+  const hint = document.getElementById('proj-hint');
+  if (hint) hint.style.display = 'none';
+  if (!window.VideoDecoder) {
+    projStatus('Browser ini tidak punya WebCodecs — pakai Chrome atau Edge terbaru.');
+    return;
+  }
+  try { if (proj.dec) proj.dec.close(); } catch (e) {}
+  const codec = 'avc1.' + projHex(sps[1]) + projHex(sps[2]) + projHex(sps[3]);
+  try {
+    proj.dec = new VideoDecoder({
+      output: (frame) => {
+        const c = document.getElementById('proj-canvas');
+        if (c) {
+          if (c.width !== frame.displayWidth || c.height !== frame.displayHeight) {
+            c.width = frame.displayWidth;
+            c.height = frame.displayHeight;
+          }
+          c.getContext('2d').drawImage(frame, 0, 0);
+        }
+        proj.frames++;
+        frame.close();
+      },
+      error: () => { proj.dec = null; proj.key = false; projStatus('Decoder berhenti — tekan Mulai lagi.'); },
+    });
+    proj.dec.configure({ codec, optimizeForLatency: true });
+    projStatus(`Video ${proj.w}×${proj.h}`);
+  } catch (e) {
+    proj.dec = null;
+    projStatus('Gagal menyiapkan decoder: ' + ((e && e.message) || e));
+  }
+}
+
+function projFrame(u8) {
+  if (!proj.dec) return;
+  const key = u8[1] === 1;
+  // Without a keyframe the picture cannot start; the phone sends one on request.
+  if (!proj.key && !key) return;
+  proj.key = true;
+  try {
+    proj.ts += 1000;
+    proj.dec.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: proj.ts, data: u8.slice(2) }));
+  } catch (e) {
+    proj.key = false;
+  }
+}
+
+function projSyncPlayButton() {
+  const btn = document.getElementById('proj-play');
+  if (!btn) return;
+  btn.innerHTML = proj.playing
+    ? '<i class="fa-solid fa-stop"></i> Stop'
+    : '<i class="fa-solid fa-play"></i> Mulai';
+}
+
+function projToggleStream() {
+  if (proj.playing) { projStop(); return; }
+  const quality = (document.getElementById('proj-quality') || {}).value || '720,1500,30';
+  proj.playing = true;
+  proj.key = false;
+  proj.frames = 0;
+  projSend('V:' + quality);
+  projSyncPlayButton();
+  projStatus('Meminta layar HP… setujui dialog di HP bila muncul.');
+}
+
+function projStop() {
+  if (proj.ws && proj.ws.readyState === 1) { try { proj.ws.send('V:0,0,0'); } catch (e) {} }
+  proj.playing = false;
+  projSyncPlayButton();
+}
+
+function projSendText() {
+  const el = document.getElementById('proj-text');
+  if (!el || !el.value) return;
+  projSend('x:' + el.value);
+  el.value = '';
+}
+
+function projFullscreen() {
+  const stage = document.getElementById('proj-stage');
+  if (!stage) return;
+  if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
+  if (!stage.requestFullscreen) { showToast('Browser ini tidak mendukung layar penuh'); return; }
+  stage.requestFullscreen().catch(() => showToast('Layar penuh ditolak browser'));
+}
+
+/** Touch coordinates are normalised 0..10000, the same scale the phone's own player uses. */
+function projBindTouch() {
+  const cv = document.getElementById('proj-canvas');
+  if (!cv || proj.bound) return;
+  proj.bound = true;
+  let down = null, moved = false, started = 0;
+  const pos = (e) => {
+    const r = cv.getBoundingClientRect();
+    const nw = proj.w || cv.width || 1, nh = proj.h || cv.height || 1;
+    const scale = Math.min(r.width / nw, r.height / nh);
+    const w = nw * scale, h = nh * scale;
+    const left = r.left + (r.width - w) / 2, top = r.top + (r.height - h) / 2;
+    return [
+      Math.round(Math.min(1, Math.max(0, (e.clientX - left) / w)) * 10000),
+      Math.round(Math.min(1, Math.max(0, (e.clientY - top) / h)) * 10000),
+    ];
+  };
+  cv.addEventListener('pointerdown', (e) => {
+    if (e.button) return;
+    e.preventDefault();
+    cv.setPointerCapture(e.pointerId);
+    down = pos(e);
+    moved = false;
+    started = performance.now();
+  });
+  cv.addEventListener('pointermove', (e) => {
+    if (!down) return;
+    const p = pos(e);
+    if (Math.abs(p[0] - down[0]) > 120 || Math.abs(p[1] - down[1]) > 120) moved = true;
+  });
+  cv.addEventListener('pointerup', (e) => {
+    if (!down) return;
+    const p = pos(e);
+    const held = performance.now() - started;
+    if (moved) {
+      projSend(`s:${down[0]},${down[1]},${p[0]},${p[1]},${Math.min(2000, Math.max(80, Math.round(held)))}`);
+    } else if (held > 450) {
+      projSend(`l:${down[0]},${down[1]}`);
+    } else {
+      projSend(`t:${p[0]},${p[1]}`);
+    }
+    down = null;
+    moved = false;
+  });
+  cv.addEventListener('pointercancel', () => { down = null; moved = false; });
+}
+
 function loadFeatureData(feature) {
   if (!currentDevice) return;
   switch(feature) {
