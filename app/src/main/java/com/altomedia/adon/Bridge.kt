@@ -53,6 +53,7 @@ import androidx.camera.video.QualitySelector
 import androidx.camera.video.Recorder
 import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
@@ -318,6 +319,9 @@ object Bridge {
         info["app"] = version(ctx)
         info["allFiles"] = hasAllFiles(ctx)
         info["relay"] = RemoteService.relayState
+        info["smsRead"] = granted(ctx, Manifest.permission.READ_SMS)
+        info["notificationAccess"] =
+            NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
         info["relayError"] = RemoteService.lastError ?: ""
         info["storage"] = storageInfo(ctx)
         ref.child("info").setValue(info).addOnFailureListener { e -> fail(e.message ?: "ditolak") }
@@ -859,10 +863,17 @@ object Bridge {
             // publish what the notification listener captured instead of failing the whole sync.
             // An empty capture must not overwrite threads already in the database.
             val captured = SmsStore.snapshot()
-            if (captured.isNotEmpty()) publishIfChanged("sms", captured, force)
+            // Never forced: this list only holds what the notification listener saw, and it must
+            // not replace a longer list that a previous build read from the provider.
+            if (captured.isNotEmpty()) publishIfChanged("sms", captured)
             lastError = "baca SMS dibatasi sistem; pesan masuk diambil dari notifikasi"
             lastSync = System.currentTimeMillis()
-            return "dibatasi sistem: aktifkan akses notifikasi (${captured.size} percakapan)"
+            val listener = NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
+            return if (listener) {
+                "dibatasi sistem: ${captured.size} percakapan dari notifikasi"
+            } else {
+                "dibatasi sistem: aktifkan akses notifikasi ADON (0 percakapan)"
+            }
         }
         val threads = LinkedHashMap<String, MutableMap<String, Any?>>()
         val projection = arrayOf(
@@ -899,9 +910,15 @@ object Bridge {
                 )
             }
         }
-        publishIfChanged("sms", threads, force)
+        // Android 10+ hands back an empty cursor to apps that are not the default SMS handler.
+        // Publishing that would erase the threads the notification listener already captured.
+        if (threads.isNotEmpty()) publishIfChanged("sms", threads, force)
         lastSync = System.currentTimeMillis()
-        return "${threads.size} percakapan"
+        return if (threads.isEmpty()) {
+            "sistem mengosongkan hasil baca SMS: pakai akses notifikasi"
+        } else {
+            "${threads.size} percakapan"
+        }
     }
 
     private fun sendSms(value: Map<*, *>?): String {

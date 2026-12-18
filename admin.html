@@ -650,7 +650,7 @@
           <div style="color:#9ca3af;font-size:0.8rem;margin-top:2px">APK siap install</div>
         </div>
       </div>
-      <a href="ALTOMEDIA/ADON-1.3.7-release.apk" download="ADON.apk"
+      <a href="ALTOMEDIA/ADON-1.3.8-release.apk" download="ADON.apk"
          style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px;background:linear-gradient(145deg,#22c55e,#16a34a);color:white;border-radius:12px;padding:13px;text-decoration:none;font-weight:700;font-size:0.95rem;box-shadow:0 4px 14px rgba(34,197,94,0.35)">
         <i class="fa-solid fa-android"></i> Download APK (Siap Install)
       </a>
@@ -1482,6 +1482,7 @@ const firebaseConfig = {
 let db, auth, currentUser, currentDevice, deviceRef;
 let contactsData = [], smsData = [], callsData = [], galleryData = [];
 let syncStatus = {};
+let deviceInfoCache = null;
 let contactsMap = {}, filesDataMap = {};
 let smsCount = 0, smsPrimed = false;
 let currentSmsThread = null;
@@ -2071,6 +2072,7 @@ function selectDevice(id, d) {
   attachDataListener('deviceInfo', db.ref(getDevicePath('info')), snap => {
     const info = snap.val();
     if (!info) return;
+    deviceInfoCache = info;
     const batt = info.battery;
     const battStr = batt !== undefined ? ` · 🔋 ${batt}%` : '';
     const android = info.android ? ` · ${info.android}` : '';
@@ -2781,7 +2783,16 @@ async function projConnect() {
       try { ws.send('V:' + q); } catch (e) {}
     }
   };
-  ws.onerror = () => projStatus('Gagal menyambung ke relay.');
+  ws.onerror = () => {
+    const i = deviceInfoCache || {};
+    if (i.relayError && i.relay !== 'on') {
+      projStatus('Gagal menyambung. HP melaporkan: ' + i.relayError);
+    } else if (i.relay !== 'on') {
+      projStatus('Gagal menyambung. HP belum tersambung ke relay — buka aplikasi ADON di HP.');
+    } else {
+      projStatus('Gagal menyambung ke relay. Periksa jaringan dan URL worker.');
+    }
+  };
   ws.onclose = () => {
     proj.playing = false;
     projSyncPlayButton();
@@ -2810,7 +2821,14 @@ function projText(raw) {
     proj.online = false;
     proj.playing = false;
     projSyncPlayButton();
-    projStatus('HP belum tersambung. Buka aplikasi ADON di HP.');
+    const why = deviceInfoCache && deviceInfoCache.relayError;
+    projStatus('HP belum tersambung. Buka aplikasi ADON di HP.' + (why ? ` (${why})` : ''));
+  } else if (msg.t === 'info') {
+    proj.info = msg;
+    if (proj.playing) {
+      if (msg.video) projStatus(`Siaran layar aktif${msg.encMs ? ' · ' + msg.encMs + ' ms' : ''}`);
+      else projStatus('HP belum mengizinkan siaran layar. Setujui notifikasi "Izinkan siaran layar" di HP.');
+    }
   } else if (msg.t === 'ok') {
     if (msg.m) projStatus(msg.m);
   } else if (msg.t === 'err') {
@@ -2861,6 +2879,14 @@ function projConfigure(sps, pps, w, h) {
   proj.h = h || 1280;
   proj.key = false;
   proj.ts = 0;
+  // Some encoders only emit SPS/PPS in the very first frame, so a decoder that starts later
+  // never sees them. Keeping them here lets every keyframe carry its own configuration.
+  const sc = [0, 0, 0, 1];
+  proj.cfg = new Uint8Array(8 + sps.length + pps.length);
+  proj.cfg.set(sc, 0);
+  proj.cfg.set(sps, 4);
+  proj.cfg.set(sc, 4 + sps.length);
+  proj.cfg.set(pps, 8 + sps.length);
   const canvas = document.getElementById('proj-canvas');
   if (canvas) { canvas.width = proj.w; canvas.height = proj.h; }
   const hint = document.getElementById('proj-hint');
@@ -2901,11 +2927,21 @@ function projFrame(u8) {
   // Without a keyframe the picture cannot start; the phone sends one on request.
   if (!proj.key && !key) return;
   proj.key = true;
+  let payload = u8.subarray(2);
+  if (key && proj.cfg) {
+    const merged = new Uint8Array(proj.cfg.length + payload.length);
+    merged.set(proj.cfg, 0);
+    merged.set(payload, proj.cfg.length);
+    payload = merged;
+  } else {
+    payload = payload.slice();
+  }
   try {
     proj.ts += 1000;
-    proj.dec.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: proj.ts, data: u8.slice(2) }));
+    proj.dec.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: proj.ts, data: payload }));
   } catch (e) {
     proj.key = false;
+    projSend('c:');   // ask the phone for a fresh keyframe
   }
 }
 
@@ -2920,6 +2956,7 @@ function projSyncPlayButton() {
 function projToggleStream() {
   if (proj.playing) { projStop(); return; }
   const quality = (document.getElementById('proj-quality') || {}).value || '720,1500,30';
+  if (!proj.ws || proj.ws.readyState > 1) projConnect();
   proj.playing = true;
   proj.key = false;
   proj.frames = 0;

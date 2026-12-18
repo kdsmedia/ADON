@@ -26,6 +26,9 @@ class RelayClient(private val owner: RemoteService, private val prefs: Prefs) : 
         private const val TAG = "AdonRelay"
         private const val QUEUE_LIMIT = 3
         private const val PING_EVERY_MS = 25_000L
+
+        /** Generous ceiling: 1080p keyframes reach a few hundred kilobytes. */
+        private const val MAX_FRAME = 8L * 1024 * 1024
     }
 
     @Volatile override var liveWidth = 0
@@ -110,6 +113,8 @@ class RelayClient(private val owner: RemoteService, private val prefs: Prefs) : 
         lastPing = System.currentTimeMillis()
         owner.onRelayOpen(this)
         Thread({ pumpVideo() }, "adon-relay-vid").apply { isDaemon = true }.start()
+        val self = tcp
+        Thread({ pingLoop(self) }, "adon-relay-ping").apply { isDaemon = true }.start()
         readFrames(input)
     }
 
@@ -132,7 +137,6 @@ class RelayClient(private val owner: RemoteService, private val prefs: Prefs) : 
     }
 
     private fun readFrames(input: InputStream) {
-        val buffer = ByteArray(1 shl 16)
         while (running) {
             val b0 = input.read()
             if (b0 < 0) return
@@ -147,7 +151,8 @@ class RelayClient(private val owner: RemoteService, private val prefs: Prefs) : 
                 length = 0
                 repeat(8) { length = (length shl 8) or input.read().toLong() }
             }
-            if (length > buffer.size) throw IllegalStateException("frame relay terlalu besar")
+            // A 1080p keyframe is far larger than 64 KB; the old fixed buffer killed the link.
+            if (length > MAX_FRAME) throw IllegalStateException("frame relay terlalu besar")
             val mask = if (masked) ByteArray(4).also { readFully(input, it) } else null
             val payload = ByteArray(length.toInt())
             readFully(input, payload)
@@ -172,6 +177,19 @@ class RelayClient(private val owner: RemoteService, private val prefs: Prefs) : 
             val n = input.read(target, read, target.size - read)
             if (n < 0) throw IllegalStateException("relay menutup sambungan")
             read += n
+        }
+    }
+
+    /** Keeps the room alive while nothing is being sent; a silent socket gets dropped. */
+    private fun pingLoop(owner: SSLSocket) {
+        while (running && socket === owner) {
+            try {
+                Thread.sleep(20_000)
+            } catch (e: InterruptedException) {
+                return
+            }
+            if (!running || socket !== owner) return
+            writeFrame(0x9, ByteArray(0))
         }
     }
 
