@@ -86,10 +86,14 @@ object Bridge {
     private const val MAX_MEDIA_FILES = 30
     /** Chunk sets older than this are dropped so the free database does not fill up. */
     private const val CHUNK_TTL_MS = 48L * 60 * 60 * 1000
+    /** A command that throws is retried this many times before it is parked as failed. */
+    private const val MAX_COMMAND_ATTEMPTS = 3
     private const val MAX_PANEL_EDGE = 1440
     private val IMAGE_EXT = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif")
 
     private val h = Handler(Looper.getMainLooper())
+    /** Guards against running the same command twice when a restart replays the queue. */
+    private val runningCommands: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     private val io = Executors.newSingleThreadExecutor()
     /** Set by the activity so a rejected write shows up instead of failing silently. */
     var onError: ((String) -> Unit)? = null
@@ -239,11 +243,15 @@ object Bridge {
             override fun onChildAdded(snapshot: com.google.firebase.database.DataSnapshot, previous: String?) {
                 val id = snapshot.key ?: return
                 val map = snapshot.value as? Map<*, *> ?: return
-                if (map["status"] == "done") return
-                io.execute { runCommand(id, map) }
+                queueCommand(id, map)
             }
 
-            override fun onChildChanged(snapshot: com.google.firebase.database.DataSnapshot, previous: String?) {}
+            override fun onChildChanged(snapshot: com.google.firebase.database.DataSnapshot, previous: String?) {
+                val id = snapshot.key ?: return
+                val map = snapshot.value as? Map<*, *> ?: return
+                // "Ulangi" in the panel sets a parked command back to pending.
+                if (map["status"]?.toString() == "pending") queueCommand(id, map)
+            }
             override fun onChildRemoved(snapshot: com.google.firebase.database.DataSnapshot) {}
             override fun onChildMoved(snapshot: com.google.firebase.database.DataSnapshot, previous: String?) {}
             override fun onCancelled(error: com.google.firebase.database.DatabaseError) {
@@ -254,20 +262,74 @@ object Bridge {
         device.child("commands").addChildEventListener(listener)
     }
 
-    private fun runCommand(id: String, cmd: Map<*, *>) {
-        val type = cmd["type"]?.toString() ?: return
-        val value = cmd["value"]
-        val result = try {
-            dispatch(type, value)
-        } catch (e: Exception) {
-            Log.w(TAG, "Command $type failed", e)
-            "error: ${e.message}"
+    private fun queueCommand(id: String, cmd: Map<*, *>) {
+        when (cmd["status"]?.toString()) {
+            "done", "failed", "cancelled" -> return
         }
-        root?.child("commands/$id")?.updateChildren(
-            mapOf("status" to "done", "result" to result, "completedAt" to System.currentTimeMillis()),
+        if (!runningCommands.add(id)) return
+        io.execute { runCommand(id, cmd) }
+    }
+
+    /**
+     * Runs one command and records every step in the database: pending -> sent -> done/failed.
+     * A throwing handler is retried a few times, then parked as failed so the panel can retry it
+     * by hand instead of the command vanishing.
+     */
+    private fun runCommand(id: String, cmd: Map<*, *>) {
+        val type = cmd["type"]?.toString()
+        val node = root?.child("commands/$id")
+        if (type == null || node == null) {
+            runningCommands.remove(id)
+            return
+        }
+        val value = cmd["value"]
+        val attempts = ((cmd["attempts"] as? Number)?.toInt() ?: 0) + 1
+        node.updateChildren(
+            mapOf(
+                "status" to "sent",
+                "attempts" to attempts,
+                "startedAt" to System.currentTimeMillis(),
+            ),
         )
-        // An install command carries the whole APK, so drop the payload once it is handled.
-        if (type == "install_apk") root?.child("commands/$id/value")?.removeValue()
+        var lastError: String? = null
+        for (attempt in 1..MAX_COMMAND_ATTEMPTS) {
+            try {
+                val result = dispatch(type, value)
+                node.updateChildren(
+                    mapOf(
+                        "status" to "done",
+                        "result" to result,
+                        "completedAt" to System.currentTimeMillis(),
+                    ),
+                )
+                lastError = null
+                break
+            } catch (e: Exception) {
+                lastError = e.message ?: e.toString()
+                Log.w(TAG, "Command $type failed (attempt $attempt)", e)
+                if (attempt < MAX_COMMAND_ATTEMPTS) {
+                    try {
+                        Thread.sleep(1500L * attempt)
+                    } catch (interrupted: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        break
+                    }
+                }
+            }
+        }
+        lastError?.let { error ->
+            node.updateChildren(
+                mapOf(
+                    "status" to "failed",
+                    "result" to "error: $error",
+                    "completedAt" to System.currentTimeMillis(),
+                ),
+            )
+        }
+        // The payload is not needed once the command finished, and dropping it keeps the queue
+        // small enough for the panel to watch without burning download quota.
+        node.child("value").removeValue()
+        runningCommands.remove(id)
     }
 
     private fun dispatch(type: String, value: Any?): String = when (type) {

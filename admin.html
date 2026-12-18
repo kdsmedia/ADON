@@ -817,6 +817,21 @@
         <span class="f-label">Wipe</span>
       </button>
     </div>
+
+    <!-- Command queue: nothing is fire-and-forget any more -->
+    <details style="margin:0 16px 16px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.25);border-radius:12px;padding:10px 12px">
+      <summary style="cursor:pointer;font-weight:700;font-size:0.8rem;color:#7dd3fc">
+        📨 Riwayat perintah <span id="cmd-log-count" style="font-weight:400;color:#94a3b8"></span>
+      </summary>
+      <div id="cmd-log" style="margin-top:8px;font-size:0.75rem;color:#e5e7eb">
+        <p style="color:#94a3b8">Belum ada perintah.</p>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <button class="btn btn-outline btn-sm" onclick="clearFinishedCommands()">
+          <i class="fa-solid fa-broom"></i> Bersihkan yang selesai
+        </button>
+      </div>
+    </details>
   </div>
 
   <!-- ========== CONTACTS ========== -->
@@ -1847,6 +1862,8 @@ function selectDevice(id, d) {
   });
 
   // Listen to backup_timestamp to show last sync time
+  attachDataListener('commands', db.ref(getDevicePath('commands')).limitToLast(30), renderCommandLog);
+
   attachDataListener('backupTs', db.ref(getDevicePath('backup_timestamp')), snap => {
     const ts = snap.val();
     const el = document.getElementById('dh-last-seen');
@@ -1911,9 +1928,73 @@ function sendCommand(type, value, silent = false) {
     type: type,
     value: value,
     status: 'pending',
-    timestamp: Date.now()
+    attempts: 0,
+    timestamp: Date.now(),
+    createdAt: Date.now(),
+    by: (currentUser && currentUser.email) || ''
   }).catch(e => showToast('❌ Gagal mengirim perintah: ' + ((e && e.message) || e)));
   if (!silent) showToast('✅ Perintah dikirim ke perangkat');
+}
+
+// ============================================================
+// COMMAND QUEUE (pending -> sent -> done/failed)
+// ============================================================
+const CMD_STATUS = {
+  pending:   { label: 'menunggu', color: '#fbbf24' },
+  sent:      { label: 'dikirim',  color: '#38bdf8' },
+  done:      { label: 'selesai',  color: '#34d399' },
+  failed:    { label: 'gagal',    color: '#f87171' },
+  cancelled: { label: 'dibatalkan', color: '#94a3b8' },
+};
+let commandLog = [];
+
+function renderCommandLog(snap) {
+  const raw = snap.val() || {};
+  commandLog = Object.entries(raw)
+    .map(([id, c]) => ({ id, ...(c || {}) }))
+    .sort((a, b) => (b.createdAt || b.timestamp || 0) - (a.createdAt || a.timestamp || 0))
+    .slice(0, 15);
+  const el = document.getElementById('cmd-log');
+  const countEl = document.getElementById('cmd-log-count');
+  const waiting = commandLog.filter(c => c.status === 'pending' || c.status === 'sent').length;
+  if (countEl) countEl.textContent = waiting ? `· ${waiting} berjalan` : '';
+  if (!el) return;
+  if (!commandLog.length) {
+    el.innerHTML = '<p style="color:#94a3b8">Belum ada perintah.</p>';
+    return;
+  }
+  el.innerHTML = commandLog.map(c => {
+    const st = CMD_STATUS[c.status] || CMD_STATUS.pending;
+    const when = c.createdAt || c.timestamp ? formatDate(c.createdAt || c.timestamp) : '';
+    const result = (c.result || '').toString().slice(0, 90);
+    const retry = (c.status === 'failed' || c.status === 'cancelled')
+      ? `<button class="btn btn-outline btn-sm" style="padding:2px 8px;font-size:0.68rem" onclick="retryCommand('${c.id}')">Ulangi</button>`
+      : '';
+    return `<div style="display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-bottom:1px solid rgba(255,255,255,0.06)">
+      <span style="flex:0 0 auto;background:${st.color}22;color:${st.color};border-radius:999px;padding:1px 8px;font-size:0.65rem;font-weight:700">${st.label}</span>
+      <div style="flex:1;min-width:0">
+        <div style="font-weight:600">${htmlEscape(c.type || '?')}${c.attempts > 1 ? ` <span style="color:#94a3b8;font-weight:400">· coba ${c.attempts}×</span>` : ''}</div>
+        <div style="color:#94a3b8;font-size:0.68rem">${when}${result ? ' · ' + htmlEscape(result) : ''}</div>
+      </div>
+      ${retry}
+    </div>`;
+  }).join('');
+}
+
+function retryCommand(id) {
+  db.ref(getDevicePath(`commands/${id}`)).update({ status: 'pending', attempts: 0, result: null })
+    .then(() => showToast('🔁 Perintah diulang'))
+    .catch(e => showToast('❌ Gagal mengulang: ' + ((e && e.message) || e)));
+}
+
+function clearFinishedCommands() {
+  const done = commandLog.filter(c => c.status === 'done' || c.status === 'failed' || c.status === 'cancelled');
+  if (!done.length) { showToast('Tidak ada perintah selesai'); return; }
+  const updates = {};
+  done.forEach(c => { updates[getDevicePath(`commands/${c.id}`)] = null; });
+  db.ref().update(updates)
+    .then(() => showToast(`🧹 ${done.length} perintah dibersihkan`))
+    .catch(e => showToast('❌ Gagal membersihkan: ' + ((e && e.message) || e)));
 }
 
 // Isi file dikirim lewat database, jadi salinannya dibuang setelah panel memakainya.
