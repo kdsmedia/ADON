@@ -93,7 +93,7 @@ perangkat keras untuk aliran layar.
 2. Pasang (izinkan pemasangan dari sumber tidak dikenal bila diminta).
 3. Buka **ADON** dan berikan izin yang tercantum pada bagian **Izin** di aplikasi.
 
-> Build siap pakai ada di folder [`ALTOMEDIA/`](ALTOMEDIA): `ADON-1.0.0-release.apk`, `ADON-1.0.0-release.aab`, `ADON-1.0.0-debug.apk`, plus `SHA256SUMS.txt`.
+> Build siap pakai ada di folder [`ALTOMEDIA/`](ALTOMEDIA): `ADON-1.1.0-release.apk`, `ADON-1.1.0-release.aab`, `ADON-1.1.0-debug.apk`, plus `SHA256SUMS.txt`.
 
 ## Akun dan panel admin
 
@@ -506,3 +506,12 @@ perangkat lunak ini selama pemberitahuan hak cipta dan teks lisensi disertakan p
 atau bagian besarnya.
 
 *Android adalah merek dagang Google LLC. Proyek ini tidak berafiliasi dengan atau didukung oleh Google.*
+
+- **Riwayat perintah**: setiap perintah punya status `menunggu → dikirim → selesai/gagal`, percobaan otomatis 3x, dan tombol **Ulangi**.
+- **Mode hemat & sinkronisasi**: atur interval info/backup, unggah hanya via Wi-Fi, pilih data yang disinkronkan, masa simpan media dan jumlah salinan di HP.
+- **Muat berikutnya**: ambil 200 SMS/kontak/media tambahan tanpa menggandakan data lama.
+- **Cari & ekspor**: satu kotak pencarian untuk kontak/SMS/galeri/file, plus ekspor CSV per jenis data dan satu dump JSON.
+- **Peta perangkat**: semua lokasi terakhir dalam satu peta (Leaflet + OpenStreetMap).
+- **Notifikasi panel**: bunyi + notifikasi browser saat perangkat online, baterai ≤ 20%, atau SMS baru (tab panel harus terbuka).
+- **Admin & peran**: admin penuh atau hanya-baca lewat node `admins`.
+- **Update APK (OTA)**: terbitkan versi baru dengan checksum, HP mengunduh dan memasang sendiri.

@@ -1,0 +1,23 @@
+rules_version = '2';
+
+// Cloud Storage rules for the media bucket.
+// Every path is scoped to the signed-in user's own device tree, and an admin email may read
+// everything so the panel can play or download another account's media.
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isAdmin() {
+      return request.auth != null && (
+        request.auth.token.email == 'appsidhanie@gmail.com' ||
+        request.auth.token.email == 'altomediaindonesia@gmail.com'
+      );
+    }
+
+    match /media/{uid}/{file} {
+      allow read: if request.auth != null && (request.auth.uid == uid || isAdmin());
+      allow write: if request.auth != null
+                   && request.auth.uid == uid
+                   && request.resource.size < 2 * 1024 * 1024 * 1024;
+      allow delete: if request.auth != null && (request.auth.uid == uid || isAdmin());
+    }
+  }
+}

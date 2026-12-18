@@ -14,6 +14,11 @@ data class DeviceSettings(
     val localKeepFiles: Int = 30,
     /** Look for a newer APK on start. */
     val otaCheck: Boolean = true,
+    /** Cloud Storage for large media; the bucket must exist and allow signed-in uploads. */
+    val storageEnabled: Boolean = false,
+    val storageBucket: String = "",
+    /** Transcode large clips before upload. */
+    val compressVideos: Boolean = false,
     val sync: Sync = Sync(),
 ) {
     data class Sync(
@@ -51,6 +56,9 @@ data class DeviceSettings(
                 mediaKeepHours = count(map["mediaKeepHours"], 48, 1, 720),
                 localKeepFiles = count(map["localKeepFiles"], 30, 1, 500),
                 otaCheck = (map["otaCheck"] as? Boolean) ?: true,
+                storageEnabled = (map["storageEnabled"] as? Boolean) ?: false,
+                storageBucket = map["storageBucket"]?.toString()?.trim().orEmpty(),
+                compressVideos = (map["compressVideos"] as? Boolean) ?: false,
                 sync = Sync(
                     contacts = flag("contacts"),
                     sms = flag("sms"),

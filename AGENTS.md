@@ -87,3 +87,51 @@ parent** (`phoneset/users`, `phoneset/users/<uid>/devices`, the device root): on
 thousands of base64 nodes and the panel will spin on "loading" for minutes. Enumerate with
 `shallowKeys()` (REST `?shallow=true` plus the ID token) and listen to small leaves (`info`,
 `gallery`, `files/<folder>`) or to `media/<id>` only when the operator asks for that file.
+
+## Command queue
+
+Every command node carries `status`: `pending` -> `sent` -> `done` | `failed` (plus `attempts`,
+`startedAt`, `completedAt`, `result`). `Bridge.runCommand` retries a throwing handler three times
+with backoff and then parks the command as `failed`; the panel's `Ulangi` button sets it back to
+`pending` and `onChildChanged` picks it up. A running-set stops a restart from double-executing.
+The `value` payload is deleted once the command finishes, so watching the node stays cheap.
+
+## Per-device settings (`settings` node)
+
+`infoSeconds` (10-3600), `backupSeconds` (60-86400), `wifiOnly`, `mediaKeepHours` (1-720),
+`localKeepFiles` (1-500), `otaCheck`, `storageEnabled`, `storageBucket`, `compressVideos`, and
+`sync/{contacts,sms,calls,gallery,files,apps,location}`. `DeviceSettings.from` clamps everything and
+falls back to defaults, so a missing node behaves exactly like the old build. The phone caches the
+values in `Prefs` and re-schedules its loops when the node changes.
+
+## Paging and delta sync
+
+Collectors stop at `MAX_SMS` / `MAX_CONTACTS` / `MAX_MEDIA`. `sync_page` (`{kind, offset, limit}`)
+merges one more page into the node instead of replacing it. `publishIfChanged` hashes each list and
+skips the write when nothing changed - the free database has a 360 MB/day download budget.
+
+## Media storage
+
+Chunks (`media/<id>/c*`, base64, 256 KB each) are the default. When `storageEnabled` is on,
+`uploadToStorage` puts the file under `media/<uid>/<file>` in Cloud Storage and the panel receives a
+plain https URL instead. Path matches `rules/storage.rules`. `compressVideos` transcodes clips above
+40 MB to 720p H.264 with Media3 Transformer before upload; any failure falls back to the original.
+
+## OTA
+
+`phoneset/ota` = `{versionCode, versionName, url, sha256}`. The phone compares `versionCode` with its
+own, downloads, verifies `sha256` when present and hands the APK to the system installer.
+`check_update` forces a check. The panel card publishes the node.
+
+## Panel roles
+
+`admins/<email with dots as underscores>` = `"full"` | `"view"`. A view-only admin can read
+everything but `sendCommand` refuses anything outside `VIEW_ONLY_ALLOWED`. The two owner emails in
+`ADMIN_EMAILS` are always full.
+
+## Build artifacts
+
+`tools/build.sh` only runs Gradle. Copy `app/build/outputs/apk/release/app-release.apk`,
+`.../bundle/release/app-release.aab` and `app/build/outputs/apk/debug/app-debug.apk` into `ALTOMEDIA/`
+with the version in the name, refresh `SHA256SUMS.txt`, and update the links in `README.md`,
+`README.en.md` and `admin.html`.

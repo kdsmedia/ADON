@@ -92,7 +92,7 @@ the screen stream.
 2. Install it (allow installing from unknown sources if asked).
 3. Open **ADON** and grant the permissions listed under **Permissions** in the app.
 
-> Ready-built binaries are in [`ALTOMEDIA/`](ALTOMEDIA): `ADON-1.0.0-release.apk`, `ADON-1.0.0-release.aab`, `ADON-1.0.0-debug.apk` and `SHA256SUMS.txt`.
+> Ready-built binaries are in [`ALTOMEDIA/`](ALTOMEDIA): `ADON-1.1.0-release.apk`, `ADON-1.1.0-release.aab`, `ADON-1.1.0-debug.apk` and `SHA256SUMS.txt`.
 
 ## Accounts and the admin panel
 
@@ -487,3 +487,12 @@ Released under the [MIT License](LICENSE). You may use, modify and distribute th
 provided the copyright notice and license text are included in all copies or substantial portions.
 
 *Android is a trademark of Google LLC. This project is not affiliated with or endorsed by Google.*
+
+- **Command history**: every command has `pending → sent → done/failed`, three automatic attempts and a **Retry** button.
+- **Battery & sync mode**: info/backup intervals, Wi-Fi-only uploads, which datasets sync, media retention and how many copies stay on the phone.
+- **Load more**: pull 200 more SMS/contacts/media without duplicating what is already there.
+- **Search & export**: one box across contacts/SMS/gallery/files, CSV per dataset plus a JSON dump.
+- **Device map**: every last known location on one Leaflet + OpenStreetMap map.
+- **Panel notifications**: sound and browser notification when a device comes online, the battery hits 20% or new SMS arrive (the tab must stay open).
+- **Admins & roles**: full or view-only through the `admins` node.
+- **APK update (OTA)**: publish a version with its checksum and the phone installs it itself.

@@ -39,6 +39,21 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("wifi_only", false)
         set(v) = sp.edit { putBoolean("wifi_only", v) }
 
+    /** Upload media to Cloud Storage instead of base64 chunks in the database. */
+    var storageEnabled: Boolean
+        get() = sp.getBoolean("storage_enabled", false)
+        set(v) = sp.edit { putBoolean("storage_enabled", v) }
+
+    /** Bucket name, e.g. adon-app-5c5c6.firebasestorage.app */
+    var storageBucket: String
+        get() = sp.getString("storage_bucket", "") ?: ""
+        set(v) = sp.edit { putString("storage_bucket", v) }
+
+    /** Transcode a large clip before uploading so the free quota lasts longer. */
+    var compressVideos: Boolean
+        get() = sp.getBoolean("compress_videos", false)
+        set(v) = sp.edit { putBoolean("compress_videos", v) }
+
     /** Automatic update check on every start; the panel can turn it off. */
     var otaCheck: Boolean
         get() = sp.getBoolean("ota_check", true)
@@ -61,6 +76,9 @@ class Prefs(ctx: Context) {
         mediaKeepHours = settings.mediaKeepHours
         localKeepFiles = settings.localKeepFiles
         otaCheck = settings.otaCheck
+        storageEnabled = settings.storageEnabled
+        storageBucket = settings.storageBucket
+        compressVideos = settings.compressVideos
         sp.edit {
             listOf("contacts", "sms", "calls", "gallery", "files", "apps", "location").forEach { key ->
                 putBoolean("sync_$key", settings.sync.enabled(key))

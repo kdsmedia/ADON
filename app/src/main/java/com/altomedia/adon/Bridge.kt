@@ -24,6 +24,15 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.effect.Presentation
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.Effects
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.Transformer
 import android.provider.CallLog
 import android.provider.ContactsContract
 import android.provider.MediaStore
@@ -57,10 +66,13 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.database.ChildEventListener
 import com.google.firebase.database.DatabaseReference
 import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.storage.FirebaseStorage
+import com.google.firebase.storage.StorageMetadata
 import com.google.firebase.database.ValueEventListener
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Publishes this phone into the panel's Realtime Database and executes the commands the panel
@@ -81,6 +93,11 @@ object Bridge {
     private const val MAX_PANEL_BYTES = 5 * 1024 * 1024
     /** Biggest clip the panel will accept through the database. */
     private const val MAX_CHUNKED_BYTES = 200L * 1024 * 1024
+    /** Object storage lifts the ceiling; the free tier still limits the month, not the file. */
+    private const val MAX_STORAGE_BYTES = 2L * 1024 * 1024 * 1024
+    /** Clips above this are worth transcoding before upload. */
+    private const val COMPRESS_MIN_BYTES = 40L * 1024 * 1024
+    private const val COMPRESS_HEIGHT = 720
     /** Chunks live beside the gallery so the panel can find them by device path. */
     private const val CHUNK_NODE = "media"
     /** Marker the panel turns back into a Blob instead of loading a URL. */
@@ -1806,6 +1823,83 @@ object Bridge {
      * panel stitches back into a Blob. Returns the "chunked:<id>" marker, or null when the file
      * is too large or the database refused the write, so the caller can fall back to the LAN link.
      */
+    /**
+     * Uploads to Cloud Storage and returns the download URL. Returns null (and lets the caller fall
+     * back to database chunks) when storage is off, the bucket is missing or the upload is refused.
+     */
+    private fun uploadToStorage(ctx: Context, file: File, mime: String, name: String): String? {
+        val prefs = Prefs(ctx)
+        if (!prefs.storageEnabled) return null
+        return try {
+            val storage = if (prefs.storageBucket.isNotBlank()) {
+                FirebaseStorage.getInstance("gs://${prefs.storageBucket}")
+            } else {
+                FirebaseStorage.getInstance()
+            }
+            // Path matches rules/storage.rules: media/<uid>/<file>, so only the owner (or an
+            // admin) can read it back.
+            val owner = Cloud.user?.uid ?: deviceId
+            val ref = storage.reference.child("media/$owner/${System.currentTimeMillis()}-${safeKey(name)}")
+            val meta = StorageMetadata.Builder().setContentType(mime).build()
+            withWakeLock(ctx, timeoutMs = 20 * 60_000L) {
+                Tasks.await(ref.putFile(Uri.fromFile(file), meta), 20, TimeUnit.MINUTES)
+            }
+            Tasks.await(ref.downloadUrl, 1, TimeUnit.MINUTES).toString()
+        } catch (e: Exception) {
+            Log.w(TAG, "storage upload failed", e)
+            mediaError = "Storage gagal (${e.message ?: "tidak tersedia"}), memakai potongan database"
+            null
+        }
+    }
+
+    /**
+     * Re-encodes a large clip to 720p H.264 so a 1 GB recording becomes a few hundred MB. Any
+     * failure returns null and the original file is uploaded instead.
+     */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun compressVideo(ctx: Context, source: File): File? {
+        val out = File(ctx.cacheDir, "compressed-${System.currentTimeMillis()}.mp4")
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var ok = false
+        try {
+            val mediaItem = MediaItem.fromUri(Uri.fromFile(source))
+            val edited = EditedMediaItem.Builder(mediaItem)
+                .setEffects(Effects(listOf(), listOf(Presentation.createForHeight(COMPRESS_HEIGHT))))
+                .build()
+            val transformer = Transformer.Builder(ctx)
+                .setVideoMimeType(MimeTypes.VIDEO_H264)
+                .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                .addListener(object : Transformer.Listener {
+                    override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                        ok = true
+                        latch.countDown()
+                    }
+
+                    override fun onError(
+                        composition: Composition,
+                        exportResult: ExportResult,
+                        exportException: ExportException,
+                    ) {
+                        Log.w(TAG, "compress failed", exportException)
+                        latch.countDown()
+                    }
+                })
+                .build()
+            // Transformer insists on a Looper thread; the caller is on the io executor.
+            h.post { transformer.start(edited, out.absolutePath) }
+            if (!latch.await(20, TimeUnit.MINUTES)) {
+                ok = false
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "compress crashed", e)
+            ok = false
+        }
+        return if (ok && out.length() > 0) out else {
+            runCatching { out.delete() }
+            null
+        }
+    }
+
     private fun publishChunks(file: File, mime: String, name: String): String? {
         val db = root ?: run { mediaError = "Panel belum terhubung"; return null }
         val appCtx = appCtx ?: return null
@@ -1813,9 +1907,19 @@ object Bridge {
             mediaError = "Mode hemat: menunggu Wi-Fi"
             return null
         }
-        val size = file.length()
+        val prefs = Prefs(appCtx)
+        var payload = file
+        if (prefs.compressVideos && mime.startsWith("video/") && file.length() > COMPRESS_MIN_BYTES) {
+            compressVideo(appCtx, file)?.let { payload = it }
+        }
+        uploadToStorage(appCtx, payload, mime, name)?.let { url ->
+            if (payload != file) runCatching { payload.delete() }
+            return url
+        }
+        val size = payload.length()
         if (size <= 0) { mediaError = "File kosong"; return null }
-        if (size > MAX_CHUNKED_BYTES) { mediaError = tooBigNote(size); return null }
+        val limit = if (prefs.storageEnabled) MAX_STORAGE_BYTES else MAX_CHUNKED_BYTES
+        if (size > limit) { mediaError = tooBigNote(size); return null }
         mediaError = null
         pruneChunks(db)
         val id = "m" + System.currentTimeMillis().toString(36)
@@ -1829,7 +1933,7 @@ object Bridge {
                         mapOf("name" to name, "mime" to mime, "size" to size, "count" to count),
                     ),
                 )
-                MediaChunks.split(file) { index, bytes, length ->
+                MediaChunks.split(payload) { index, bytes, length ->
                     val encoded = Base64.encodeToString(bytes, 0, length, Base64.NO_WRAP)
                     Tasks.await(node.child("c$index").setValue(encoded))
                 }
@@ -1841,6 +1945,8 @@ object Bridge {
             mediaError = "Gagal mengunggah ke database: ${e.message ?: e.javaClass.simpleName}"
             runCatching { node.removeValue() }
             null
+        } finally {
+            if (payload != file) runCatching { payload.delete() }
         }
     }
 

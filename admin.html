@@ -650,7 +650,7 @@
           <div style="color:#9ca3af;font-size:0.8rem;margin-top:2px">APK siap install</div>
         </div>
       </div>
-      <a href="ALTOMEDIA/ADON-1.0.0-release.apk" download="ADON.apk"
+      <a href="ALTOMEDIA/ADON-1.1.0-release.apk" download="ADON.apk"
          style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px;background:linear-gradient(145deg,#22c55e,#16a34a);color:white;border-radius:12px;padding:13px;text-decoration:none;font-weight:700;font-size:0.95rem;box-shadow:0 4px 14px rgba(34,197,94,0.35)">
         <i class="fa-solid fa-android"></i> Download APK (Siap Install)
       </a>
@@ -925,6 +925,20 @@
       <label style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:0.75rem;color:#e5e7eb">
         <input type="checkbox" id="set-ota"> Periksa pembaruan APK saat aplikasi dibuka
       </label>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:0.75rem;color:#e5e7eb">
+        <input type="checkbox" id="set-compress"> Kompres video besar (720p) sebelum diunggah
+      </label>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:0.75rem;color:#e5e7eb">
+        <input type="checkbox" id="set-storage"> Pakai Firebase Storage untuk media besar
+      </label>
+      <label style="display:block;margin-top:6px;font-size:0.72rem;color:#94a3b8">Bucket Storage (kosongkan untuk bawaan)
+        <input type="text" id="set-bucket" placeholder="adon-app-5c5c6.firebasestorage.app"
+          style="width:100%;margin-top:4px;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);background:rgba(0,0,0,0.25);color:#fff;font-size:0.72rem">
+      </label>
+      <p id="storage-hint" style="font-size:0.68rem;color:#94a3b8;margin-top:6px">
+        Storage harus dibuat dulu di Firebase Console (region us-central1 agar kuota gratis berlaku).
+        Selama belum ada, unggahan tetap lewat potongan database.
+      </p>
       <div style="margin-top:10px;font-size:0.72rem;color:#94a3b8">Yang disinkronkan:</div>
       <div id="set-features" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px;font-size:0.74rem;color:#e5e7eb">
         <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-feat="contacts"> Kontak</label>
@@ -2462,6 +2476,12 @@ function loadSettings(snap) {
   if (mediaKeep) mediaKeep.value = s.mediaKeepHours || 48;
   if (localKeep) localKeep.value = s.localKeepFiles || 30;
   if (ota) ota.checked = s.otaCheck !== false;
+  const compress = document.getElementById('set-compress');
+  const storageOn = document.getElementById('set-storage');
+  const bucket = document.getElementById('set-bucket');
+  if (compress) compress.checked = s.compressVideos === true;
+  if (storageOn) storageOn.checked = s.storageEnabled === true;
+  if (bucket) bucket.value = s.storageBucket || '';
   const sync = s.sync || {};
   document.querySelectorAll('#set-features input[data-feat]').forEach(el => {
     el.checked = sync[el.dataset.feat] !== false;
@@ -2485,6 +2505,9 @@ function saveSettings() {
     mediaKeepHours: num('set-media-keep', 1, 720, 48),
     localKeepFiles: num('set-local-keep', 1, 500, 30),
     otaCheck: document.getElementById('set-ota').checked,
+    compressVideos: document.getElementById('set-compress').checked,
+    storageEnabled: document.getElementById('set-storage').checked,
+    storageBucket: (document.getElementById('set-bucket').value || '').trim(),
     sync: sync,
     updatedAt: Date.now(),
     by: (currentUser && currentUser.email) || ''

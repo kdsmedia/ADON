@@ -21,8 +21,8 @@ android {
         applicationId = "com.altomedia.adon"
         minSdk = 24
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
     }
 
     signingConfigs {
@@ -67,6 +67,9 @@ dependencies {
     implementation(libs.firebase.firestore)
     implementation(libs.play.services.auth)
     implementation(libs.firebase.database)
+    implementation(libs.firebase.storage)
+    implementation(libs.media3.transformer)
+    implementation(libs.media3.effect)
     implementation(libs.play.services.location)
     implementation(libs.camera.core)
     implementation(libs.camera.camera2)
