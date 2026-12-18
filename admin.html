@@ -2493,8 +2493,8 @@ function loadSettings(snap) {
   const r2On = document.getElementById('set-r2');
   const r2Url = document.getElementById('set-r2-worker');
   if (r2On) r2On.checked = s.useR2 === true;
-  if (r2Url) r2Url.value = s.r2Worker || '';
-  r2WorkerUrl = (s.r2Worker || '').trim();
+  if (r2Url) r2Url.value = s.r2Worker || DEFAULT_R2_WORKER;
+  r2WorkerUrl = (s.r2Worker || DEFAULT_R2_WORKER).trim();
   try { if (r2WorkerUrl) localStorage.setItem('adon_r2_worker', r2WorkerUrl); } catch (e) {}
   const sync = s.sync || {};
   document.querySelectorAll('#set-features input[data-feat]').forEach(el => {
@@ -3608,9 +3608,10 @@ async function downloadViaProxy(url, filename) {
 // ============================================================
 const CHUNK_PREFIX = 'chunked:';
 const R2_PREFIX = 'r2:';
-/** Base URL of the Cloudflare Worker that signs R2 URLs; filled from the device settings. */
+/** The deployed signing Worker; the settings field can override it. */
+const DEFAULT_R2_WORKER = 'https://adon-media.appsidhanie.workers.dev';
 let r2WorkerUrl = (() => {
-  try { return localStorage.getItem('adon_r2_worker') || ''; } catch (e) { return ''; }
+  try { return localStorage.getItem('adon_r2_worker') || DEFAULT_R2_WORKER; } catch (e) { return DEFAULT_R2_WORKER; }
 })();
 
 function isR2Url(url) {
