@@ -66,7 +66,8 @@ data class DeviceSettings(
                 storageBucket = map["storageBucket"]?.toString()?.trim().orEmpty(),
                 compressVideos = (map["compressVideos"] as? Boolean) ?: false,
                 useR2 = (map["useR2"] as? Boolean) ?: false,
-                r2Worker = map["r2Worker"]?.toString()?.trim()?.trimEnd('/').orEmpty(),
+                r2Worker = map["r2Worker"]?.toString()?.trim()?.trimEnd('/').orEmpty()
+                    .ifBlank { DEFAULT_R2_WORKER },
                 sync = Sync(
                     contacts = flag("contacts"),
                     sms = flag("sms"),
