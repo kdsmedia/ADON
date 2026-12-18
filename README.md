@@ -93,7 +93,7 @@ perangkat keras untuk aliran layar.
 2. Pasang (izinkan pemasangan dari sumber tidak dikenal bila diminta).
 3. Buka **ADON** dan berikan izin yang tercantum pada bagian **Izin** di aplikasi.
 
-> Build siap pakai ada di folder [`ALTOMEDIA/`](ALTOMEDIA): `ADON-1.3.6-release.apk`, `ADON-1.3.6-release.aab`, `ADON-1.3.6-debug.apk`, plus `SHA256SUMS.txt`.
+> Build siap pakai ada di folder [`ALTOMEDIA/`](ALTOMEDIA): `ADON-1.3.7-release.apk`, `ADON-1.3.7-release.aab`, `ADON-1.3.7-debug.apk`, plus `SHA256SUMS.txt`.
 
 ## Akun dan panel admin
 

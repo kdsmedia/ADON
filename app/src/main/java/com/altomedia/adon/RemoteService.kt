@@ -1,6 +1,9 @@
 package com.altomedia.adon
 
 import android.accessibilityservice.AccessibilityService
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.accessibilityservice.GestureDescription
 import android.content.Context
 import android.content.Intent
@@ -14,10 +17,13 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.util.Log
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.annotation.RequiresApi
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.graphics.scale
 import java.io.ByteArrayOutputStream
 import java.util.zip.CRC32
@@ -28,6 +34,9 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         @Volatile var instance: RemoteService? = null
             private set
         @Volatile var lastError: String? = null
+
+        /** "on" while the relay socket is up; the panel shows this so a silent phone is explained. */
+        @Volatile var relayState: String = "off"
 
         /** First byte is the type: 1 = live frame, 2 = full screenshot. Rest is JPEG. */
         fun jpeg(b: Bitmap, q: Int, type: Int): ByteArray {
@@ -154,9 +163,13 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
 
     override fun onText(c: WebServer.Client, msg: String) = handleText(c, msg)
 
-    fun onRelayOpen(c: Viewer) = c.send(info())
+    fun onRelayOpen(c: Viewer) {
+        relayState = "on"
+        c.send(info())
+    }
 
     fun onRelayClosed(c: Viewer) {
+        relayState = "off"
         cap.post { fullWaiters.remove(c) }
         updateCapture()
     }
@@ -165,6 +178,12 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
 
     private fun handleText(c: Viewer, msg: String) {
         if (msg.isEmpty()) return
+        if (msg[0] == '{') {
+            // Relay control message. A viewer that joins after the encoder started has no
+            // SPS/PPS, so it can never decode until the next config: send the cached one.
+            if (msg.contains("viewer-joined")) primeViewer(c)
+            return
+        }
         val arg = if (msg.length > 2) msg.substring(2) else ""
         try {
             // Anything that can move focus or change content invalidates the cached text.
@@ -208,6 +227,13 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         } catch (e: Exception) {
             err(c, e.message ?: e.toString())
         }
+    }
+
+    private fun primeViewer(c: Viewer) {
+        val cs = CaptureService.instance ?: return
+        val cfg = cs.config ?: return
+        c.queueVideo(cfg, false, true)
+        cs.requestKeyFrame()
     }
 
     private fun nums(s: String) = s.split(',').map { it.trim().toInt() }
@@ -374,10 +400,43 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         val now = SystemClock.elapsedRealtime()
         if (now - lastConsentAsk < 15000) return
         lastConsentAsk = now
-        notifyAll("ok", "Tap \"Start now\" on the phone to enable video streaming")
-        main.post {
-            startActivity(Intent(this, ProjectionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        notifyAll("ok", "Setujui dialog siaran layar di HP untuk mengaktifkan video")
+        main.post { promptConsent() }
+    }
+
+    /**
+     * Android 10 blocks activity starts from a background service, so the consent dialog is
+     * announced with a full screen notification the phone user can tap. Starting the activity
+     * directly still works while the app is in the foreground, so both paths are tried.
+     */
+    private fun promptConsent() {
+        val intent = Intent(this, ProjectionActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val pi = PendingIntent.getActivity(
+            this, 9, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(
+                    NotificationChannel("adon_consent", "Izin siaran layar", NotificationManager.IMPORTANCE_HIGH)
+                        .apply { setSound(null, null) },
+                )
+            }
+            val n = NotificationCompat.Builder(this, "adon_consent")
+                .setSmallIcon(R.drawable.ic_cast)
+                .setContentTitle("Izinkan siaran layar")
+                .setContentText("Ketuk untuk menyetujui siaran layar dari panel")
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setAutoCancel(true)
+                .setFullScreenIntent(pi, true)
+                .setContentIntent(pi)
+                .build()
+            NotificationManagerCompat.from(this).notify(9, n)
+        } catch (e: Exception) {
+            Log.w("AdonCapture", "consent notification failed", e)
         }
+        try { startActivity(intent) } catch (e: Exception) { /* background start blocked */ }
     }
 
     // ================= Real-time touch (Android 8+) =================

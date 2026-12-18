@@ -650,7 +650,7 @@
           <div style="color:#9ca3af;font-size:0.8rem;margin-top:2px">APK siap install</div>
         </div>
       </div>
-      <a href="ALTOMEDIA/ADON-1.3.6-release.apk" download="ADON.apk"
+      <a href="ALTOMEDIA/ADON-1.3.7-release.apk" download="ADON.apk"
          style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px;background:linear-gradient(145deg,#22c55e,#16a34a);color:white;border-radius:12px;padding:13px;text-decoration:none;font-weight:700;font-size:0.95rem;box-shadow:0 4px 14px rgba(34,197,94,0.35)">
         <i class="fa-solid fa-android"></i> Download APK (Siap Install)
       </a>
@@ -1481,6 +1481,7 @@ const firebaseConfig = {
 // ============================================================
 let db, auth, currentUser, currentDevice, deviceRef;
 let contactsData = [], smsData = [], callsData = [], galleryData = [];
+let syncStatus = {};
 let contactsMap = {}, filesDataMap = {};
 let smsCount = 0, smsPrimed = false;
 let currentSmsThread = null;
@@ -2055,6 +2056,7 @@ function selectDevice(id, d) {
   detachDataListeners();
 
   currentDevice = { id, ...d };
+  loadSyncStatus();
   document.getElementById('dh-title').textContent = d.info?.name || 'Perangkat';
   document.getElementById('dh-device-name').textContent = (d.info?.model || '') + ' · ' + (d.info?.brand || '');
   const statusEl = document.getElementById('dh-status');
@@ -2072,7 +2074,8 @@ function selectDevice(id, d) {
     const batt = info.battery;
     const battStr = batt !== undefined ? ` · 🔋 ${batt}%` : '';
     const android = info.android ? ` · ${info.android}` : '';
-    if (syncText) syncText.textContent = `Firebase aktif${battStr}${android}`;
+    const relayStr = info.relay === 'on' ? ' · relay aktif' : ' · relay mati';
+    if (syncText) syncText.textContent = `Firebase aktif${battStr}${android}${relayStr}`;
     // Update online status dynamically
     const ls = info.lastSeen || 0;
     const online = (Date.now() - ls) < 5 * 60 * 1000;
@@ -2769,7 +2772,15 @@ async function projConnect() {
   const ws = new WebSocket(projRelayUrl() + encodeURIComponent(token));
   ws.binaryType = 'arraybuffer';
   proj.ws = ws;
-  ws.onopen = () => { proj.tries = 0; projStatus('Tersambung. Menunggu HP…'); };
+  ws.onopen = () => {
+    proj.tries = 0;
+    projStatus('Tersambung. Menunggu HP…');
+    // A stream request sent before the socket was up is lost, and a reconnect needs it again.
+    if (proj.playing) {
+      const q = (document.getElementById('proj-quality') || {}).value || '720,1500,30';
+      try { ws.send('V:' + q); } catch (e) {}
+    }
+  };
   ws.onerror = () => projStatus('Gagal menyambung ke relay.');
   ws.onclose = () => {
     proj.playing = false;
@@ -2800,6 +2811,10 @@ function projText(raw) {
     proj.playing = false;
     projSyncPlayButton();
     projStatus('HP belum tersambung. Buka aplikasi ADON di HP.');
+  } else if (msg.t === 'ok') {
+    if (msg.m) projStatus(msg.m);
+  } else if (msg.t === 'err') {
+    projStatus('HP: ' + (msg.m || 'terjadi kesalahan'));
   }
 }
 
@@ -2911,6 +2926,12 @@ function projToggleStream() {
   projSend('V:' + quality);
   projSyncPlayButton();
   projStatus('Meminta layar HP… setujui dialog di HP bila muncul.');
+  clearTimeout(proj.waitTimer);
+  proj.waitTimer = setTimeout(() => {
+    if (proj.playing && !proj.frames) {
+      projStatus('Belum ada gambar. Di HP: buka notifikasi "Izinkan siaran layar" dan setujui, lalu tekan Mulai lagi.');
+    }
+  }, 12000);
 }
 
 function projStop() {
@@ -3000,6 +3021,22 @@ function loadFeatureData(feature) {
 // ============================================================
 // CONTACTS
 // ============================================================
+function loadSyncStatus() {
+  attachDataListener('sync_status', db.ref(getDevicePath('sync_status')), snap => {
+    syncStatus = snap.val() || {};
+  });
+}
+
+/** Explains an empty list instead of leaving the user guessing why it is empty. */
+function syncNoteHtml(key) {
+  const v = syncStatus && syncStatus[key];
+  if (!v) return '';
+  const why = v === 'nonaktif'
+    ? 'Sinkronisasi bagian ini dimatikan di pengaturan perangkat.'
+    : String(v);
+  return `<p style="color:#b45309;font-size:0.78rem;margin-top:6px;padding:0 20px;text-align:center">${htmlEscape(why)}</p>`;
+}
+
 function loadContacts() {
   const el = document.getElementById('contacts-list');
   el.innerHTML = '<div class="loader"><div class="spinner" style="border-top-color:var(--green)"></div></div>';
@@ -3012,7 +3049,7 @@ function loadContacts() {
 
 function renderContacts(list) {
   const el = document.getElementById('contacts-list');
-  if (!list.length) { el.innerHTML = '<div class="empty-state"><i class="fa-solid fa-address-book"></i><p>Tidak ada kontak</p></div>'; return; }
+  if (!list.length) { el.innerHTML = '<div class="empty-state"><i class="fa-solid fa-address-book"></i><p>Tidak ada kontak</p>' + syncNoteHtml('contacts') + '</div>'; return; }
   contactsMap = {};
   list.forEach(c => { contactsMap[c.id] = c; });
   el.innerHTML = `
@@ -3114,7 +3151,7 @@ function loadSms() {
 
 function renderSms(list) {
   const el = document.getElementById('sms-list');
-  if (!list.length) { el.innerHTML = '<div class="empty-state"><i class="fa-solid fa-comment-sms"></i><p>Tidak ada pesan</p></div>'; return; }
+  if (!list.length) { el.innerHTML = '<div class="empty-state"><i class="fa-solid fa-comment-sms"></i><p>Tidak ada pesan</p>' + syncNoteHtml('sms') + '</div>'; return; }
   el.innerHTML = `<div class="list-header">${list.length} percakapan</div>` + list.map(t => {
     const last = t.messages.sort((a,b) => (b.date||0)-(a.date||0))[0];
     const preview = htmlEscape((last?.body || '').slice(0, 40)) + ((last?.body||'').length > 40 ? '…' : '');
@@ -3547,6 +3584,7 @@ function loadFiles(path) {
         <i class="fa-solid fa-folder-open" style="color:#bbb"></i>
         <p style="color:#bbb">Folder kosong atau belum disinkronisasi</p>
         <p style="color:#888;font-size:0.78rem;margin-top:6px">APK sedang menyinkronisasi folder ini...<br>Atau tekan BACKUP SEKARANG di halaman perangkat.</p>
+        ${syncNoteHtml('files')}
       </div>`;
       return;
     }
@@ -3795,7 +3833,7 @@ function renderApps(list) {
   const el = document.getElementById('apps-list');
   if (!el) return;
   if (!list.length) {
-    el.innerHTML = '<div class="empty-state" style="padding:28px"><i class="fa-solid fa-cubes" style="color:#ccc"></i><p style="color:#999">Belum ada data aplikasi.<br>Tekan tombol muat ulang di kanan atas.</p></div>';
+    el.innerHTML = '<div class="empty-state" style="padding:28px"><i class="fa-solid fa-cubes" style="color:#ccc"></i><p style="color:#999">Belum ada data aplikasi.<br>Tekan tombol muat ulang di kanan atas.</p>' + syncNoteHtml('apps') + '</div>';
     return;
   }
   el.innerHTML = `<div class="list-header">${list.length} aplikasi terpasang</div>` + list.map(a => {

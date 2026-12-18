@@ -186,12 +186,14 @@ object Bridge {
      * Writes a list only when it actually changed. The panel keeps its own copy, so re-uploading an
      * identical list every backup just burns the daily download quota.
      */
-    private fun publishIfChanged(key: String, value: Any?) {
+    private fun publishIfChanged(key: String, value: Any?, force: Boolean = false) {
         val ctx = appCtx ?: return
         val ref = root?.child(key) ?: return
         val fingerprint = value.toString().hashCode()
         val prefs = Prefs(ctx)
-        if (prefs.fingerprint(key) == fingerprint) return
+        // A node deleted from the panel leaves the fingerprint behind, so a manual backup has to
+        // be able to push the same content again.
+        if (!force && prefs.fingerprint(key) == fingerprint) return
         ref.setValue(value).addOnSuccessListener { prefs.setFingerprint(key, fingerprint) }
     }
 
@@ -315,6 +317,8 @@ object Bridge {
         info["port"] = Prefs(ctx).port
         info["app"] = version(ctx)
         info["allFiles"] = hasAllFiles(ctx)
+        info["relay"] = RemoteService.relayState
+        info["relayError"] = RemoteService.lastError ?: ""
         info["storage"] = storageInfo(ctx)
         ref.child("info").setValue(info).addOnFailureListener { e -> fail(e.message ?: "ditolak") }
     }
@@ -422,7 +426,7 @@ object Bridge {
     }
 
     private fun dispatch(type: String, value: Any?): String = when (type) {
-        "backup" -> { backup(null); "backup dimulai" }
+        "backup" -> { backup(null, force = value == true); "backup dimulai" }
         "screen" -> screen(value?.toString() ?: "on")
         "ringtone" -> ringtone(value?.toString() ?: "stop")
         "ring_mode" -> ringMode(value?.toString() ?: "normal")
@@ -722,11 +726,11 @@ object Bridge {
         return "ditambah ${slice.size} media (mulai $offset)"
     }
 
-    private fun syncContacts() {
-        val ctx = appCtx ?: return
+    private fun syncContacts(force: Boolean = false): String {
+        val ctx = appCtx ?: return "tidak siap"
         if (!granted(ctx, Manifest.permission.READ_CONTACTS)) {
             lastError = "izin kontak belum diberikan"
-            return
+            return "izin kontak belum diberikan"
         }
         val out = LinkedHashMap<String, Any>()
         val projection = arrayOf(
@@ -751,8 +755,9 @@ object Bridge {
                 )
             }
         }
-        publishIfChanged("contacts", out)
+        publishIfChanged("contacts", out, force)
         lastSync = System.currentTimeMillis()
+        return "${out.size} kontak"
     }
 
     private fun addContact(value: Map<*, *>?): String {
@@ -847,17 +852,17 @@ object Bridge {
 
     // ------------------------------------------------------------------ sms
 
-    private fun syncSms() {
-        val ctx = appCtx ?: return
+    private fun syncSms(force: Boolean = false): String {
+        val ctx = appCtx ?: return "tidak siap"
         if (!granted(ctx, Manifest.permission.READ_SMS)) {
             // Android 10+ refuses READ_SMS to any app that is not the default SMS handler, so
             // publish what the notification listener captured instead of failing the whole sync.
             // An empty capture must not overwrite threads already in the database.
             val captured = SmsStore.snapshot()
-            if (captured.isNotEmpty()) publishIfChanged("sms", captured)
+            if (captured.isNotEmpty()) publishIfChanged("sms", captured, force)
             lastError = "baca SMS dibatasi sistem; pesan masuk diambil dari notifikasi"
             lastSync = System.currentTimeMillis()
-            return
+            return "dibatasi sistem: aktifkan akses notifikasi (${captured.size} percakapan)"
         }
         val threads = LinkedHashMap<String, MutableMap<String, Any?>>()
         val projection = arrayOf(
@@ -894,8 +899,9 @@ object Bridge {
                 )
             }
         }
-        publishIfChanged("sms", threads)
+        publishIfChanged("sms", threads, force)
         lastSync = System.currentTimeMillis()
+        return "${threads.size} percakapan"
     }
 
     private fun sendSms(value: Map<*, *>?): String {
@@ -1150,7 +1156,7 @@ object Bridge {
         val dir = if (path == "/" || path.isBlank()) base else File(base, path.trimStart('/'))
         val out = LinkedHashMap<String, Any>()
         val kids = dir.listFiles() ?: return "folder tidak bisa dibaca"
-        kids.take(400).forEach { f ->
+        kids.take(2000).forEach { f ->
             var key = safeKey(f.name)
             if (out.containsKey(key)) key = "${key}_${f.name.hashCode().toString().takeLast(4)}"
             out[key] = mapOf(
@@ -1679,12 +1685,14 @@ object Bridge {
         }
     }
 
-    private fun syncApps() {
-        val ctx = appCtx ?: return
+    private fun syncApps(force: Boolean = false): String {
+        val ctx = appCtx ?: return "tidak siap"
         val pm = ctx.packageManager
         val out = LinkedHashMap<String, Any>()
         try {
-            pm.getInstalledApplications(PackageManager.GET_META_DATA).take(400).forEach { app ->
+            pm.getInstalledApplications(PackageManager.GET_META_DATA)
+                .sortedBy { pm.getApplicationLabel(it).toString().lowercase() }
+                .forEach { app ->
                 out[safeKey(app.packageName)] = mapOf(
                     "pkg" to app.packageName,
                     "label" to pm.getApplicationLabel(app).toString(),
@@ -1693,8 +1701,10 @@ object Bridge {
             }
         } catch (e: Exception) {
             Log.w(TAG, "app list failed", e)
+            return "gagal membaca daftar aplikasi: ${e.message}"
         }
-        publishIfChanged("apps", out)
+        publishIfChanged("apps", out, force)
+        return "${out.size} aplikasi"
     }
 
     private fun storageInfo(ctx: Context): Map<String, Any> = try {
@@ -1725,18 +1735,29 @@ object Bridge {
 
     // ------------------------------------------------------------------ backup
 
-    fun backup(onDone: ((String) -> Unit)? = null) {
+    fun backup(onDone: ((String) -> Unit)? = null, force: Boolean = false) {
         io.execute {
             val errors = ArrayList<String>()
+            val status = LinkedHashMap<String, Any>()
             val prefs = appCtx?.let { Prefs(it) }
             fun on(key: String) = prefs?.syncEnabled(key) ?: true
-            if (on("contacts")) try { syncContacts() } catch (e: Exception) { errors += "kontak" }
-            if (on("sms")) try { syncSms() } catch (e: Exception) { errors += "sms" }
-            if (on("calls")) try { syncCalls() } catch (e: Exception) { errors += "panggilan" }
-            if (on("gallery")) try { syncGallery() } catch (e: Exception) { errors += "galeri" }
-            if (on("files")) try { syncFiles("/") } catch (e: Exception) { errors += "file" }
-            if (on("apps")) try { syncApps() } catch (e: Exception) { errors += "aplikasi" }
-            if (on("location")) syncLocation()
+            fun step(key: String, label: String, block: () -> String) {
+                if (!on(key)) { status[key] = "nonaktif"; return }
+                val result = try { block() } catch (e: Exception) { errors += label; "error: ${e.message}" }
+                status[key] = result
+                if (result.startsWith("error") || result.startsWith("izin") || result.startsWith("gagal")) {
+                    if (!errors.contains(label)) errors += label
+                }
+            }
+            step("contacts", "kontak") { syncContacts(force) }
+            step("sms", "sms") { syncSms(force) }
+            step("calls", "panggilan") { try { syncCalls(); "ok" } catch (e: Exception) { throw e } }
+            step("gallery", "galeri") { try { syncGallery(); "ok" } catch (e: Exception) { throw e } }
+            step("files", "file") { syncFiles("/") }
+            step("apps", "aplikasi") { syncApps(force) }
+            if (on("location")) { try { syncLocation() } catch (e: Exception) { } ; status["location"] = "ok" }
+            status["at"] = System.currentTimeMillis()
+            root?.child("sync_status")?.setValue(status)
             publishInfo()
             root?.child("backup_timestamp")?.setValue(System.currentTimeMillis())
             val msg = if (errors.isEmpty()) "sinkronisasi selesai" else "sebagian gagal: ${errors.joinToString(",")}"
