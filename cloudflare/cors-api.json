@@ -3,7 +3,8 @@
     {
       "allowed": {
         "origins": ["https://kdsmedia.github.io"],
-        "methods": ["GET", "HEAD", "PUT"]
+        "methods": ["GET", "HEAD", "PUT"],
+        "headers": ["content-type", "range", "if-none-match"]
       },
       "exposeHeaders": ["ETag", "Content-Length", "Content-Range"],
       "maxAgeSeconds": 3600
