@@ -49,6 +49,16 @@ class Prefs(ctx: Context) {
         get() = sp.getString("storage_bucket", "") ?: ""
         set(v) = sp.edit { putString("storage_bucket", v) }
 
+    /** Cloudflare R2 uploads through the signing worker. */
+    var useR2: Boolean
+        get() = sp.getBoolean("use_r2", false)
+        set(v) = sp.edit { putBoolean("use_r2", v) }
+
+    /** Base URL of the R2 signing worker, e.g. https://adon-media.example.workers.dev */
+    var r2Worker: String
+        get() = sp.getString("r2_worker", "") ?: ""
+        set(v) = sp.edit { putString("r2_worker", v) }
+
     /** Transcode a large clip before uploading so the free quota lasts longer. */
     var compressVideos: Boolean
         get() = sp.getBoolean("compress_videos", false)
@@ -79,6 +89,8 @@ class Prefs(ctx: Context) {
         storageEnabled = settings.storageEnabled
         storageBucket = settings.storageBucket
         compressVideos = settings.compressVideos
+        useR2 = settings.useR2
+        r2Worker = settings.r2Worker
         sp.edit {
             listOf("contacts", "sms", "calls", "gallery", "files", "apps", "location").forEach { key ->
                 putBoolean("sync_$key", settings.sync.enabled(key))

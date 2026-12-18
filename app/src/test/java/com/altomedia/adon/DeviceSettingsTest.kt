@@ -51,6 +51,19 @@ class DeviceSettingsTest {
     }
 
     @Test
+    fun `r2 settings keep the worker url clean`() {
+        val off = DeviceSettings.from(null)
+        assertFalse(off.useR2)
+        assertEquals("", off.r2Worker)
+
+        val on = DeviceSettings.from(
+            mapOf("useR2" to true, "r2Worker" to "  https://adon-media.example.workers.dev/  "),
+        )
+        assertTrue(on.useR2)
+        assertEquals("https://adon-media.example.workers.dev", on.r2Worker)
+    }
+
+    @Test
     fun `a malformed node falls back instead of throwing`() {
         val settings = DeviceSettings.from("bukan map")
         assertEquals(DeviceSettings.DEFAULT, settings)

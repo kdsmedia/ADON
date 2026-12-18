@@ -135,3 +135,11 @@ everything but `sendCommand` refuses anything outside `VIEW_ONLY_ALLOWED`. The t
 `.../bundle/release/app-release.aab` and `app/build/outputs/apk/debug/app-debug.apk` into `ALTOMEDIA/`
 with the version in the name, refresh `SHA256SUMS.txt`, and update the links in `README.md`,
 `README.en.md` and `admin.html`.
+
+## Cloudflare R2 (optional, free 10 GB + free egress)
+
+`cloudflare/` holds a Worker that exchanges a Firebase ID token for a signed R2 URL. Keys stay in
+Worker secrets, never in the APK. Flow: APK asks `/sign/put`, PUTs the file to R2, stores `r2:<key>`
+in the database; the panel turns `r2:<key>` into a signed URL through `/sign/get` right before
+downloading and streams it to disk with the file picker. Settings: `useR2` + `r2Worker` (per device).
+`npm run check` inside `cloudflare/` tests routing, authz, CORS and the real SigV4 signature offline.

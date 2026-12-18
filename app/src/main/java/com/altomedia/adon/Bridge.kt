@@ -1823,6 +1823,74 @@ object Bridge {
      * panel stitches back into a Blob. Returns the "chunked:<id>" marker, or null when the file
      * is too large or the database refused the write, so the caller can fall back to the LAN link.
      */
+    /** Small helper for the worker: POST JSON with the Firebase ID token, parse JSON back. */
+    private fun postJson(ctx: Context, path: String, body: String): org.json.JSONObject? {
+        val worker = Prefs(ctx).r2Worker.trimEnd('/')
+        if (worker.isBlank()) return null
+        val user = Cloud.user ?: return null
+        val token = Tasks.await(user.getIdToken(false), 30, TimeUnit.SECONDS).token ?: return null
+        val conn = (java.net.URL("$worker$path").openConnection() as java.net.HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 20_000
+            readTimeout = 60_000
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Authorization", "Bearer $token")
+        }
+        conn.outputStream.use { it.write(body.toByteArray()) }
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        if (code !in 200..299) {
+            mediaError = "Worker R2 menolak ($code): ${text.take(120)}"
+            return null
+        }
+        return runCatching { org.json.JSONObject(text) }.getOrNull()
+    }
+
+    /**
+     * Uploads straight to Cloudflare R2 with a URL the worker signed. The phone never holds the
+     * R2 keys, and the panel resolves "r2:<key>" through the same worker when downloading.
+     */
+    private fun uploadToR2(ctx: Context, file: File, mime: String, name: String): String? {
+        val prefs = Prefs(ctx)
+        if (!prefs.useR2 || prefs.r2Worker.isBlank()) return null
+        return try {
+            val sign = postJson(
+                ctx,
+                "/sign/put",
+                org.json.JSONObject().put("name", name).put("contentType", mime).toString(),
+            ) ?: return null
+            val url = sign.optString("url")
+            val key = sign.optString("key")
+            if (url.isBlank() || key.isBlank()) return null
+            val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                requestMethod = "PUT"
+                doOutput = true
+                setFixedLengthStreamingMode(file.length())
+                setRequestProperty("Content-Type", mime)
+                connectTimeout = 20_000
+                readTimeout = 20 * 60_000
+            }
+            withWakeLock(ctx, timeoutMs = 20 * 60_000L) {
+                file.inputStream().use { input ->
+                    conn.outputStream.use { out -> input.copyTo(out, 256 * 1024) }
+                }
+            }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                mediaError = "R2 menolak unggahan ($code)"
+                return null
+            }
+            mediaError = null
+            "r2:$key"
+        } catch (e: Exception) {
+            Log.w(TAG, "r2 upload failed", e)
+            mediaError = "R2 gagal: ${e.message ?: e.javaClass.simpleName}"
+            null
+        }
+    }
+
     /**
      * Uploads to Cloud Storage and returns the download URL. Returns null (and lets the caller fall
      * back to database chunks) when storage is off, the bucket is missing or the upload is refused.
@@ -1912,13 +1980,17 @@ object Bridge {
         if (prefs.compressVideos && mime.startsWith("video/") && file.length() > COMPRESS_MIN_BYTES) {
             compressVideo(appCtx, file)?.let { payload = it }
         }
+        uploadToR2(appCtx, payload, mime, name)?.let { url ->
+            if (payload != file) runCatching { payload.delete() }
+            return url
+        }
         uploadToStorage(appCtx, payload, mime, name)?.let { url ->
             if (payload != file) runCatching { payload.delete() }
             return url
         }
         val size = payload.length()
         if (size <= 0) { mediaError = "File kosong"; return null }
-        val limit = if (prefs.storageEnabled) MAX_STORAGE_BYTES else MAX_CHUNKED_BYTES
+        val limit = if (prefs.storageEnabled || prefs.useR2) MAX_STORAGE_BYTES else MAX_CHUNKED_BYTES
         if (size > limit) { mediaError = tooBigNote(size); return null }
         mediaError = null
         pruneChunks(db)

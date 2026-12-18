@@ -1,0 +1,9 @@
+name = "adon-media"
+main = "src/worker.js"
+compatibility_date = "2024-11-01"
+
+# Non-secret settings. Secrets go in with `wrangler secret put <NAME>`.
+[vars]
+ALLOWED_ORIGIN = "https://kdsmedia.github.io"
+ADMIN_EMAILS = "appsidhanie@gmail.com,altomediaindonesia@gmail.com"
+URL_TTL_SECONDS = "3600"

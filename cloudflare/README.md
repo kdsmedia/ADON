@@ -1,0 +1,110 @@
+# Worker R2 untuk media ADON
+
+Worker kecil di Cloudflare yang menukar **login Firebase** menjadi URL R2 bertanda tangan.
+Kunci akses R2 hanya hidup di sini — tidak pernah masuk ke APK atau panel — jadi APK yang
+dibongkar pun tidak bisa menghapus atau memakai bucket Anda.
+
+```
+APK / panel  ──(token Firebase)──>  Worker  ──(URL bertanda tangan)──>  R2
+```
+
+## 1. Prasyarat
+
+- Akun Cloudflare (gratis). R2 diminta menambahkan **metode pembayaran** saat diaktifkan;
+  kuota gratisnya tetap: **10 GB simpan**, **unduhan gratis tanpa batas**, 1 juta tulis/bulan.
+- Bucket R2, misal `adon-media`.
+
+## 2. Buat bucket
+
+Cloudflare Dashboard → **R2** → *Create bucket* → nama `adon-media` → *Create*.
+
+## 3. Buat kunci akses
+
+R2 → **Manage R2 API Tokens** → *Create API token* → permission **Object Read & Write** →
+batasi ke bucket `adon-media` → *Create*.
+
+Catat: **Access Key ID**, **Secret Access Key**, dan **Account ID** (ada di kanan atas dashboard R2).
+
+## 4. CORS bucket (wajib untuk panel)
+
+Panel mengunduh langsung dari R2 lewat browser, jadi bucket harus mengizinkan origin panel.
+
+R2 → bucket `adon-media` → **Settings** → *CORS Policy* → tempel:
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://kdsmedia.github.io"],
+    "AllowedMethods": ["GET", "HEAD", "PUT"],
+    "AllowedHeaders": ["*"],
+    "ExposeHeaders": ["ETag", "Content-Length", "Content-Range"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+## 5. Deploy worker
+
+```bash
+cd cloudflare
+npm install
+npx wrangler login
+
+# rahasia (tempel nilainya saat diminta, jangan ke chat/repo)
+npx wrangler secret put R2_ACCOUNT_ID
+npx wrangler secret put R2_BUCKET              # adon-media
+npx wrangler secret put R2_ACCESS_KEY_ID
+npx wrangler secret put R2_SECRET_ACCESS_KEY
+npx wrangler secret put FIREBASE_API_KEY       # AIza... dari admin.html
+
+npx wrangler deploy
+```
+
+`wrangler deploy` mencetak URL seperti `https://adon-media.nama-anda.workers.dev`.
+Pengaturan non-rahasia ada di `wrangler.toml` (`ALLOWED_ORIGIN`, `ADMIN_EMAILS`, `URL_TTL_SECONDS`).
+
+## 6. Uji
+
+```bash
+curl -s https://adon-media.nama-anda.workers.dev/health
+# {"ok":true,"bucket":"set","keys":"set","adminCount":2}
+```
+
+`"bucket":"missing"` atau `"keys":"missing"` berarti ada secret yang belum terpasang.
+
+Di panel, buka **Mode hemat & sinkronisasi** → isi **URL Worker R2** → **Tes Worker** → lalu
+centang **Pakai Cloudflare R2** dan **Simpan**.
+
+## 7. Alur setelah aktif
+
+- APK meminta `/sign/put` → mengunggah file dengan `PUT` langsung ke R2 → menyimpan `r2:<key>`
+  di database (bukan URL, karena URL bertanda tangan kedaluwarsa).
+- Panel mengubah `r2:<key>` menjadi URL sementara lewat `/sign/get` tepat sebelum mengunduh,
+  lalu menulisnya ke disk secara streaming (tidak masuk RAM, cocok untuk file 1 GB+).
+- Batas ukuran per file naik dari 200 MB menjadi 2 GB.
+
+## 8. Kalau mau kembali ke database
+
+Hilangkan centang **Pakai Cloudflare R2** lalu simpan. Unggahan berikutnya memakai potongan
+RTDB lagi (batas 200 MB). Objek yang sudah ada di R2 tetap bisa diunduh.
+
+## Perintah lain
+
+| Rute | Isi |
+|---|---|
+| `GET /health` | status bucket dan kunci |
+| `POST /sign/put` | `{name, contentType}` → `{key, url}` |
+| `POST /sign/get` | `{key}` → `{url}` |
+| `POST /sign/delete` | `{key}` → `{ok}` |
+
+Semua rute selain `/health` butuh header `Authorization: Bearer <Firebase ID token>`.
+Pemilik hanya bisa menyentuh `media/<uid-nya>/…`; email di `ADMIN_EMAILS` bisa menyentuh semua.
+
+## Uji tanpa akun Cloudflare
+
+```bash
+npm run check
+```
+
+Skrip ini meniru jawaban Google, memakai penandatanganan SigV4 asli, dan memeriksa 401/403,
+penyaringan nama file, CORS, serta bentuk URL bertanda tangan.

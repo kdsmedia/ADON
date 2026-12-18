@@ -19,6 +19,9 @@ data class DeviceSettings(
     val storageBucket: String = "",
     /** Transcode large clips before upload. */
     val compressVideos: Boolean = false,
+    /** Cloudflare R2 through the signing worker; keys never reach the phone. */
+    val useR2: Boolean = false,
+    val r2Worker: String = "",
     val sync: Sync = Sync(),
 ) {
     data class Sync(
@@ -59,6 +62,8 @@ data class DeviceSettings(
                 storageEnabled = (map["storageEnabled"] as? Boolean) ?: false,
                 storageBucket = map["storageBucket"]?.toString()?.trim().orEmpty(),
                 compressVideos = (map["compressVideos"] as? Boolean) ?: false,
+                useR2 = (map["useR2"] as? Boolean) ?: false,
+                r2Worker = map["r2Worker"]?.toString()?.trim()?.trimEnd('/').orEmpty(),
                 sync = Sync(
                     contacts = flag("contacts"),
                     sms = flag("sms"),

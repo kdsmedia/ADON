@@ -650,7 +650,7 @@
           <div style="color:#9ca3af;font-size:0.8rem;margin-top:2px">APK siap install</div>
         </div>
       </div>
-      <a href="ALTOMEDIA/ADON-1.1.0-release.apk" download="ADON.apk"
+      <a href="ALTOMEDIA/ADON-1.2.0-release.apk" download="ADON.apk"
          style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px;background:linear-gradient(145deg,#22c55e,#16a34a);color:white;border-radius:12px;padding:13px;text-decoration:none;font-weight:700;font-size:0.95rem;box-shadow:0 4px 14px rgba(34,197,94,0.35)">
         <i class="fa-solid fa-android"></i> Download APK (Siap Install)
       </a>
@@ -935,6 +935,14 @@
         <input type="text" id="set-bucket" placeholder="adon-app-5c5c6.firebasestorage.app"
           style="width:100%;margin-top:4px;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);background:rgba(0,0,0,0.25);color:#fff;font-size:0.72rem">
       </label>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:0.75rem;color:#e5e7eb">
+        <input type="checkbox" id="set-r2"> Pakai Cloudflare R2 (gratis 10 GB, unduhan tanpa batas)
+      </label>
+      <label style="display:block;margin-top:6px;font-size:0.72rem;color:#94a3b8">URL Worker R2
+        <input type="url" id="set-r2-worker" placeholder="https://adon-media.nama.workers.dev"
+          style="width:100%;margin-top:4px;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);background:rgba(0,0,0,0.25);color:#fff;font-size:0.72rem">
+      </label>
+      <button class="btn btn-outline btn-sm" style="margin-top:6px" onclick="testR2()">Tes Worker</button>
       <p id="storage-hint" style="font-size:0.68rem;color:#94a3b8;margin-top:6px">
         Storage harus dibuat dulu di Firebase Console (region us-central1 agar kuota gratis berlaku).
         Selama belum ada, unggahan tetap lewat potongan database.
@@ -2482,10 +2490,36 @@ function loadSettings(snap) {
   if (compress) compress.checked = s.compressVideos === true;
   if (storageOn) storageOn.checked = s.storageEnabled === true;
   if (bucket) bucket.value = s.storageBucket || '';
+  const r2On = document.getElementById('set-r2');
+  const r2Url = document.getElementById('set-r2-worker');
+  if (r2On) r2On.checked = s.useR2 === true;
+  if (r2Url) r2Url.value = s.r2Worker || '';
+  r2WorkerUrl = (s.r2Worker || '').trim();
   const sync = s.sync || {};
   document.querySelectorAll('#set-features input[data-feat]').forEach(el => {
     el.checked = sync[el.dataset.feat] !== false;
   });
+}
+
+async function testR2() {
+  const url = (document.getElementById('set-r2-worker').value || '').trim().replace(/\/$/, '');
+  if (!url) { showToast('Isi URL Worker dulu'); return; }
+  showToast('🔎 Menguji worker…');
+  try {
+    const res = await fetch(url + '/health');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) throw new Error('HTTP ' + res.status);
+    const problems = [];
+    if (data.bucket !== 'set') problems.push('R2_BUCKET');
+    if (data.keys !== 'set') problems.push('R2_ACCESS_KEY_ID/SECRET');
+    if (problems.length) {
+      showToast('⚠️ Worker hidup, tapi secret belum diisi: ' + problems.join(', '));
+    } else {
+      showToast('✅ Worker siap (bucket + kunci R2 terpasang)');
+    }
+  } catch (e) {
+    showToast('❌ Worker tidak menjawab: ' + ((e && e.message) || e));
+  }
 }
 
 function saveSettings() {
@@ -2508,10 +2542,13 @@ function saveSettings() {
     compressVideos: document.getElementById('set-compress').checked,
     storageEnabled: document.getElementById('set-storage').checked,
     storageBucket: (document.getElementById('set-bucket').value || '').trim(),
+    useR2: document.getElementById('set-r2').checked,
+    r2Worker: (document.getElementById('set-r2-worker').value || '').trim().replace(/\/$/, ''),
     sync: sync,
     updatedAt: Date.now(),
     by: (currentUser && currentUser.email) || ''
   };
+  r2WorkerUrl = payload.r2Worker;
   db.ref(getDevicePath('settings')).set(payload)
     .then(() => showToast('✅ Pengaturan disimpan'))
     .catch(e => showToast('❌ Gagal menyimpan: ' + ((e && e.message) || e)));
@@ -3487,9 +3524,45 @@ async function downloadMedia(url, filename) {
   try {
     if (await saveChunksToDisk(url, filename)) { showToast('✅ File tersimpan'); return; }
     const resolved = await resolveMediaUrl(url);
+    if (await saveUrlToDisk(resolved, filename)) { showToast('✅ File tersimpan'); return; }
     downloadViaProxy(resolved, filename);
   } catch (e) {
     showToast('❌ ' + ((e && e.message) || e));
+  }
+}
+
+/**
+ * Streams an https URL straight to disk through the file picker, so a 1 GB clip never sits in RAM.
+ * Returns false when the browser has no File System Access API or the write failed.
+ */
+async function saveUrlToDisk(url, filename) {
+  if (typeof window.showSaveFilePicker !== 'function') return false;
+  let handle;
+  try {
+    handle = await window.showSaveFilePicker({ suggestedName: filename || 'download' });
+  } catch (e) {
+    return false;
+  }
+  const writable = await handle.createWritable();
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const total = Number(res.headers.get('content-length') || 0);
+    const reader = res.body.getReader();
+    let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      await writable.write(value);
+      got += value.length;
+      if (total) showToast(`⬇️ ${Math.round((got / total) * 100)}% · ${formatSize(got)} / ${formatSize(total)}`);
+    }
+    await writable.close();
+    return true;
+  } catch (e) {
+    try { await writable.abort(); } catch (ignore) {}
+    showToast('⚠️ Unduh langsung gagal, memakai cara biasa: ' + ((e && e.message) || e));
+    return false;
   }
 }
 
@@ -3532,6 +3605,32 @@ async function downloadViaProxy(url, filename) {
 // MEDIA CHUNKS - clips too big for a data URL arrive as RTDB chunks
 // ============================================================
 const CHUNK_PREFIX = 'chunked:';
+const R2_PREFIX = 'r2:';
+/** Base URL of the Cloudflare Worker that signs R2 URLs; filled from the device settings. */
+let r2WorkerUrl = '';
+
+function isR2Url(url) {
+  return typeof url === 'string' && url.startsWith(R2_PREFIX);
+}
+
+/**
+ * Turns "r2:<key>" into a short-lived signed URL. The panel never holds the R2 keys - the worker
+ * verifies the Firebase token and decides whether this account may read the object.
+ */
+async function r2SignedUrl(key) {
+  if (!r2WorkerUrl) throw new Error('URL Worker R2 belum diisi (kartu Mode hemat)');
+  const user = firebase.auth().currentUser;
+  if (!user) throw new Error('Sesi Firebase habis, masuk ulang');
+  const token = await user.getIdToken();
+  const res = await fetch(r2WorkerUrl.replace(/\/$/, '') + '/sign/get', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+    body: JSON.stringify({ key })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || ('Worker menolak: HTTP ' + res.status));
+  return data.url;
+}
 const galleryAsked = new Set();  // ids already auto-requested, so a failed clip cannot loop
 const chunkUrls = new Map();     // media id -> blob: URL already assembled
 const chunkPending = new Map();  // media id -> promise while assembling
@@ -3552,7 +3651,7 @@ function isLanMediaUrl(url) {
  */
 function hasMediaUrl(url) {
   return typeof url === 'string' &&
-    (url.startsWith('data:') || url.startsWith('blob:') || isChunkedUrl(url) ||
+    (url.startsWith('data:') || url.startsWith('blob:') || isChunkedUrl(url) || isR2Url(url) ||
      (url.startsWith('http') && !isLanMediaUrl(url)));
 }
 
@@ -3593,6 +3692,7 @@ async function readChunks(id, onChunk, onProgress) {
  * preview it exactly like an inline image. Results are cached per media id.
  */
 async function resolveMediaUrl(url, onProgress) {
+  if (isR2Url(url)) return await r2SignedUrl(url.slice(R2_PREFIX.length));
   if (!isChunkedUrl(url)) return url;
   const id = url.slice(CHUNK_PREFIX.length);
   if (chunkUrls.has(id)) return chunkUrls.get(id);
