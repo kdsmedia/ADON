@@ -78,7 +78,8 @@ class RelayClient(
             } catch (e: InterruptedException) {
                 break
             }
-            backoff = (backoff * 2).coerceAtMost(30_000L)
+            // Projection is live video: waiting half a minute to reconnect looks like a hang.
+            backoff = (backoff * 2).coerceAtMost(5_000L)
         }
     }
 

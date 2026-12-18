@@ -428,17 +428,40 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
     }
 
     /** Pick the capture backend and the stream size from current viewers. */
+    private var lastWantW = 0
+    private var graceStop: Runnable? = null
+
     private fun updateCapture() {
         val best = liveClients().maxByOrNull { it.liveWidth }
         val cs = CaptureService.instance
-        when {
-            cs != null -> cs.setStream(best?.liveWidth ?: 0, best?.kbps ?: 2000, best?.fps ?: 30)
-            best == null -> {}
-            else -> {
+        if (best != null) {
+            lastWantW = best.liveWidth
+            graceStop?.let { main.removeCallbacks(it) }
+            graceStop = null
+            if (cs != null) {
+                cs.setStream(best.liveWidth, best.kbps, best.fps)
+            } else {
                 if (!consentAsked) { consentAsked = true; askConsent() }
                 if (Build.VERSION.SDK_INT >= 30) cap.post { capture() } // JPEG until video is allowed
             }
+            return
         }
+        if (cs == null) return
+        if (lastWantW <= 0) {
+            cs.setStream(0, 2000, 30)
+            return
+        }
+        // A dropped socket is usually back within seconds. Keeping the capture alive through the
+        // gap means the picture resumes on its own, without a new consent or another click.
+        graceStop?.let { main.removeCallbacks(it) }
+        val r = Runnable {
+            if (liveClients().isEmpty()) {
+                lastWantW = 0
+                CaptureService.instance?.setStream(0, 2000, 30)
+            }
+        }
+        graceStop = r
+        main.postDelayed(r, 60_000)
     }
 
     @Volatile private var consentAsked = false

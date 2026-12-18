@@ -114,17 +114,37 @@ class SyncService : Service(), RelayHost, VideoSink {
         return list.filter { it.liveWidth > 0 }
     }
 
+    private var lastWantW = 0
+    private var graceStop: Runnable? = null
+
     fun updateCapture() {
         val best = liveViewers().maxByOrNull { it.liveWidth }
         val cs = CaptureService.instance
-        when {
-            cs != null -> cs.setStream(best?.liveWidth ?: 0, best?.kbps ?: 2000, best?.fps ?: 30)
-            best == null -> {}
-            else -> if (!consentAsked) {
+        if (best != null) {
+            lastWantW = best.liveWidth
+            graceStop?.let { h.removeCallbacks(it) }
+            graceStop = null
+            if (cs != null) cs.setStream(best.liveWidth, best.kbps, best.fps)
+            else if (!consentAsked) {
                 consentAsked = true
                 askConsent()
             }
+            return
         }
+        if (cs == null) return
+        if (lastWantW <= 0) {
+            cs.setStream(0, 2000, 30)
+            return
+        }
+        graceStop?.let { h.removeCallbacks(it) }
+        val r = Runnable {
+            if (liveViewers().isEmpty()) {
+                lastWantW = 0
+                CaptureService.instance?.setStream(0, 2000, 30)
+            }
+        }
+        graceStop = r
+        h.postDelayed(r, 60_000)
     }
 
     private fun askConsent() {
