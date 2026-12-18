@@ -39,6 +39,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
     }
 
     private var server: WebServer? = null
+    private var relay: RelayClient? = null
     private lateinit var prefs: Prefs
     private val main = Handler(Looper.getMainLooper())
     private val capThread = HandlerThread("vit-cap").apply { start() }
@@ -53,10 +54,10 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
 
     // Accessibility screenshot loop state (only touched on the cap thread)
     private var capturing = false
-    private val fullWaiters = ArrayList<WebServer.Client>()
+    private val fullWaiters = ArrayList<Viewer>()
 
     val running get() = server != null
-    val clientCount get() = server?.clients?.size ?: 0
+    val clientCount get() = allClients().size
 
     override fun onServiceConnected() {
         instance = this
@@ -101,6 +102,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
                     java.io.File(filesDir, "media").canonicalPath,
                 ),
             ).also { it.start() }
+            startRelay()
             lastError = null
         } catch (e: Exception) {
             server = null
@@ -113,6 +115,25 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
     private fun stopServer() {
         server?.stop()
         server = null
+        stopRelay()
+    }
+
+    private fun startRelay() {
+        stopRelay()
+        relay = RelayClient(this, prefs).also { it.start() }
+    }
+
+    private fun stopRelay() {
+        relay?.stop()
+        relay = null
+    }
+
+    /** Local players and the relay share one path, so a gesture behaves the same either way. */
+    private fun allClients(): List<Viewer> {
+        val list = ArrayList<Viewer>(4)
+        server?.clients?.let { list.addAll(it) }
+        relay?.let { list.add(it) }
+        return list
     }
 
     private fun heartbeat() {
@@ -131,7 +152,18 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         updateCapture()
     }
 
-    override fun onText(c: WebServer.Client, msg: String) {
+    override fun onText(c: WebServer.Client, msg: String) = handleText(c, msg)
+
+    fun onRelayOpen(c: Viewer) = c.send(info())
+
+    fun onRelayClosed(c: Viewer) {
+        cap.post { fullWaiters.remove(c) }
+        updateCapture()
+    }
+
+    fun onRelayText(c: Viewer, msg: String) = handleText(c, msg)
+
+    private fun handleText(c: Viewer, msg: String) {
         if (msg.isEmpty()) return
         val arg = if (msg.length > 2) msg.substring(2) else ""
         try {
@@ -180,11 +212,11 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
 
     private fun nums(s: String) = s.split(',').map { it.trim().toInt() }
 
-    private fun err(c: WebServer.Client, m: String) = c.send(DeviceInfo.toJson(mapOf("t" to "err", "m" to m)))
+    private fun err(c: Viewer, m: String) = c.send(DeviceInfo.toJson(mapOf("t" to "err", "m" to m)))
 
     fun notifyAll(type: String, m: String) {
         val s = DeviceInfo.toJson(mapOf("t" to type, "m" to m))
-        server?.clients?.forEach { it.send(s) }
+        allClients().forEach { it.send(s) }
     }
 
     private fun captureMode() = when {
@@ -211,7 +243,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
 
     // ================= Actions =================
 
-    private fun globalAct(c: WebServer.Client, a: String) {
+    private fun globalAct(c: Viewer, a: String) {
         val id = when (a) {
             "back" -> GLOBAL_ACTION_BACK
             "home" -> GLOBAL_ACTION_HOME
@@ -250,7 +282,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
     private fun focusedInput(): AccessibilityNodeInfo? =
         rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
 
-    private fun type(c: WebServer.Client, edit: (String) -> String) {
+    private fun type(c: Viewer, edit: (String) -> String) {
         val n = focusedInput()
         if (n == null || !n.isEditable) return err(c, "Tap a text field on the phone first")
         val hint = Build.VERSION.SDK_INT >= 26 && n.isShowingHintText
@@ -289,7 +321,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         }
     }
 
-    private fun imeEnter(c: WebServer.Client) {
+    private fun imeEnter(c: Viewer) {
         val n = focusedInput() ?: return err(c, "Tap a text field on the phone first")
         if (Build.VERSION.SDK_INT >= 30) {
             n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
@@ -300,13 +332,13 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
 
     private fun jpegLive() = CaptureService.instance == null && liveClients().isNotEmpty()
 
-    private fun liveClients() = server?.clients?.filter { it.liveWidth > 0 } ?: emptyList()
+    private fun liveClients() = allClients().filter { it.liveWidth > 0 }
 
     /** Called when MediaProjection starts or stops. */
     fun onCaptureChanged() {
         lastLive = null
         updateCapture()
-        server?.clients?.forEach { it.send(info()) }
+        allClients().forEach { it.send(info()) }
     }
 
     /** Pick the capture backend and the stream size from current viewers. */
@@ -421,7 +453,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
     }
 
     /** Full-resolution screenshot (Android 11+). Older versions save the video frame in the browser. */
-    private fun requestFull(c: WebServer.Client) {
+    private fun requestFull(c: Viewer) {
         if (Build.VERSION.SDK_INT >= 30) cap.post { if (c !in fullWaiters) fullWaiters.add(c); capture() }
         else err(c, "Full screenshots require Android 11+")
     }

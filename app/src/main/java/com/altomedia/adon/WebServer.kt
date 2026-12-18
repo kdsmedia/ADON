@@ -308,12 +308,12 @@ class WebServer(
         }
     }
 
-    class Client(private val socket: Socket, private val out: OutputStream) {
-        @Volatile var liveWidth = 0          // requested stream width, 0 = not watching
-        @Volatile var kbps = 2000
-        @Volatile var fps = 30
-        @Volatile var lastFrameCrc = 0L
-        val addr: String = socket.inetAddress?.hostAddress ?: "?"
+    class Client(private val socket: Socket, private val out: OutputStream) : Viewer {
+        @Volatile override var liveWidth = 0  // requested stream width, 0 = not watching
+        @Volatile override var kbps = 2000
+        @Volatile override var fps = 30
+        @Volatile override var lastFrameCrc = 0L
+        override val addr: String = socket.inetAddress?.hostAddress ?: "?"
 
         // ---- Video: frames go through a small queue sent by a dedicated thread, so a slow
         // viewer never blocks the encoder. When the queue backs up, P-frames are dropped
@@ -323,7 +323,7 @@ class WebServer(
         private var vThread: Thread? = null
 
         /** Returns false if a keyframe is needed to resync this viewer. */
-        fun queueVideo(data: ByteArray, key: Boolean, config: Boolean): Boolean {
+        override fun queueVideo(data: ByteArray, key: Boolean, config: Boolean): Boolean {
             if (config) { vq.clear(); vq.offer(data); needKey = true; startSender(); return true }
             if (key) {
                 if (vq.size > 2) vq.clear()
@@ -344,8 +344,8 @@ class WebServer(
             }, "vit-send").apply { isDaemon = true; start() }
         }
 
-        fun send(text: String) = sendFrame(0x1, text.toByteArray(Charsets.UTF_8))
-        fun sendBin(data: ByteArray) = sendFrame(0x2, data)
+        override fun send(text: String) = sendFrame(0x1, text.toByteArray(Charsets.UTF_8))
+        override fun sendBin(data: ByteArray) = sendFrame(0x2, data)
 
         @Synchronized
         fun sendFrame(op: Int, data: ByteArray) {
