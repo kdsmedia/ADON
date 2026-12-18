@@ -207,44 +207,62 @@ auth.onAuthStateChanged(user => {
 });
 
 // ---------------------------------------------------------------- devices
-function watchDevices() {
-  const admin = isAdminUser();
-  db.ref(admin ? 'phoneset/users' : `phoneset/users/${uid}/devices`).on('value', snap => {
-    const raw = snap.val() || {};
-    const sel = $('device');
-    const entries = [];
-    if (admin) {
-      Object.entries(raw).forEach(([owner, userData]) => {
-        const email = userData?.profile?.email || userData?.email || owner;
-        Object.entries(userData?.devices || {}).forEach(([id, d]) => {
-          entries.push({ key: `${owner}|${id}`, id, owner, d, email });
-        });
-      });
-    } else {
-      Object.entries(raw).forEach(([id, d]) => entries.push({ key: id, id, owner: uid, d, email: '' }));
-    }
-    if (!entries.length) {
-      sel.innerHTML = '<option value="">Belum ada perangkat</option>';
-      deviceId = null;
-      ownerUid = null;
-      return;
-    }
-    const currentKey = deviceId ? (admin ? `${ownerUid || uid}|${deviceId}` : deviceId) : null;
-    const keep = entries.find(e => e.key === currentKey) || entries[0];
-    sel.innerHTML = entries.map(e => {
-      const info = (e.d && e.d.info) || {};
-      const name = info.name || info.model || e.id;
-      const label = admin ? `${name} — ${e.email}` : name;
-      return `<option value="${esc(e.key)}"${e.key === keep.key ? ' selected' : ''}>${esc(label)}</option>`;
-    }).join('');
-    if (deviceId !== keep.id || ownerUid !== keep.owner) {
-      deviceId = keep.id;
-      ownerUid = keep.owner;
-      path = '/';
-      loadFiles();
-      loadInfo();
-    }
+/** Keys only: the device subtree holds media chunks, so reading it whole would stall the page. */
+async function shallowKeys(path) {
+  const token = await auth.currentUser.getIdToken();
+  const res = await fetch(`${firebaseConfig.databaseURL}/${path}.json?shallow=true`, {
+    headers: { Authorization: 'Bearer ' + token },
   });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const data = await res.json();
+  return data && typeof data === 'object' ? Object.keys(data) : [];
+}
+
+async function watchDevices() {
+  const admin = isAdminUser();
+  const sel = $('device');
+  const entries = [];
+  try {
+    const owners = admin ? await shallowKeys('phoneset/users') : [uid];
+    for (const owner of owners) {
+      let email = '';
+      if (admin) {
+        try { email = (await db.ref(`phoneset/users/${owner}/profile/email`).once('value')).val() || owner; }
+        catch (e) { email = owner; }
+      }
+      const ids = await shallowKeys(`phoneset/users/${owner}/devices`);
+      for (const id of ids) {
+        let info = {};
+        try { info = (await db.ref(`phoneset/users/${owner}/devices/${id}/info`).once('value')).val() || {}; }
+        catch (e) {}
+        entries.push({ key: admin ? `${owner}|${id}` : id, id, owner, info, email });
+      }
+    }
+  } catch (e) {
+    sel.innerHTML = '<option value="">Gagal memuat perangkat</option>';
+    return;
+  }
+  if (!entries.length) {
+    sel.innerHTML = '<option value="">Belum ada perangkat</option>';
+    deviceId = null;
+    ownerUid = null;
+    return;
+  }
+  const currentKey = deviceId ? (admin ? `${ownerUid || uid}|${deviceId}` : deviceId) : null;
+  const keep = entries.find(e => e.key === currentKey) || entries[0];
+  sel.innerHTML = entries.map(e => {
+    const info = e.info || {};
+    const name = info.name || info.model || e.id;
+    const label = admin ? `${name} — ${e.email}` : name;
+    return `<option value="${esc(e.key)}"${e.key === keep.key ? ' selected' : ''}>${esc(label)}</option>`;
+  }).join('');
+  if (deviceId !== keep.id || ownerUid !== keep.owner) {
+    deviceId = keep.id;
+    ownerUid = keep.owner;
+    path = '/';
+    loadFiles();
+    loadInfo();
+  }
 }
 
 $('device').onchange = e => {

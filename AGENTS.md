@@ -79,3 +79,11 @@ missing) and no instrumented tests, so on-device behaviour has to be verified by
 container resets often) and then runs Gradle, e.g.
 `bash tools/build.sh testDebugUnitTest lintDebug assembleRelease bundleRelease`.
 Release artifacts are copied to `ALTOMEDIA/` with `SHA256SUMS.txt`.
+
+## Realtime Database reads
+
+Media chunks live under `devices/<id>/media/<chunkId>/c*`, so **never attach `on('value')` to a
+parent** (`phoneset/users`, `phoneset/users/<uid>/devices`, the device root): one clip is tens of
+thousands of base64 nodes and the panel will spin on "loading" for minutes. Enumerate with
+`shallowKeys()` (REST `?shallow=true` plus the ID token) and listen to small leaves (`info`,
+`gallery`, `files/<folder>`) or to `media/<id>` only when the operator asks for that file.

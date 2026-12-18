@@ -1516,82 +1516,122 @@ let selectedDeviceIds = new Set();
 // Admin melihat perangkat dari semua akun, jadi path perangkat mengikuti pemiliknya.
 let activeDeviceOwner = null;
 
-function loadDevices() {
+let devicesCache = [];
+const deviceInfoListeners = [];
+
+function detachDeviceInfoListeners() {
+  while (deviceInfoListeners.length) {
+    const { ref, fn } = deviceInfoListeners.pop();
+    try { ref.off('value', fn); } catch (e) {}
+  }
+}
+
+/**
+ * Reads only the child keys of a node. The device subtree also holds media chunks (hundreds of MB
+ * for a clip), so a plain on('value') of the parent would download all of it and the panel would
+ * sit on the loading spinner forever.
+ */
+async function shallowKeys(path) {
+  const token = await currentUser.getIdToken();
+  const res = await fetch(`${firebaseConfig.databaseURL}/${path}.json?shallow=true`, {
+    headers: { Authorization: 'Bearer ' + token },
+  });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const data = await res.json();
+  return data && typeof data === 'object' ? Object.keys(data) : [];
+}
+
+async function loadDevices() {
   if (!currentUser) return;
+  const el = document.getElementById('device-list');
+  if (el) el.innerHTML = '<div class="loader"><div class="spinner"></div></div>';
   const isAdmin = isAdminEmail(currentUser.email);
-  const ref = db.ref(isAdmin ? 'phoneset/users' : `phoneset/users/${currentUser.uid}/devices`);
-  ref.on('value', snap => {
-    const el = document.getElementById('device-list');
-    if (!el) return;
-    const raw = snap.val() || {};
-    const entries = [];
-    if (isAdmin) {
-      Object.entries(raw).forEach(([ownerUid, userData]) => {
-        const ownerEmail = userData?.profile?.email || userData?.email || ownerUid;
-        Object.entries(userData?.devices || {}).forEach(([id, d]) => {
-          entries.push({ id, d, owner: ownerUid, ownerEmail });
-        });
-      });
-    } else {
-      Object.entries(raw).forEach(([id, d]) => {
-        entries.push({ id, d, owner: currentUser.uid, ownerEmail: currentUser.email });
-      });
-    }
-    if (!entries.length) {
-      el.innerHTML = `<div class="no-devices"><i class="fa-solid fa-mobile-screen-button"></i><p>Belum ada perangkat terdaftar.<br>Install aplikasi ADON di Android Anda.</p></div>`;
-      return;
-    }
-    entries.sort((a, b) => (b.d?.info?.lastSeen || 0) - (a.d?.info?.lastSeen || 0));
-    el.innerHTML = '';
-    entries.forEach(({ id, d, owner, ownerEmail }) => {
-      const key = `${owner}|${id}`;
-      const online = d.info?.lastSeen && (Date.now() - d.info.lastSeen) < 5 * 60 * 1000;
-      const last = d.info?.lastSeen ? formatDate(d.info.lastSeen) : 'Tidak diketahui';
-      const batt = d.info?.battery != null ? ` · 🔋 ${d.info.battery}%` : '';
-      const androidVer = d.info?.android ? ` · ${d.info.android}` : '';
-      const ownerLine = isAdmin ? `<p style="font-size:0.72rem;color:#8b5cf6">${htmlEscape(ownerEmail)}</p>` : '';
-      const isSelected = selectedDeviceIds.has(key);
-      const div = document.createElement('div');
-      div.className = `device-card ${online ? '' : 'offline'}${isSelected ? ' selected' : ''}`;
-      div.dataset.deviceId = key;
-      if (deviceDeleteMode) {
-        div.innerHTML = `
-          <div class="device-checkbox">${isSelected ? '<i class="fa-solid fa-check" style="font-size:0.8rem"></i>' : ''}</div>
-          <div class="device-info" style="flex:1">
-            <h3>${htmlEscape(d.info?.name || 'Perangkat')}</h3>
-            <p style="font-size:0.8rem;color:#666">${htmlEscape(d.info?.model || '')}${htmlEscape(androidVer)}${htmlEscape(batt)}</p>
-            ${ownerLine}
-            <p style="font-size:0.72rem;margin-top:2px;color:#999">Terakhir aktif: ${last}</p>
-          </div>
-        `;
-        div.onclick = () => toggleDeviceSelect(key);
-      } else {
-        div.innerHTML = `
-          <div class="device-icon">📱</div>
-          <div class="device-info">
-            <h3>${htmlEscape(d.info?.name || 'Perangkat')}</h3>
-            <p style="font-size:0.8rem;color:#666">${htmlEscape(d.info?.model || '')}${htmlEscape(androidVer)}${htmlEscape(batt)}</p>
-            ${ownerLine}
-            <p style="font-size:0.72rem;margin-top:2px;color:#999">Terakhir aktif: ${last}</p>
-          </div>
-          <div class="status-dot ${online ? 'online' : 'offline'}"></div>
-        `;
-        div.onclick = () => {
-          activeDeviceOwner = owner;
-          selectDevice(id, d);
-        };
+  try {
+    const owners = isAdmin ? await shallowKeys('phoneset/users') : [currentUser.uid];
+    const emails = {};
+    const devices = [];
+    for (const owner of owners) {
+      if (isAdmin) {
+        try {
+          const snap = await db.ref(`phoneset/users/${owner}/profile/email`).once('value');
+          emails[owner] = snap.val() || owner;
+        } catch (e) { emails[owner] = owner; }
       }
-      el.appendChild(div);
+      const ids = await shallowKeys(`phoneset/users/${owner}/devices`);
+      ids.forEach(id => devices.push({
+        id, owner, ownerEmail: emails[owner] || currentUser.email, info: {},
+      }));
+    }
+    devicesCache = devices;
+    detachDeviceInfoListeners();
+    devices.forEach(entry => {
+      const ref = db.ref(`phoneset/users/${entry.owner}/devices/${entry.id}/info`);
+      const fn = ref.on('value', snap => {
+        entry.info = snap.val() || {};
+        renderDeviceList();
+      }, () => {});
+      deviceInfoListeners.push({ ref, fn });
     });
-  },
-  err => {
-    const el = document.getElementById('device-list');
+    renderDeviceList();
+  } catch (e) {
     if (!el) return;
     el.innerHTML = `<div class="no-devices"><i class="fa-solid fa-triangle-exclamation"></i><p>${
-      err && err.message === 'Permission denied'
+      e && e.message === 'Permission denied' || (e && /401|403/.test(e.message))
         ? 'Tidak bisa membaca daftar perangkat: rules database belum dipublikasikan.'
-        : 'Tidak bisa membaca daftar perangkat: ' + ((err && err.message) || 'koneksi gagal')
+        : 'Tidak bisa membaca daftar perangkat: ' + ((e && e.message) || 'koneksi gagal')
     }</p></div>`;
+  }
+}
+
+function renderDeviceList() {
+  const el = document.getElementById('device-list');
+  if (!el) return;
+  const isAdmin = currentUser && isAdminEmail(currentUser.email);
+  if (!devicesCache.length) {
+    el.innerHTML = `<div class="no-devices"><i class="fa-solid fa-mobile-screen-button"></i><p>Belum ada perangkat terdaftar.<br>Install aplikasi ADON di Android Anda.</p></div>`;
+    return;
+  }
+  const entries = devicesCache.slice().sort((a, b) => ((b.info?.lastSeen || 0) - (a.info?.lastSeen || 0)));
+  el.innerHTML = '';
+  entries.forEach(({ id, owner, ownerEmail, info }) => {
+    const key = `${owner}|${id}`;
+    const online = info.lastSeen && (Date.now() - info.lastSeen) < 5 * 60 * 1000;
+    const last = info.lastSeen ? formatDate(info.lastSeen) : 'Tidak diketahui';
+    const batt = info.battery != null ? ` · 🔋 ${info.battery}%` : '';
+    const androidVer = info.android ? ` · ${info.android}` : '';
+    const ownerLine = isAdmin ? `<p style="font-size:0.72rem;color:#8b5cf6">${htmlEscape(ownerEmail)}</p>` : '';
+    const isSelected = selectedDeviceIds.has(key);
+    const div = document.createElement('div');
+    div.className = `device-card ${online ? '' : 'offline'}${isSelected ? ' selected' : ''}`;
+    div.dataset.deviceId = key;
+    if (deviceDeleteMode) {
+      div.innerHTML = `
+        <div class="device-checkbox">${isSelected ? '<i class="fa-solid fa-check" style="font-size:0.8rem"></i>' : ''}</div>
+        <div class="device-info" style="flex:1">
+          <h3>${htmlEscape(info.name || 'Perangkat')}</h3>
+          <p style="font-size:0.8rem;color:#666">${htmlEscape(info.model || '')}${htmlEscape(androidVer)}${htmlEscape(batt)}</p>
+          ${ownerLine}
+          <p style="font-size:0.72rem;margin-top:2px;color:#999">Terakhir aktif: ${last}</p>
+        </div>
+      `;
+      div.onclick = () => toggleDeviceSelect(key);
+    } else {
+      div.innerHTML = `
+        <div class="device-icon">📱</div>
+        <div class="device-info">
+          <h3>${htmlEscape(info.name || 'Perangkat')}</h3>
+          <p style="font-size:0.8rem;color:#666">${htmlEscape(info.model || '')}${htmlEscape(androidVer)}${htmlEscape(batt)}</p>
+          ${ownerLine}
+          <p style="font-size:0.72rem;margin-top:2px;color:#999">Terakhir aktif: ${last}</p>
+        </div>
+        <div class="status-dot ${online ? 'online' : 'offline'}"></div>
+      `;
+      div.onclick = () => {
+        activeDeviceOwner = owner;
+        selectDevice(id, { info });
+      };
+    }
+    el.appendChild(div);
   });
 }
 
