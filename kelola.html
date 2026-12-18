@@ -210,12 +210,23 @@ auth.onAuthStateChanged(user => {
 /** Keys only: the device subtree holds media chunks, so reading it whole would stall the page. */
 async function shallowKeys(path) {
   const token = await auth.currentUser.getIdToken();
-  const res = await fetch(`${firebaseConfig.databaseURL}/${path}.json?shallow=true`, {
-    headers: { Authorization: 'Bearer ' + token },
-  });
-  if (!res.ok) throw new Error('HTTP ' + res.status);
-  const data = await res.json();
-  return data && typeof data === 'object' ? Object.keys(data) : [];
+  const base = `${firebaseConfig.databaseURL}/${path}.json?shallow=true`;
+  const attempts = [
+    { url: `${base}&auth=${encodeURIComponent(token)}` },
+    { url: base, headers: { Authorization: 'Bearer ' + token } },
+  ];
+  let last = '';
+  for (const attempt of attempts) {
+    const res = await fetch(attempt.url, { headers: attempt.headers || {} });
+    if (res.ok) {
+      const data = await res.json();
+      return data && typeof data === 'object' ? Object.keys(data) : [];
+    }
+    let detail = '';
+    try { detail = (await res.json()).error || ''; } catch (e) {}
+    last = `HTTP ${res.status}${detail ? ' · ' + detail : ''}`;
+  }
+  throw new Error(last || 'gagal');
 }
 
 async function watchDevices() {

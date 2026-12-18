@@ -1517,6 +1517,7 @@ let selectedDeviceIds = new Set();
 let activeDeviceOwner = null;
 
 let devicesCache = [];
+let deviceListNotice = '';
 const deviceInfoListeners = [];
 
 function detachDeviceInfoListeners() {
@@ -1533,12 +1534,46 @@ function detachDeviceInfoListeners() {
  */
 async function shallowKeys(path) {
   const token = await currentUser.getIdToken();
-  const res = await fetch(`${firebaseConfig.databaseURL}/${path}.json?shallow=true`, {
-    headers: { Authorization: 'Bearer ' + token },
-  });
-  if (!res.ok) throw new Error('HTTP ' + res.status);
-  const data = await res.json();
-  return data && typeof data === 'object' ? Object.keys(data) : [];
+  const base = `${firebaseConfig.databaseURL}/${path}.json?shallow=true`;
+  // ?auth= is the form every RTDB endpoint accepts for an ID token; the header is a fallback for
+  // networks that rewrite query strings.
+  const attempts = [
+    { url: `${base}&auth=${encodeURIComponent(token)}` },
+    { url: base, headers: { Authorization: 'Bearer ' + token } },
+  ];
+  let last = '';
+  for (const attempt of attempts) {
+    let res;
+    try {
+      res = await fetch(attempt.url, { headers: attempt.headers || {} });
+    } catch (e) {
+      last = `jaringan gagal (${(e && e.message) || e})`;
+      continue;
+    }
+    if (res.ok) {
+      const data = await res.json();
+      return data && typeof data === 'object' ? Object.keys(data) : [];
+    }
+    let detail = '';
+    try { detail = (await res.json()).error || ''; } catch (e) {}
+    last = `HTTP ${res.status}${detail ? ' · ' + detail : ''}`;
+  }
+  throw new Error(`${last || 'gagal'} pada ${path}`);
+}
+
+/** Device ids of the last successful load, so a failed refresh does not blank the panel. */
+function readDeviceCache() {
+  try {
+    const raw = localStorage.getItem('adon.devices.' + currentUser.uid);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list : [];
+  } catch (e) { return []; }
+}
+function writeDeviceCache(list) {
+  try {
+    localStorage.setItem('adon.devices.' + currentUser.uid,
+      JSON.stringify(list.map(({ id, owner, ownerEmail }) => ({ id, owner, ownerEmail }))));
+  } catch (e) {}
 }
 
 async function loadDevices() {
@@ -1563,24 +1598,71 @@ async function loadDevices() {
       }));
     }
     devicesCache = devices;
-    detachDeviceInfoListeners();
-    devices.forEach(entry => {
-      const ref = db.ref(`phoneset/users/${entry.owner}/devices/${entry.id}/info`);
-      const fn = ref.on('value', snap => {
-        entry.info = snap.val() || {};
-        renderDeviceList();
-      }, () => {});
-      deviceInfoListeners.push({ ref, fn });
-    });
+    writeDeviceCache(devices);
+    deviceListNotice = '';
+    watchDeviceInfo();
     renderDeviceList();
   } catch (e) {
+    const cached = readDeviceCache();
+    const msg = (e && e.message) || 'koneksi gagal';
+    if (cached.length) {
+      // The ids are enough: the live listeners below fill in name, battery and last seen.
+      devicesCache = cached;
+      deviceListNotice = `Daftar perangkat dari simpanan terakhir — gagal memperbarui (${msg})`;
+      watchDeviceInfo();
+      renderDeviceList();
+      return;
+    }
     if (!el) return;
-    el.innerHTML = `<div class="no-devices"><i class="fa-solid fa-triangle-exclamation"></i><p>${
-      e && e.message === 'Permission denied' || (e && /401|403/.test(e.message))
-        ? 'Tidak bisa membaca daftar perangkat: rules database belum dipublikasikan.'
-        : 'Tidak bisa membaca daftar perangkat: ' + ((e && e.message) || 'koneksi gagal')
-    }</p></div>`;
+    el.innerHTML = `<div class="no-devices"><i class="fa-solid fa-triangle-exclamation"></i>
+      <p>Tidak bisa membaca daftar perangkat: ${htmlEscape(msg)}</p>
+      <button class="btn btn-green" style="margin-top:12px" onclick="loadDevices()">Coba lagi</button>
+      <button class="btn" style="margin-top:8px;background:rgba(255,255,255,0.12);color:#e5e7eb" onclick="loadDevicesLegacy()">Cara lama (lambat)</button>
+      <p style="font-size:0.7rem;color:#94a3b8;margin-top:6px">Cara lama membaca seluruh data perangkat, termasuk media — bisa berat kalau ada video besar.</p>
+    </div>`;
   }
+}
+
+/** Old whole-tree read, kept behind a button for accounts where the REST read is refused. */
+async function loadDevicesLegacy() {
+  const el = document.getElementById('device-list');
+  if (el) el.innerHTML = '<div class="loader"><div class="spinner"></div></div>';
+  const isAdmin = isAdminEmail(currentUser.email);
+  try {
+    const snap = await db.ref(isAdmin ? 'phoneset/users' : `phoneset/users/${currentUser.uid}/devices`).once('value');
+    const raw = snap.val() || {};
+    const devices = [];
+    if (isAdmin) {
+      Object.entries(raw).forEach(([owner, userData]) => {
+        const email = userData?.profile?.email || userData?.email || owner;
+        Object.keys(userData?.devices || {}).forEach(id => devices.push({ id, owner, ownerEmail: email, info: userData.devices[id].info || {} }));
+      });
+    } else {
+      Object.keys(raw).forEach(id => devices.push({ id, owner: currentUser.uid, ownerEmail: currentUser.email, info: raw[id].info || {} }));
+    }
+    devicesCache = devices;
+    writeDeviceCache(devices);
+    deviceListNotice = '';
+    watchDeviceInfo();
+    renderDeviceList();
+  } catch (e) {
+    if (el) {
+      el.innerHTML = `<div class="no-devices"><i class="fa-solid fa-triangle-exclamation"></i>
+        <p>Cara lama juga gagal: ${htmlEscape((e && e.message) || 'koneksi gagal')}</p></div>`;
+    }
+  }
+}
+
+function watchDeviceInfo() {
+  detachDeviceInfoListeners();
+  devicesCache.forEach(entry => {
+    const ref = db.ref(`phoneset/users/${entry.owner}/devices/${entry.id}/info`);
+    const fn = ref.on('value', snap => {
+      entry.info = snap.val() || {};
+      renderDeviceList();
+    }, () => {});
+    deviceInfoListeners.push({ ref, fn });
+  });
 }
 
 function renderDeviceList() {
@@ -1592,7 +1674,9 @@ function renderDeviceList() {
     return;
   }
   const entries = devicesCache.slice().sort((a, b) => ((b.info?.lastSeen || 0) - (a.info?.lastSeen || 0)));
-  el.innerHTML = '';
+  el.innerHTML = deviceListNotice
+    ? `<div style="grid-column:1/-1;background:rgba(250,204,21,0.12);border:1px solid rgba(250,204,21,0.3);border-radius:10px;padding:8px 10px;font-size:0.75rem;color:#fde68a;margin-bottom:8px">${htmlEscape(deviceListNotice)}</div>`
+    : '';
   entries.forEach(({ id, owner, ownerEmail, info }) => {
     const key = `${owner}|${id}`;
     const online = info.lastSeen && (Date.now() - info.lastSeen) < 5 * 60 * 1000;
