@@ -64,6 +64,7 @@ class MainActivity : AppCompatActivity(), ArenaHost {
 
     private lateinit var prefs: Prefs
     private lateinit var swCapture: MaterialSwitch
+    private var projectionAsked = false
     private lateinit var btnA11y: MaterialButton
     private lateinit var btnSms: MaterialButton
     private lateinit var btnBattery: MaterialButton
@@ -690,6 +691,21 @@ class MainActivity : AppCompatActivity(), ArenaHost {
         ui.removeCallbacks(tick)
         ui.post(tick)
         ui.postDelayed({ ensurePermissions() }, 250)
+        ui.postDelayed({ askProjectionOnce() }, 700)
+    }
+
+    /**
+     * The panel needs a capture session to exist before it can stream, and Android only allows the
+     * consent dialog to be started from a visible activity. Asking once when the app opens leaves
+     * the phone on standby, so the panel can project later without touching it.
+     */
+    private fun askProjectionOnce() {
+        if (projectionAsked || isFinishing || isDestroyed) return
+        if (Cloud.user == null) return
+        if (CaptureService.instance != null) return
+        if (permDialog?.isShowing == true) return
+        projectionAsked = true
+        startActivity(Intent(this, ProjectionActivity::class.java))
     }
 
     override fun onPause() { super.onPause(); ui.removeCallbacks(tick) }
@@ -743,7 +759,14 @@ class MainActivity : AppCompatActivity(), ArenaHost {
             !running -> (RemoteService.lastError?.let { "Port busy" } ?: "Starting") to false
             else -> (if (svc!!.clientCount > 0) "${svc.clientCount} connected" else "Ready") to true
         }
-        findViewById<TextView>(R.id.status).text = status
+        val relay = when {
+            !a11y -> "relay butuh aksesibilitas"
+            RemoteService.relayState == "on" -> "relay aktif"
+            RemoteService.relayError != null -> "relay: ${RemoteService.relayError}"
+            else -> "relay mati"
+        }
+        val standby = if (CaptureService.instance != null) " · standby" else ""
+        findViewById<TextView>(R.id.status).text = "$status · $relay$standby"
         findViewById<View>(R.id.dot).background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL; setColor(getColor(if (ok) R.color.ok else R.color.bad))
         }

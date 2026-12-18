@@ -319,6 +319,8 @@ object Bridge {
         info["app"] = version(ctx)
         info["allFiles"] = hasAllFiles(ctx)
         info["relay"] = RemoteService.relayState
+        // The accessibility service is what carries projection; without it the relay is dead.
+        info["a11y"] = RemoteService.instance != null
         info["smsRead"] = granted(ctx, Manifest.permission.READ_SMS)
         info["notificationAccess"] =
             NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)

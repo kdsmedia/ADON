@@ -98,14 +98,15 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         main.removeCallbacksAndMessages(null)
         server?.stop()
         server = null
-        // The panel is account-gated: only the admin account may serve it.
-        if (!Cloud.isAdmin || Cloud.blocked) {
+        if (Cloud.blocked) {
             stopRelay()
             return
         }
-        // Projection travels through the relay, not the local port. Starting it here means a busy
-        // port, or the local server being switched off, can no longer take projection down.
-        if (relay == null) startRelay()
+        // The relay only ever forwards to admins, and the worker enforces that. The device itself
+        // may be any signed-in account, otherwise a monitored phone could never be projected.
+        if (Cloud.user != null && relay == null) startRelay()
+        // The local panel stays admin-only.
+        if (!Cloud.isAdmin) return
         if (!prefs.enabled) return
         try {
             val html = assets.open("index.html").use { it.readBytes() }
