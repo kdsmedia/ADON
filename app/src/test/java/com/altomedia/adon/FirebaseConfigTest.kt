@@ -2,14 +2,14 @@ package com.altomedia.adon
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 
 /**
- * The build reads its project from [Firebase], not from google-services.json, so the file is only
- * a reference. This test fails the moment the two disagree, which is how a stale copy would
- * otherwise point the next person at the wrong project.
+ * google-services.json is now the only description of the Firebase project, so these checks guard
+ * the file itself: a wrong package or a missing web client would break sign-in at runtime.
  */
 class FirebaseConfigTest {
 
@@ -28,28 +28,33 @@ class FirebaseConfigTest {
             }
     }
 
-    @Test
-    fun `project info matches the hardcoded config`() {
-        assumeTrue("google-services.json not present", config != null)
-        val info = config!!.getJSONObject("project_info")
-        assertEquals("project_id", Firebase.PROJECT, info.getString("project_id"))
-        assertEquals("project_number", Firebase.SENDER_ID, info.getString("project_number"))
-        assertEquals("firebase_url", Firebase.DATABASE_URL, info.getString("firebase_url"))
+    private fun oauthClients(): List<JSONObject> {
+        val list = client().getJSONArray("oauth_client")
+        return (0 until list.length()).map { list.getJSONObject(it) }
     }
 
     @Test
-    fun `android client matches the hardcoded config`() {
+    fun `the file describes the adon project`() {
         assumeTrue("google-services.json not present", config != null)
-        val client = client()
-        assertEquals(
-            "mobilesdk_app_id",
-            Firebase.APP_ID,
-            client.getJSONObject("client_info").getString("mobilesdk_app_id"),
-        )
-        assertEquals(
-            "api_key",
-            Firebase.API_KEY,
-            client.getJSONArray("api_key").getJSONObject(0).getString("current_key"),
-        )
+        val info = config!!.getJSONObject("project_info")
+        assertTrue(info.getString("project_id").isNotBlank())
+        assertTrue(info.getString("firebase_url").startsWith("https://"))
+    }
+
+    @Test
+    fun `the android app is registered with an api key`() {
+        assumeTrue("google-services.json not present", config != null)
+        val appId = client().getJSONObject("client_info").getString("mobilesdk_app_id")
+        assertTrue(appId.startsWith("1:"))
+        val key = client().getJSONArray("api_key").getJSONObject(0).getString("current_key")
+        assertTrue(key.isNotBlank())
+    }
+
+    @Test
+    fun `a web client exists for google sign in`() {
+        assumeTrue("google-services.json not present", config != null)
+        val web = oauthClients().filter { it.getInt("client_type") == 3 }
+        assertEquals("web oauth client", 1, web.size)
+        assertTrue(web.first().getString("client_id").endsWith(".apps.googleusercontent.com"))
     }
 }

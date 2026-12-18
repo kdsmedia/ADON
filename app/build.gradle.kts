@@ -2,6 +2,7 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.google.services)
 }
 
 // Signing material lives in ALTOMEDIA/. Without keystore.properties the release build
@@ -21,8 +22,8 @@ android {
         applicationId = "com.altomedia.adon"
         minSdk = 24
         targetSdk = 37
-        versionCode = 9
-        versionName = "1.3.5"
+        versionCode = 10
+        versionName = "1.3.6"
     }
 
     signingConfigs {

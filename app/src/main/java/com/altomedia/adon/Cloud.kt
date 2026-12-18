@@ -177,15 +177,14 @@ object Cloud {
         }
     }
 
-    /** The resource only exists when the Google Services plugin runs; this project sets it by hand. */
-    private fun webClientId(ctx: Context): String? {
-        val fromResource = try {
-            val id = ctx.resources.getIdentifier("default_web_client_id", "string", ctx.packageName)
-            if (id == 0) null else ctx.getString(id).ifBlank { null }
-        } catch (e: Exception) {
-            null
-        }
-        return fromResource ?: Firebase.WEB_CLIENT_ID.ifBlank { null }
+    /**
+     * Generated from google-services.json by the Google Services plugin. Read through R so the
+     * release shrinker can see the reference; a name lookup made it drop the string.
+     */
+    private fun webClientId(ctx: Context): String? = try {
+        ctx.getString(R.string.default_web_client_id).ifBlank { null }
+    } catch (e: Exception) {
+        null
     }
 
     private fun note(msg: String) = Log.w("AdonAuth", msg)
