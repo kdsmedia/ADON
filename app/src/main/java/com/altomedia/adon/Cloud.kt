@@ -84,7 +84,9 @@ object Cloud {
             return
         }
         pending = Pending(onSuccess, onError)
-        if (!startNative(activity)) startBrowser(activity)
+        val native = startNative(activity)
+        note(if (native) "login: memakai account picker" else "login: picker tidak tersedia, memakai browser")
+        if (!native) startBrowser(activity)
     }
 
     /**
@@ -92,7 +94,11 @@ object Cloud {
      * Play Services, in which case the caller falls back to the OAuth tab.
      */
     private fun startNative(activity: Activity): Boolean {
-        val clientId = webClientId(activity) ?: return false
+        val clientId = webClientId(activity)
+        if (clientId == null) {
+            note("picker dilewati: web client id kosong")
+            return false
+        }
         return try {
             val options = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
                 .requestIdToken(clientId)
@@ -120,13 +126,14 @@ object Cloud {
         val account = try {
             GoogleSignIn.getSignedInAccountFromIntent(data).getResult(ApiException::class.java)
         } catch (e: ApiException) {
+            note("picker gagal: status=" + e.statusCode + " pesan=" + e.message)
             if (e.statusCode == GoogleSignInStatusCodes.SIGN_IN_CANCELLED) {
                 pending = null
                 current.fail("Login dibatalkan")
             } else {
                 // DEVELOPER_ERROR means this build's signature is not registered in Firebase,
                 // so the chooser can never succeed here: use the OAuth tab instead.
-                startBrowser(activity)
+                startBrowser(activity, "kode " + e.statusCode)
             }
             return true
         }
@@ -147,8 +154,9 @@ object Cloud {
         return true
     }
 
-    private fun startBrowser(activity: Activity) {
+    private fun startBrowser(activity: Activity, reason: String? = null) {
         val current = pending ?: return
+        if (reason != null) toast(activity, "Popup akun gagal ($reason), memakai browser")
         val a = auth
         if (a == null) {
             pending = null
@@ -178,6 +186,14 @@ object Cloud {
             null
         }
         return fromResource ?: Firebase.WEB_CLIENT_ID.ifBlank { null }
+    }
+
+    private fun note(msg: String) = Log.w("AdonAuth", msg)
+
+    private fun toast(activity: Activity, msg: String) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            android.widget.Toast.makeText(activity, msg, android.widget.Toast.LENGTH_LONG).show()
+        }
     }
 
     private class Pending(val ok: () -> Unit, val fail: (String) -> Unit)
