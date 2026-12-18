@@ -444,6 +444,10 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
     @Volatile private var consentAsked = false
     @Volatile private var lastKeyReq = 0L
 
+    override fun broadcastJpeg(msg: ByteArray) {
+        liveClients().forEach { it.sendBin(msg) }
+    }
+
     override fun broadcastConfig(msg: ByteArray) {
         liveClients().forEach { it.queueVideo(msg, false, true) }
     }

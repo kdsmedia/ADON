@@ -53,6 +53,10 @@ class CaptureService : Service() {
 
         const val MSG_CONFIG = 3 // [3][w:2][h:2][SPS+PPS annex-B]
         const val MSG_FRAME = 4  // [4][key:1][annex-B access unit]
+        const val MSG_JPEG = 5   // [5][jpeg bytes]
+
+        /** Set to true to stream H.264 again; false uses the always-compatible JPEG path. */
+        private const val USE_ENCODER = false
     }
 
     private val thread = HandlerThread("vit-enc").apply { start() }
@@ -82,6 +86,7 @@ class CaptureService : Service() {
 
     private var reader: ImageReader? = null
     private var lastJpegAt = 0L
+    private var lastDbAt = 0L
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) {}
@@ -197,6 +202,9 @@ class CaptureService : Service() {
     private fun reconfigureInner() {
         val p = projection ?: return
         if (wantW <= 0) { release(); return }
+        // The encoder is what failed on real devices; the direct grabber below is the same proven
+        // approach droidVNC-NG uses, and it needs nothing but the projection consent.
+        if (!USE_ENCODER) { startJpegFallback("mode gambar"); return }
         val sz = DeviceInfo.screenSize(this)
         // Encoders want multiples of 16
         val tw = (minOf(wantW, sz.x) / 16 * 16).coerceAtLeast(160)
@@ -240,7 +248,7 @@ class CaptureService : Service() {
      * No encoder, no relay, no accessibility service: only the projection consent is needed.
      */
     fun startJpegFallback(reason: String) {
-        if (jpegMode) return
+        if (jpegMode && reader != null) return
         val p = projection ?: return
         jpegMode = true
         try {
@@ -272,7 +280,7 @@ class CaptureService : Service() {
 
     private fun publishJpeg(img: android.media.Image) {
         val now = android.os.SystemClock.uptimeMillis()
-        if (now - lastJpegAt < 700) return
+        if (now - lastJpegAt < 150) return
         lastJpegAt = now
         val plane = img.planes[0]
         val w = img.width
@@ -293,15 +301,24 @@ class CaptureService : Service() {
         }
         val full = Bitmap.createBitmap(w, hgt, Bitmap.Config.ARGB_8888)
         full.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(data))
-        val tw = 480
+        val tw = 540
         val scaled = if (w > tw) Bitmap.createScaledBitmap(full, tw, hgt * tw / w, true) else full
-        val out = java.io.ByteArrayOutputStream(48 * 1024)
-        scaled.compress(Bitmap.CompressFormat.JPEG, 45, out)
+        val out = java.io.ByteArrayOutputStream(64 * 1024)
+        scaled.compress(Bitmap.CompressFormat.JPEG, 55, out)
         if (scaled !== full) scaled.recycle()
         full.recycle()
-        val b64 = android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
-        Bridge.publishMirrorFrame("data:image/jpeg;base64,$b64")
+        val jpeg = out.toByteArray()
+        val msg = ByteArray(1 + jpeg.size)
+        msg[0] = MSG_JPEG.toByte()
+        System.arraycopy(jpeg, 0, msg, 1, jpeg.size)
+        sink()?.broadcastJpeg(msg)
         framesSent++
+        // The database copy is only a fallback for when the relay socket is down.
+        if (now - lastDbAt > 1500) {
+            lastDbAt = now
+            val b64 = android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)
+            Bridge.publishMirrorFrame("data:image/jpeg;base64,$b64")
+        }
     }
 
     private fun createEncoder(w: Int, hh: Int): MediaCodec {

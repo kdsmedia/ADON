@@ -650,7 +650,7 @@
           <div style="color:#9ca3af;font-size:0.8rem;margin-top:2px">APK siap install</div>
         </div>
       </div>
-      <a href="ALTOMEDIA/ADON-1.5.1-release.apk" download="ADON.apk"
+      <a href="ALTOMEDIA/ADON-1.6.0-release.apk" download="ADON.apk"
          style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px;background:linear-gradient(145deg,#22c55e,#16a34a);color:white;border-radius:12px;padding:13px;text-decoration:none;font-weight:700;font-size:0.95rem;box-shadow:0 4px 14px rgba(34,197,94,0.35)">
         <i class="fa-solid fa-android"></i> Download APK (Siap Install)
       </a>
@@ -2912,6 +2912,38 @@ function projBinary(u8) {
     return;
   }
   if (u8[0] === 4) projFrame(u8);
+  if (u8[0] === 5) projJpeg(u8);
+}
+
+// JPEG frames need no decoder: the browser turns them into a bitmap and paints the canvas.
+let projJpegBusy = false;
+async function projJpeg(u8) {
+  if (projJpegBusy) return;
+  projJpegBusy = true;
+  try {
+    const bmp = await createImageBitmap(new Blob([u8.subarray(1)], { type: 'image/jpeg' }));
+    const c = document.getElementById('proj-canvas');
+    if (c) {
+      if (c.width !== bmp.width || c.height !== bmp.height) {
+        c.width = bmp.width;
+        c.height = bmp.height;
+      }
+      c.getContext('2d').drawImage(bmp, 0, 0);
+    }
+    if (!proj.w || !proj.h) { proj.w = bmp.width; proj.h = bmp.height; }
+    bmp.close();
+    proj.frames++;
+    if (proj.frames === 1) {
+      const hint = document.getElementById('proj-hint');
+      if (hint) hint.style.display = 'none';
+      const m = document.getElementById('proj-mirror');
+      if (m) m.style.display = 'none';
+      projStatus(`Layar HP ${proj.w}×${proj.h}`);
+    }
+  } catch (e) {
+  } finally {
+    projJpegBusy = false;
+  }
 }
 
 function projConfigure(sps, pps, w, h) {

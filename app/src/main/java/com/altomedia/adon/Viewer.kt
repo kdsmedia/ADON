@@ -29,4 +29,7 @@ interface RelayHost {
 interface VideoSink {
     fun broadcastVideo(msg: ByteArray, key: Boolean)
     fun broadcastConfig(msg: ByteArray)
+
+    /** JPEG frame: [5][jpeg bytes]. Needs no encoder and works on every device. */
+    fun broadcastJpeg(msg: ByteArray)
 }

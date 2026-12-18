@@ -182,6 +182,10 @@ class SyncService : Service(), RelayHost, VideoSink {
         relay?.queueVideo(msg, false, true)
     }
 
+    override fun broadcastJpeg(msg: ByteArray) {
+        relay?.sendBin(msg)
+    }
+
     private val h = Handler(Looper.getMainLooper())
     private val sync = object : Runnable {
         override fun run() {
