@@ -15,7 +15,7 @@ ACCOUNT_ID=${CLOUDFLARE_ACCOUNT_ID:-$(grep -oP 'R2_ACCOUNT_ID\s*=\s*"\K[^"]+' wr
 FIREBASE_API_KEY=${FIREBASE_API_KEY:-$(grep -oP 'apiKey:\s*"\K[^"]+' ../admin.html | head -1)}
 [ -n "$ACCOUNT_ID" ] || { echo "CLOUDFLARE_ACCOUNT_ID tidak ketemu"; exit 1; }
 [ -n "$FIREBASE_API_KEY" ] || { echo "FIREBASE_API_KEY tidak ketemu"; exit 1; }
-CLOUDFLARE_ACCOUNT_ID=$ACCOUNT_ID
+export CLOUDFLARE_ACCOUNT_ID=$ACCOUNT_ID
 echo "== akun: $ACCOUNT_ID · bucket: $BUCKET"
 API=https://api.cloudflare.com/client/v4
 AUTH=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN")

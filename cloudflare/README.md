@@ -131,3 +131,22 @@ npm run check
 
 Skrip ini meniru jawaban Google, memakai penandatanganan SigV4 asli, dan memeriksa 401/403,
 penyaringan nama file, CORS, serta bentuk URL bertanda tangan.
+
+## Cara paling cepat: tempel di dashboard (tanpa izin token)
+
+`dist/worker.mjs` adalah bundel siap tempel (10 KB, `aws4fetch` sudah ikut di dalamnya).
+Account ID, nama bucket, origin panel, daftar admin dan TTL sudah ditanam di dalam kode, jadi
+hanya tiga rahasia yang perlu diisi.
+
+1. Buka `https://kdsmedia.github.io/ADON/cloudflare/dist/worker.mjs` → **Ctrl+A**, **Ctrl+C**.
+2. Dashboard → **Workers & Pages** → worker `adon-media` → **Edit code** → hapus semua isi editor
+   → tempel → **Deploy**.
+3. **Settings → Variables and Secrets** → tambah tiga **Secret**:
+   `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `FIREBASE_API_KEY` → **Save and deploy**.
+4. Cek: `curl https://adon-media.<subdomain>.workers.dev/health`
+   → `{"ok":true,"bucket":"set","keys":"set","adminCount":2}`
+
+Setelah kode ini terpasang, rute lama (`/list`, PUT/GET tanpa login) hilang total: yang tersisa
+hanya `/health` dan `/sign/{put,get,delete}`, semuanya menuntut token Firebase.
+
+Bundel dibuat ulang dengan: `node_modules/.bin/esbuild src/worker.js --bundle --format=esm --minify --outfile=dist/worker.mjs`

@@ -16,11 +16,23 @@
 
 import { AwsClient } from 'aws4fetch';
 
+// Non-secret settings are baked in so a copy-paste deploy in the dashboard only needs the
+// three real secrets (R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, FIREBASE_API_KEY).
+const DEFAULTS = {
+  R2_ACCOUNT_ID: 'b603d3279be84e86fc6f2cf8d5dec65f',
+  R2_BUCKET: 'adon-media',
+  ALLOWED_ORIGIN: 'https://kdsmedia.github.io',
+  ADMIN_EMAILS: 'appsidhanie@gmail.com,altomediaindonesia@gmail.com',
+  URL_TTL_SECONDS: '3600',
+};
+
+const cfg = (env, key) => (env && env[key]) || DEFAULTS[key] || '';
+
 const TOKEN_TTL_MS = 5 * 60 * 1000;
 const tokenCache = new Map();
 
 const corsHeaders = (env) => ({
-  'Access-Control-Allow-Origin': env.ALLOWED_ORIGIN || '*',
+  'Access-Control-Allow-Origin': cfg(env, 'ALLOWED_ORIGIN') || '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Authorization, Content-Type',
   'Access-Control-Max-Age': '86400',
@@ -62,7 +74,7 @@ async function whoami(request, env) {
 }
 
 function admins(env) {
-  return (env.ADMIN_EMAILS || '')
+  return (cfg(env, 'ADMIN_EMAILS') || '')
     .split(',')
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
@@ -88,7 +100,7 @@ function signer(env) {
 
 async function presign(env, method, key, ttl) {
   const url = new URL(
-    `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${env.R2_BUCKET}/${key}`,
+    `https://${cfg(env, 'R2_ACCOUNT_ID')}.r2.cloudflarestorage.com/${cfg(env, 'R2_BUCKET')}/${key}`,
   );
   url.searchParams.set('X-Amz-Expires', String(ttl));
   const signed = await signer(env).sign(new Request(url.toString(), { method }), {
@@ -120,13 +132,13 @@ export default {
     }
 
     const url = new URL(request.url);
-    const ttl = parseInt(env.URL_TTL_SECONDS || '3600', 10);
+    const ttl = parseInt(cfg(env, 'URL_TTL_SECONDS') || '3600', 10);
 
     if (url.pathname === '/health') {
       return json(
         {
           ok: true,
-          bucket: env.R2_BUCKET ? 'set' : 'missing',
+          bucket: cfg(env, 'R2_BUCKET') ? 'set' : 'missing',
           keys: env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY ? 'set' : 'missing',
           adminCount: admins(env).length,
         },
