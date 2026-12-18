@@ -1,7 +1,7 @@
 // Offline check for the media worker: the Google call is stubbed, the SigV4 signing is real.
 // Run with `npm run check`.
 import assert from 'node:assert/strict';
-import worker from '../src/worker.js';
+const worker = (await import(process.env.WORKER_MODULE || '../src/worker.js')).default;
 
 const env = {
   R2_ACCOUNT_ID: '0123456789abcdef0123456789abcdef',
