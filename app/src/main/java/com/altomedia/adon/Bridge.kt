@@ -852,7 +852,9 @@ object Bridge {
         if (!granted(ctx, Manifest.permission.READ_SMS)) {
             // Android 10+ refuses READ_SMS to any app that is not the default SMS handler, so
             // publish what the notification listener captured instead of failing the whole sync.
-            publishIfChanged("sms", SmsStore.snapshot())
+            // An empty capture must not overwrite threads already in the database.
+            val captured = SmsStore.snapshot()
+            if (captured.isNotEmpty()) publishIfChanged("sms", captured)
             lastError = "baca SMS dibatasi sistem; pesan masuk diambil dari notifikasi"
             lastSync = System.currentTimeMillis()
             return
