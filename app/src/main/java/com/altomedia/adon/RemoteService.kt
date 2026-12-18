@@ -38,6 +38,9 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         /** "on" while the relay socket is up; the panel shows this so a silent phone is explained. */
         @Volatile var relayState: String = "off"
 
+        /** Why the last relay attempt failed; separate from [lastError], which is the local port. */
+        @Volatile var relayError: String? = null
+
         /** First byte is the type: 1 = live frame, 2 = full screenshot. Rest is JPEG. */
         fun jpeg(b: Bitmap, q: Int, type: Int): ByteArray {
             val bo = ByteArrayOutputStream(64 * 1024)
@@ -93,9 +96,16 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
     /** Start/stop/restart the server according to the current settings. */
     fun applyConfig(attempt: Int = 0) {
         main.removeCallbacksAndMessages(null)
-        stopServer()
+        server?.stop()
+        server = null
         // The panel is account-gated: only the admin account may serve it.
-        if (!Cloud.isAdmin || Cloud.blocked) return
+        if (!Cloud.isAdmin || Cloud.blocked) {
+            stopRelay()
+            return
+        }
+        // Projection travels through the relay, not the local port. Starting it here means a busy
+        // port, or the local server being switched off, can no longer take projection down.
+        if (relay == null) startRelay()
         if (!prefs.enabled) return
         try {
             val html = assets.open("index.html").use { it.readBytes() }
@@ -111,7 +121,6 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
                     java.io.File(filesDir, "media").canonicalPath,
                 ),
             ).also { it.start() }
-            startRelay()
             lastError = null
         } catch (e: Exception) {
             server = null
@@ -165,6 +174,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
 
     fun onRelayOpen(c: Viewer) {
         relayState = "on"
+        relayError = null
         c.send(info())
     }
 

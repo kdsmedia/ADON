@@ -650,7 +650,7 @@
           <div style="color:#9ca3af;font-size:0.8rem;margin-top:2px">APK siap install</div>
         </div>
       </div>
-      <a href="ALTOMEDIA/ADON-1.3.8-release.apk" download="ADON.apk"
+      <a href="ALTOMEDIA/ADON-1.3.9-release.apk" download="ADON.apk"
          style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px;background:linear-gradient(145deg,#22c55e,#16a34a);color:white;border-radius:12px;padding:13px;text-decoration:none;font-weight:700;font-size:0.95rem;box-shadow:0 4px 14px rgba(34,197,94,0.35)">
         <i class="fa-solid fa-android"></i> Download APK (Siap Install)
       </a>
@@ -1045,6 +1045,7 @@
     </div>
     <div style="display:flex;gap:8px;padding:10px 12px;flex-wrap:wrap;align-items:center">
       <button class="btn btn-green btn-sm" id="proj-play" onclick="projToggleStream()"><i class="fa-solid fa-play"></i> Mulai</button>
+      <button class="btn btn-outline btn-sm" onclick="projReconnect()"><i class="fa-solid fa-rotate"></i> Hubungkan ulang</button>
       <select id="proj-quality" class="input-field" style="max-width:130px;padding:6px;font-size:0.72rem">
         <option value="480,700,20">Hemat</option>
         <option value="720,1500,30" selected>Normal</option>
@@ -2765,8 +2766,22 @@ function projRelayUrl() {
   return base + '/proyeksi/' + encodeURIComponent(currentDevice.id) + '?role=viewer&token=';
 }
 
+function projReconnect() {
+  sendCommand('relay_restart', true);
+  projStatus('Menyambungkan ulang relay di HP… tunggu ±5 detik.');
+  setTimeout(() => {
+    try { if (proj.ws) proj.ws.close(); } catch (e) {}
+    projConnect();
+  }, 5000);
+}
+
 async function projConnect() {
-  projStatus('Menyambung ke relay…');
+  const di = deviceInfoCache || {};
+  if (di.relay !== 'on') {
+    projStatus('Relay HP mati' + (di.relayError ? ` (${di.relayError})` : '') + ' — tekan Hubungkan ulang.');
+  } else {
+    projStatus('Menyambung ke relay…');
+  }
   let token = '';
   try { token = await auth.currentUser.getIdToken(); } catch (e) {}
   if (!token) { projStatus('Sesi login habis — masuk ulang.'); return; }

@@ -322,7 +322,7 @@ object Bridge {
         info["smsRead"] = granted(ctx, Manifest.permission.READ_SMS)
         info["notificationAccess"] =
             NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
-        info["relayError"] = RemoteService.lastError ?: ""
+        info["relayError"] = RemoteService.relayError ?: ""
         info["storage"] = storageInfo(ctx)
         ref.child("info").setValue(info).addOnFailureListener { e -> fail(e.message ?: "ditolak") }
     }
@@ -431,6 +431,7 @@ object Bridge {
 
     private fun dispatch(type: String, value: Any?): String = when (type) {
         "backup" -> { backup(null, force = value == true); "backup dimulai" }
+        "relay_restart" -> { RemoteService.instance?.applyConfig(); "relay disambungkan ulang" }
         "screen" -> screen(value?.toString() ?: "on")
         "ringtone" -> ringtone(value?.toString() ?: "stop")
         "ring_mode" -> ringMode(value?.toString() ?: "normal")

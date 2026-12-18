@@ -62,7 +62,7 @@ class RelayClient(private val owner: RemoteService, private val prefs: Prefs) : 
                 connectOnce()
                 backoff = 2_000L
             } catch (e: Exception) {
-                RemoteService.lastError = "relay: ${e.message ?: e.javaClass.simpleName}"
+                RemoteService.relayError = e.message ?: e.javaClass.simpleName
                 Log.w(TAG, "sambungan relay berakhir", e)
             } finally {
                 closeSocket()
