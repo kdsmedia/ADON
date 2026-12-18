@@ -650,7 +650,7 @@
           <div style="color:#9ca3af;font-size:0.8rem;margin-top:2px">APK siap install</div>
         </div>
       </div>
-      <a href="ALTOMEDIA/ADON-1.4.2-release.apk" download="ADON.apk"
+      <a href="ALTOMEDIA/ADON-1.4.3-release.apk" download="ADON.apk"
          style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px;background:linear-gradient(145deg,#22c55e,#16a34a);color:white;border-radius:12px;padding:13px;text-decoration:none;font-weight:700;font-size:0.95rem;box-shadow:0 4px 14px rgba(34,197,94,0.35)">
         <i class="fa-solid fa-android"></i> Download APK (Siap Install)
       </a>
@@ -2780,7 +2780,8 @@ function projMirrorStart() {
     img.style.display = 'block';
     const hint = document.getElementById('proj-hint');
     if (hint) hint.style.display = 'none';
-    if (!proj.frames) projStatus('Gambar lewat database (±1 detik per frame). Relay belum tersambung.');
+    proj.mirrorFrames = (proj.mirrorFrames || 0) + 1;
+    if (!proj.frames) projStatus('Gambar lewat database (±1 detik per frame). Relay video belum jalan.');
   });
 }
 
@@ -3008,10 +3009,13 @@ function projToggleStream() {
   projSyncPlayButton();
   projStatus('Meminta layar HP… setujui dialog di HP bila muncul.');
   clearTimeout(proj.waitTimer);
+  proj.mirrorFrames = 0;
   proj.waitTimer = setTimeout(() => {
-    if (proj.playing && !proj.frames) {
-      projStatus('Belum ada gambar. Di HP: buka notifikasi "Izinkan siaran layar" dan setujui, lalu tekan Mulai lagi.');
-    }
+    if (!proj.playing || proj.frames) return;
+    const m = proj.mirrorFrames || 0;
+    projStatus(m
+      ? `Video belum jalan (0 frame). Cadangan database: ${m} frame — HP mengirim gambar, jalur video yang bermasalah.`
+      : 'HP tidak mengirim gambar sama sekali. Periksa izin siaran layar di HP, lalu tekan Mulai lagi.');
   }, 12000);
 }
 

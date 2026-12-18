@@ -273,6 +273,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
                 "svcUptime" to (SystemClock.elapsedRealtime() - startedAt) / 1000,
                 "capture" to captureMode(),
                 "video" to (CaptureService.instance != null),
+                "mirror" to mirror,
                 "encMs" to (CaptureService.instance?.encMs?.toInt() ?: 0),
                 "touch" to (Build.VERSION.SDK_INT >= 26),
                 "w" to sz.x, "h" to sz.y,
@@ -371,7 +372,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
     // ================= Screen capture =================
 
     private fun jpegLive() =
-        CaptureService.instance == null && (liveClients().isNotEmpty() || mirror)
+        mirror || (CaptureService.instance == null && liveClients().isNotEmpty())
 
     private fun liveClients() = allClients().filter { it.liveWidth > 0 }
 
@@ -609,7 +610,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
                 fullWaiters.forEach { it.sendBin(data) }
                 fullWaiters.clear()
             }
-            if (mirror && CaptureService.instance == null) publishMirror(bmp)
+            if (mirror) publishMirror(bmp)
             val w = if (jpegLive()) liveClients().maxOf { it.liveWidth } else 0
             if (w > 0) {
                 val tw = minOf(w, bmp.width)
