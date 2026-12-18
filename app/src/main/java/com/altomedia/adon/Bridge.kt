@@ -160,6 +160,7 @@ object Bridge {
         listenSettings(device)
         publishInfo()
         scheduleLoops()
+        if (Prefs(ctx).otaCheck) checkOta(ctx, db)
         started = true
         lastError = null
     }
@@ -416,6 +417,12 @@ object Bridge {
         "delete_contact" -> deleteContact(value?.toString())
         "delete_sms" -> deleteSms(value?.toString())
         "delete_call" -> deleteCall(value?.toString())
+        "check_update" -> {
+            val ctx = appCtx ?: return "tidak ada konteks"
+            val db = Firebase.database(ctx) ?: return "firebase belum siap"
+            checkOta(ctx, db, announce = true)
+            "memeriksa pembaruan…"
+        }
         "sync_page" -> syncPage(value as? Map<*, *>)
         "sync_files" -> syncFiles(value?.toString() ?: "/")
         "request_file" -> requestFile(value as? Map<*, *>)
@@ -1537,6 +1544,57 @@ object Bridge {
         ctx.startActivity(intent)
     }
 
+    /**
+     * Looks at `phoneset/ota` and installs a newer build. The checksum is optional, but when the
+     * panel publishes one a corrupted or swapped download is refused instead of installed.
+     */
+    private fun checkOta(ctx: Context, db: FirebaseDatabase, announce: Boolean = false) {
+        db.getReference("phoneset/ota").get()
+            .addOnSuccessListener { snap ->
+                val ota = snap.value as? Map<*, *> ?: return@addOnSuccessListener
+                val code = (ota["versionCode"] as? Number)?.toInt() ?: 0
+                val current = try {
+                    if (Build.VERSION.SDK_INT >= 28) {
+                        ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode.toInt()
+                    } else {
+                        @Suppress("DEPRECATION")
+                        ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionCode
+                    }
+                } catch (e: Exception) {
+                    0
+                }
+                val url = ota["url"]?.toString().orEmpty()
+                if (code <= current || url.isBlank()) {
+                    if (announce) lastError = "aplikasi sudah versi terbaru"
+                    return@addOnSuccessListener
+                }
+                val name = "adon-${ota["versionName"] ?: code}.apk"
+                lastError = "versi baru ${ota["versionName"] ?: code} tersedia, mengunduh…"
+                io.execute {
+                    try {
+                        val dir = File(ctx.filesDir, "apk").apply { mkdirs() }
+                        val out = File(dir, name)
+                        java.net.URL(url).openStream().use { input -> out.outputStream().use { input.copyTo(it) } }
+                        val expected = ota["sha256"]?.toString()?.trim()?.lowercase().orEmpty()
+                        if (expected.isNotEmpty()) {
+                            val actual = java.security.MessageDigest.getInstance("SHA-256")
+                                .digest(out.readBytes())
+                                .joinToString("") { "%02x".format(it) }
+                            if (actual != expected) {
+                                out.delete()
+                                fail("OTA dibatalkan: checksum tidak cocok")
+                                return@execute
+                            }
+                        }
+                        launchInstaller(ctx, out)
+                    } catch (e: Exception) {
+                        fail("gagal memasang pembaruan: ${e.message}")
+                    }
+                }
+            }
+            .addOnFailureListener { if (announce) fail(it.message ?: "OTA tidak terbaca") }
+    }
+
     private fun installFromUrl(ctx: Context, url: String, name: String?): String {
         val safe = (name ?: "panel.apk").replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "panel.apk" }
         io.execute {
@@ -1705,7 +1763,8 @@ object Bridge {
     /** Best effort sweep of chunk sets the panel no longer needs. */
     private fun pruneChunks(db: DatabaseReference) {
         try {
-            val cutoff = System.currentTimeMillis() - CHUNK_TTL_MS
+            val keepMs = (appCtx?.let { Prefs(it).mediaKeepHours } ?: 48) * 60L * 60_000L
+            val cutoff = System.currentTimeMillis() - keepMs
             val index = db.child("${CHUNK_NODE}_index")
             Tasks.await(index.get()).children.forEach { child ->
                 if ((child.getValue(Long::class.java) ?: 0L) < cutoff) {
@@ -1720,8 +1779,9 @@ object Bridge {
 
     /** Copies only matter until the panel grabbed them, so the folder is capped. */
     private fun pruneMedia(ctx: Context) {
+        val keep = Prefs(ctx).localKeepFiles
         try {
-            mediaDir(ctx).listFiles()?.sortedByDescending { it.lastModified() }?.drop(MAX_MEDIA_FILES)
+            mediaDir(ctx).listFiles()?.sortedByDescending { it.lastModified() }?.drop(keep)
                 ?.forEach { it.delete() }
         } catch (e: Exception) {
             Log.w(TAG, "media prune failed", e)

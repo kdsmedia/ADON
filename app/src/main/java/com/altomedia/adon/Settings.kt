@@ -8,6 +8,12 @@ data class DeviceSettings(
     val infoMs: Long = 30_000L,
     val backupMs: Long = 300_000L,
     val wifiOnly: Boolean = false,
+    /** Hours a chunk set may stay in the database before rotation removes it. */
+    val mediaKeepHours: Int = 48,
+    /** Copies of published media kept on the phone. */
+    val localKeepFiles: Int = 30,
+    /** Look for a newer APK on start. */
+    val otaCheck: Boolean = true,
     val sync: Sync = Sync(),
 ) {
     data class Sync(
@@ -42,6 +48,9 @@ data class DeviceSettings(
                 infoMs = seconds(map["infoSeconds"], 30, 10, 3600),
                 backupMs = seconds(map["backupSeconds"], 300, 60, 86_400),
                 wifiOnly = (map["wifiOnly"] as? Boolean) ?: false,
+                mediaKeepHours = count(map["mediaKeepHours"], 48, 1, 720),
+                localKeepFiles = count(map["localKeepFiles"], 30, 1, 500),
+                otaCheck = (map["otaCheck"] as? Boolean) ?: true,
                 sync = Sync(
                     contacts = flag("contacts"),
                     sms = flag("sms"),
@@ -53,6 +62,13 @@ data class DeviceSettings(
                 ),
             )
         }
+
+        private fun count(raw: Any?, fallback: Int, min: Int, max: Int): Int =
+            when (raw) {
+                is Number -> raw.toInt()
+                is String -> raw.trim().toIntOrNull() ?: fallback
+                else -> fallback
+            }.coerceIn(min, max)
 
         private fun seconds(raw: Any?, fallback: Int, min: Int, max: Int): Long {
             val value = when (raw) {

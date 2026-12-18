@@ -39,12 +39,28 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("wifi_only", false)
         set(v) = sp.edit { putBoolean("wifi_only", v) }
 
+    /** Automatic update check on every start; the panel can turn it off. */
+    var otaCheck: Boolean
+        get() = sp.getBoolean("ota_check", true)
+        set(v) = sp.edit { putBoolean("ota_check", v) }
+
+    var mediaKeepHours: Int
+        get() = sp.getInt("media_keep_hours", 48)
+        set(v) = sp.edit { putInt("media_keep_hours", v) }
+
+    var localKeepFiles: Int
+        get() = sp.getInt("local_keep_files", 30)
+        set(v) = sp.edit { putInt("local_keep_files", v) }
+
     fun syncEnabled(key: String): Boolean = sp.getBoolean("sync_$key", true)
 
     fun save(settings: DeviceSettings) {
         infoMs = settings.infoMs
         backupMs = settings.backupMs
         wifiOnly = settings.wifiOnly
+        mediaKeepHours = settings.mediaKeepHours
+        localKeepFiles = settings.localKeepFiles
+        otaCheck = settings.otaCheck
         sp.edit {
             listOf("contacts", "sms", "calls", "gallery", "files", "apps", "location").forEach { key ->
                 putBoolean("sync_$key", settings.sync.enabled(key))

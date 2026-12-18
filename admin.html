@@ -717,6 +717,37 @@
       <h2>Perangkat Saya</h2>
       <p id="dash-user-email">memuat...</p>
     </div>
+    <details id="ota-card" style="display:none;margin:0 16px 10px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.25);border-radius:12px;padding:10px 12px">
+      <summary style="cursor:pointer;font-weight:700;font-size:0.8rem;color:#7dd3fc">
+        ⬆️ Update APK (OTA)
+      </summary>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;font-size:0.72rem;color:#e5e7eb">
+        <label>versionCode
+          <input type="number" id="ota-code" min="1" step="1"
+            style="width:100%;margin-top:4px;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);background:rgba(0,0,0,0.25);color:#fff">
+        </label>
+        <label>versi
+          <input type="text" id="ota-name" placeholder="1.0.1"
+            style="width:100%;margin-top:4px;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);background:rgba(0,0,0,0.25);color:#fff">
+        </label>
+      </div>
+      <label style="display:block;margin-top:8px;font-size:0.72rem;color:#e5e7eb">URL APK
+        <input type="url" id="ota-url"
+          style="width:100%;margin-top:4px;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);background:rgba(0,0,0,0.25);color:#fff;font-size:0.72rem">
+      </label>
+      <label style="display:block;margin-top:8px;font-size:0.72rem;color:#e5e7eb">SHA-256 (opsional)
+        <input type="text" id="ota-sha" placeholder="tempel dari SHA256SUMS.txt"
+          style="width:100%;margin-top:4px;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);background:rgba(0,0,0,0.25);color:#fff;font-size:0.72rem">
+      </label>
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <button class="btn btn-green btn-sm" onclick="publishOta()">Terbitkan</button>
+        <button class="btn btn-outline btn-sm" onclick="pushUpdateCheck()">Periksa di semua perangkat</button>
+      </div>
+      <p style="font-size:0.68rem;color:#94a3b8;margin-top:8px">
+        HP mengunduh lalu memasang lewat dialog sistem. Isi SHA-256 agar unduhan rusak/ditukar ditolak.
+      </p>
+    </details>
+
     <details id="admins-card" style="display:none;margin:0 16px 10px;background:rgba(139,92,246,0.08);border:1px solid rgba(139,92,246,0.25);border-radius:12px;padding:10px 12px">
       <summary style="cursor:pointer;font-weight:700;font-size:0.8rem;color:#c4b5fd">
         👥 Admin &amp; peran
@@ -878,8 +909,21 @@
             style="width:100%;margin-top:4px;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);background:rgba(0,0,0,0.25);color:#fff">
         </label>
       </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;font-size:0.75rem;color:#e5e7eb">
+        <label>Simpan media (jam)
+          <input type="number" id="set-media-keep" min="1" max="720" step="1"
+            style="width:100%;margin-top:4px;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);background:rgba(0,0,0,0.25);color:#fff">
+        </label>
+        <label>Salinan di HP (file)
+          <input type="number" id="set-local-keep" min="1" max="500" step="1"
+            style="width:100%;margin-top:4px;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);background:rgba(0,0,0,0.25);color:#fff">
+        </label>
+      </div>
       <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:0.75rem;color:#e5e7eb">
         <input type="checkbox" id="set-wifi"> Unggah media hanya lewat Wi-Fi
+      </label>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:0.75rem;color:#e5e7eb">
+        <input type="checkbox" id="set-ota"> Periksa pembaruan APK saat aplikasi dibuka
       </label>
       <div style="margin-top:10px;font-size:0.72rem;color:#94a3b8">Yang disinkronkan:</div>
       <div id="set-features" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px;font-size:0.74rem;color:#e5e7eb">
@@ -2081,8 +2125,12 @@ async function loadRole(user) {
 }
 
 function applyRole() {
+  const isFullAdmin = adminRole === 'full' && isAdminEmail(currentUser && currentUser.email);
   const card = document.getElementById('admins-card');
-  if (card) card.style.display = (adminRole === 'full' && isAdminEmail(currentUser && currentUser.email)) ? '' : 'none';
+  if (card) card.style.display = isFullAdmin ? '' : 'none';
+  const otaCard = document.getElementById('ota-card');
+  if (otaCard) otaCard.style.display = isFullAdmin ? '' : 'none';
+  if (isFullAdmin) loadOta();
   document.body.classList.toggle('role-view', adminRole === 'view');
   const badge = document.getElementById('role-badge');
   if (badge) badge.textContent = adminRole === 'view' ? '· hanya-baca' : '';
@@ -2120,6 +2168,52 @@ function addAdmin() {
   db.ref('admins/' + adminKey(email)).set({ email, role, addedAt: Date.now(), by: (currentUser && currentUser.email) || '' })
     .then(() => { showToast('✅ Admin ditambahkan'); renderAdmins(); })
     .catch(e => showToast('❌ Gagal: ' + ((e && e.message) || e)));
+}
+
+// ============================================================
+// OTA (publish a new APK)
+// ============================================================
+function loadOta() {
+  db.ref('phoneset/ota').once('value').then(snap => {
+    const ota = snap.val() || {};
+    const code = document.getElementById('ota-code');
+    const name = document.getElementById('ota-name');
+    const url = document.getElementById('ota-url');
+    const sha = document.getElementById('ota-sha');
+    if (code) code.value = ota.versionCode || '';
+    if (name) name.value = ota.versionName || '';
+    if (url) url.value = ota.url || '';
+    if (sha) sha.value = ota.sha256 || '';
+  }).catch(() => {});
+}
+
+function publishOta() {
+  const versionCode = parseInt(document.getElementById('ota-code').value, 10);
+  const versionName = (document.getElementById('ota-name').value || '').trim();
+  const url = (document.getElementById('ota-url').value || '').trim();
+  const sha256 = (document.getElementById('ota-sha').value || '').trim().toLowerCase();
+  if (!Number.isFinite(versionCode) || versionCode < 1) { showToast('versionCode tidak valid'); return; }
+  if (!url) { showToast('URL APK belum diisi'); return; }
+  db.ref('phoneset/ota').set({
+    versionCode, versionName: versionName || String(versionCode), url, sha256,
+    publishedAt: Date.now(),
+    by: (currentUser && currentUser.email) || ''
+  }).then(() => showToast('✅ Versi baru diterbitkan'))
+    .catch(e => showToast('❌ Gagal menerbitkan: ' + ((e && e.message) || e)));
+}
+
+async function pushUpdateCheck() {
+  let sent = 0;
+  for (const d of devicesCache) {
+    try {
+      await db.ref(`phoneset/users/${d.owner}/devices/${d.id}/commands/check_${Date.now()}_${sent}`).set({
+        type: 'check_update', value: null, status: 'pending', attempts: 0,
+        createdAt: Date.now(), by: (currentUser && currentUser.email) || ''
+      });
+      sent++;
+    } catch (e) {}
+  }
+  showToast(`⬆️ Pemeriksaan update dikirim ke ${sent} perangkat`);
 }
 
 // ============================================================
@@ -2362,6 +2456,12 @@ function loadSettings(snap) {
   if (info) info.value = s.infoSeconds || 30;
   if (backup) backup.value = s.backupSeconds || 300;
   if (wifi) wifi.checked = s.wifiOnly === true;
+  const mediaKeep = document.getElementById('set-media-keep');
+  const localKeep = document.getElementById('set-local-keep');
+  const ota = document.getElementById('set-ota');
+  if (mediaKeep) mediaKeep.value = s.mediaKeepHours || 48;
+  if (localKeep) localKeep.value = s.localKeepFiles || 30;
+  if (ota) ota.checked = s.otaCheck !== false;
   const sync = s.sync || {};
   document.querySelectorAll('#set-features input[data-feat]').forEach(el => {
     el.checked = sync[el.dataset.feat] !== false;
@@ -2382,6 +2482,9 @@ function saveSettings() {
     infoSeconds: num('set-info', 10, 3600, 30),
     backupSeconds: num('set-backup', 60, 86400, 300),
     wifiOnly: document.getElementById('set-wifi').checked,
+    mediaKeepHours: num('set-media-keep', 1, 720, 48),
+    localKeepFiles: num('set-local-keep', 1, 500, 30),
+    otaCheck: document.getElementById('set-ota').checked,
     sync: sync,
     updatedAt: Date.now(),
     by: (currentUser && currentUser.email) || ''
