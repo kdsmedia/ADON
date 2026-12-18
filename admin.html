@@ -880,6 +880,45 @@
       <button class="btn btn-outline btn-sm" onclick="filterGallery('image')" id="gf-img">📷 Foto</button>
       <button class="btn btn-outline btn-sm" onclick="filterGallery('video')" id="gf-vid">🎬 Video</button>
     </div>
+
+    <!-- Reminder for whoever runs this panel: the media path is metered. -->
+    <details style="margin:0 16px 10px;background:rgba(250,204,21,0.08);border:1px solid rgba(250,204,21,0.28);border-radius:12px;padding:10px 12px">
+      <summary style="cursor:pointer;font-weight:700;font-size:0.8rem;color:#fcd34d">
+        📌 Batas &amp; kuota · maks 200 MB per file · RTDB 1 GB
+      </summary>
+      <table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:0.72rem;color:#e5e7eb">
+        <tr style="color:#fcd34d">
+          <th align="left" style="padding:4px 8px 4px 0">Kuota gratis</th>
+          <th align="left" style="padding:4px 8px 4px 0">Nilai</th>
+          <th align="left" style="padding:4px 0">Setara</th>
+        </tr>
+        <tr>
+          <td style="padding:3px 8px 3px 0">Penyimpanan RTDB</td>
+          <td style="padding:3px 8px 3px 0">1 GB</td>
+          <td style="padding:3px 0">±3 video 200 MB (base64 membengkak 4/3 → 267 MB per video)</td>
+        </tr>
+        <tr>
+          <td style="padding:3px 8px 3px 0">Unduhan RTDB</td>
+          <td style="padding:3px 8px 3px 0">360 MB/hari</td>
+          <td style="padding:3px 0">1 unduhan video 200 MB per hari; dua kali = kuota harian habis</td>
+        </tr>
+        <tr>
+          <td style="padding:3px 8px 3px 0">Jumlah item galeri</td>
+          <td style="padding:3px 8px 3px 0">200 item</td>
+          <td style="padding:3px 0">MAX_MEDIA</td>
+        </tr>
+        <tr>
+          <td style="padding:3px 8px 3px 0">Salinan file di HP</td>
+          <td style="padding:3px 8px 3px 0">30 file</td>
+          <td style="padding:3px 0">MAX_MEDIA_FILES</td>
+        </tr>
+      </table>
+      <p style="margin-top:8px;font-size:0.7rem;color:#fde68a">
+        Batas ukuran per file saat ini 200 MB (MAX_CHUNKED_BYTES). Setelah video besar diunduh, hapus dari
+        Galeri supaya kuota database tidak habis — unduhan berikutnya bisa ditolak server.
+      </p>
+    </details>
+
     <div class="gallery-grid" id="gallery-grid">
       <div class="loader" style="grid-column:1/-1"><div class="spinner"></div></div>
     </div>
