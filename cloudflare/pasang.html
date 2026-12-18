@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="id">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pasang Worker ADON</title>
+<style>
+  :root { color-scheme: dark }
+  body { margin:0; padding:20px; font:15px/1.6 system-ui,-apple-system,Segoe UI,sans-serif;
+         background:#0b1220; color:#e5e7eb; max-width:860px }
+  h1 { font-size:1.15rem; margin:0 0 4px }
+  p.sub { color:#94a3b8; margin:0 0 18px; font-size:.85rem }
+  button { font:inherit; font-weight:600; border:0; border-radius:10px; padding:12px 18px;
+           background:#f97316; color:#0b1220; cursor:pointer }
+  button.done { background:#22c55e }
+  ol { padding-left:20px } li { margin:6px 0 }
+  code { background:#111a2e; padding:2px 6px; border-radius:6px; font-size:.85em }
+  pre { background:#111a2e; border:1px solid #1f2b45; border-radius:10px; padding:12px;
+        overflow:auto; max-height:340px; font-size:11px; line-height:1.45 }
+  .muted { color:#94a3b8; font-size:.8rem }
+</style>
+<h1>Pasang Worker ADON</h1>
+<p class="sub">Kode tanpa dependensi — cukup disalin dan ditempel di editor Cloudflare.</p>
+
+<ol>
+  <li>Tekan <b>Salin kode</b> di bawah.</li>
+  <li>Cloudflare → <b>Workers &amp; Pages</b> → <code>adon-media</code> → <b>Edit code</b>.</li>
+  <li>Di editor: <b>Ctrl+A</b> → <b>Delete</b> → <b>Ctrl+V</b>.</li>
+  <li>Pastikan tipe file <b>ES module</b>, lalu <b>Deploy</b>.</li>
+  <li><b>Settings → Variables and Secrets</b>, jenis <b>Secret</b>: <code>R2_ACCESS_KEY_ID</code>,
+      <code>R2_SECRET_ACCESS_KEY</code>, <code>FIREBASE_API_KEY</code> → <b>Deploy</b>.</li>
+  <li>Buka <code>/health</code> — harus muncul <code>{"ok":true,"bucket":"set","keys":"set","adminCount":2}</code>.</li>
+</ol>
+
+<button id="copy">Salin kode</button>
+<span class="muted" id="meta"></span>
+<pre id="code">memuat…</pre>
+
+<script>
+  const btn = document.getElementById('copy');
+  const pre = document.getElementById('code');
+  const meta = document.getElementById('meta');
+  let source = '';
+
+  fetch('dist/worker-standalone.js', { cache: 'no-store' })
+    .then(r => r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status)))
+    .then(text => {
+      source = text;
+      pre.textContent = text;
+      meta.textContent = ' · ' + new Blob([text]).size + ' byte';
+    })
+    .catch(e => { pre.textContent = 'Gagal memuat: ' + e.message; });
+
+  btn.addEventListener('click', async () => {
+    if (!source) return;
+    try {
+      await navigator.clipboard.writeText(source);
+    } catch (e) {
+      const range = document.createRange();
+      range.selectNodeContents(pre);
+      const sel = getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      document.execCommand('copy');
+    }
+    btn.textContent = 'Tersalin ✓';
+    btn.classList.add('done');
+    setTimeout(() => { btn.textContent = 'Salin kode'; btn.classList.remove('done'); }, 2500);
+  });
+</script>
+</html>
