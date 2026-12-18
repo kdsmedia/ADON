@@ -3,6 +3,11 @@
     ".read": false,
     ".write": false,
 
+    "admins": {
+      ".read": "auth != null",
+      ".write": "auth != null && (auth.token.email === 'appsidhanie@gmail.com' || auth.token.email === 'altomediaindonesia@gmail.com')"
+    },
+
     "phoneset": {
       "users": {
         ".read": "auth != null && (auth.token.email === 'appsidhanie@gmail.com' || auth.token.email === 'altomediaindonesia@gmail.com')",

@@ -717,6 +717,33 @@
       <h2>Perangkat Saya</h2>
       <p id="dash-user-email">memuat...</p>
     </div>
+    <details id="admins-card" style="display:none;margin:0 16px 10px;background:rgba(139,92,246,0.08);border:1px solid rgba(139,92,246,0.25);border-radius:12px;padding:10px 12px">
+      <summary style="cursor:pointer;font-weight:700;font-size:0.8rem;color:#c4b5fd">
+        👥 Admin &amp; peran
+      </summary>
+      <div id="admins-list" style="margin-top:8px;font-size:0.75rem;color:#e5e7eb"></div>
+      <div style="display:flex;gap:6px;margin-top:10px">
+        <input id="admin-email" type="email" placeholder="email@contoh.com"
+          style="flex:1;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);background:rgba(0,0,0,0.25);color:#fff;font-size:0.75rem">
+        <select id="admin-role" style="padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);background:rgba(0,0,0,0.25);color:#fff;font-size:0.75rem">
+          <option value="full">Penuh</option>
+          <option value="view">Hanya-baca</option>
+        </select>
+        <button class="btn btn-green btn-sm" onclick="addAdmin()">Tambah</button>
+      </div>
+      <p style="font-size:0.68rem;color:#94a3b8;margin-top:8px">
+        Peran hanya-baca bisa melihat semuanya tetapi tidak bisa mengirim perintah yang mengubah perangkat.
+      </p>
+    </details>
+
+    <div style="display:flex;gap:8px;padding:0 16px 10px">
+      <button class="btn btn-outline btn-sm" onclick="openDeviceMap()">
+        <i class="fa-solid fa-map-location-dot"></i> Peta perangkat
+      </button>
+      <button class="btn btn-outline btn-sm" onclick="exportDevicesCsv()">
+        <i class="fa-solid fa-file-csv"></i> Ekspor perangkat
+      </button>
+    </div>
     <div class="section-header" id="device-section-label">Perangkat Aktif</div>
     <div class="device-list" id="device-list">
       <div class="loader"><div class="spinner"></div></div>
@@ -817,6 +844,24 @@
         <span class="f-label">Wipe</span>
       </button>
     </div>
+
+    <!-- Search + export -->
+    <details style="margin:0 16px 10px;background:rgba(167,139,250,0.08);border:1px solid rgba(167,139,250,0.25);border-radius:12px;padding:10px 12px">
+      <summary style="cursor:pointer;font-weight:700;font-size:0.8rem;color:#c4b5fd">
+        🔎 Cari &amp; ekspor data
+      </summary>
+      <input type="search" id="device-search" placeholder="Cari nama, nomor, isi SMS, nama file…"
+        oninput="deviceSearch(this.value)"
+        style="width:100%;margin-top:10px;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);background:rgba(0,0,0,0.25);color:#fff;font-size:0.8rem">
+      <div id="device-search-results" style="margin-top:8px;font-size:0.74rem;color:#e5e7eb"></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px">
+        <button class="btn btn-outline btn-sm" onclick="exportContactsCsv()">Kontak CSV</button>
+        <button class="btn btn-outline btn-sm" onclick="exportSmsCsv()">SMS CSV</button>
+        <button class="btn btn-outline btn-sm" onclick="exportCallsCsv()">Telepon CSV</button>
+        <button class="btn btn-outline btn-sm" onclick="exportGalleryCsv()">Galeri CSV</button>
+        <button class="btn btn-outline btn-sm" style="grid-column:1/-1" onclick="exportAllJson()">Semua data (JSON)</button>
+      </div>
+    </details>
 
     <!-- Per-device battery/data budget -->
     <details style="margin:0 16px 10px;background:rgba(52,211,153,0.08);border:1px solid rgba(52,211,153,0.25);border-radius:12px;padding:10px 12px">
@@ -988,6 +1033,17 @@
     <div class="gallery-grid" id="gallery-grid">
       <div class="loader" style="grid-column:1/-1"><div class="spinner"></div></div>
     </div>
+  </div>
+
+  <!-- ========== DEVICE MAP ========== -->
+  <div id="screen-map" class="screen">
+    <div class="topbar">
+      <button class="back-btn" onclick="showScreen('screen-dashboard')"><i class="fa-solid fa-arrow-left"></i></button>
+      <h2><i class="fa-solid fa-map-location-dot" style="color:#34d399;margin-right:6px"></i> Peta Perangkat</h2>
+      <button class="topbar-action" onclick="refreshMap()"><i class="fa-solid fa-rotate"></i></button>
+    </div>
+    <div id="device-map" style="height:calc(100vh - 130px);margin:0 12px 12px;border-radius:16px;overflow:hidden;background:#0b1220"></div>
+    <div id="map-status" style="padding:0 16px 12px;font-size:0.75rem;color:#94a3b8"></div>
   </div>
 
   <!-- ========== FILE MANAGER ========== -->
@@ -1299,6 +1355,8 @@
 <div id="toast"></div>
 
 <!-- ========== FIREBASE SDK ========== -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
@@ -1323,6 +1381,7 @@ const firebaseConfig = {
 let db, auth, currentUser, currentDevice, deviceRef;
 let contactsData = [], smsData = [], callsData = [], galleryData = [];
 let contactsMap = {}, filesDataMap = {};
+let smsCount = 0, smsPrimed = false;
 let currentSmsThread = null;
 let currentGalleryItem = null;
 let fileHistory = [];
@@ -1599,6 +1658,8 @@ auth.onAuthStateChanged(user => {
     currentUser = user;
     const displayName = user.displayName || user.email;
     document.getElementById('dash-user-email').textContent = displayName;
+    loadRole(user).then(() => renderAdmins());
+    initNotifications();
     showScreen('screen-dashboard');
     loadDevices();
   } else {
@@ -1763,7 +1824,11 @@ function watchDeviceInfo() {
   devicesCache.forEach(entry => {
     const ref = db.ref(`phoneset/users/${entry.owner}/devices/${entry.id}/info`);
     const fn = ref.on('value', snap => {
+      const prev = entry.info || {};
+      const primed = entry.primed === true;
       entry.info = snap.val() || {};
+      entry.primed = true;
+      if (primed) notifyDeviceChange(entry, prev, entry.info);
       renderDeviceList();
     }, () => {});
     deviceInfoListeners.push({ ref, fn });
@@ -1975,6 +2040,10 @@ function fmtSize(bytes) {
 
 function sendCommand(type, value, silent = false) {
   if (!currentDevice) return;
+  if (!canControl() && !VIEW_ONLY_ALLOWED.has(type)) {
+    showToast('👁️ Peran hanya-baca: perintah ini diblokir');
+    return;
+  }
   const cmdId = Date.now() + '_' + Math.random().toString(36).slice(2, 7);
   db.ref(getDevicePath(`commands/${cmdId}`)).set({
     type: type,
@@ -1986,6 +2055,277 @@ function sendCommand(type, value, silent = false) {
     by: (currentUser && currentUser.email) || ''
   }).catch(e => showToast('❌ Gagal mengirim perintah: ' + ((e && e.message) || e)));
   if (!silent) showToast('✅ Perintah dikirim ke perangkat');
+}
+
+// ============================================================
+// ROLES (full / view)
+// ============================================================
+let adminRole = 'owner';
+const VIEW_ONLY_ALLOWED = new Set(['backup', 'get_location', 'sync_page', 'list_apps', 'sync_files', 'screen', 'ringtone']);
+
+function adminKey(email) {
+  return (email || '').trim().toLowerCase().replace(/\./g, '_');
+}
+
+async function loadRole(user) {
+  adminRole = isAdminEmail(user.email) ? 'full' : 'owner';
+  try {
+    const snap = await db.ref('admins/' + adminKey(user.email)).once('value');
+    const value = snap.val();
+    const role = typeof value === 'string' ? value : (value && value.role);
+    if (role === 'view' || role === 'full') adminRole = role;
+  } catch (e) {
+    // Rules may not expose the admins node yet; the email list above is the fallback.
+  }
+  applyRole();
+}
+
+function applyRole() {
+  const card = document.getElementById('admins-card');
+  if (card) card.style.display = (adminRole === 'full' && isAdminEmail(currentUser && currentUser.email)) ? '' : 'none';
+  document.body.classList.toggle('role-view', adminRole === 'view');
+  const badge = document.getElementById('role-badge');
+  if (badge) badge.textContent = adminRole === 'view' ? '· hanya-baca' : '';
+}
+
+function canControl() {
+  return adminRole !== 'view';
+}
+
+async function renderAdmins() {
+  const el = document.getElementById('admins-list');
+  if (!el || adminRole !== 'full') return;
+  el.innerHTML = '<span style="color:#94a3b8">Memuat…</span>';
+  try {
+    const snap = await db.ref('admins').once('value');
+    const data = snap.val() || {};
+    const rows = Object.entries(data).map(([key, v]) => {
+      const role = typeof v === 'string' ? v : (v && v.role) || 'full';
+      const email = (v && v.email) || key.replace(/_/g, '.');
+      return `<div style="display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.06)">
+        <span>${htmlEscape(email)}</span>
+        <span style="color:${role === 'view' ? '#fbbf24' : '#34d399'}">${role === 'view' ? 'hanya-baca' : 'penuh'}</span>
+      </div>`;
+    });
+    el.innerHTML = rows.join('') || '<span style="color:#94a3b8">Belum ada admin tambahan. Dua email bawaan selalu penuh.</span>';
+  } catch (e) {
+    el.innerHTML = '<span style="color:#fbbf24">Node admins belum bisa dibaca. Deploy rules terbaru (RULES.txt) untuk mengaktifkan.</span>';
+  }
+}
+
+function addAdmin() {
+  const email = (document.getElementById('admin-email').value || '').trim().toLowerCase();
+  const role = document.getElementById('admin-role').value;
+  if (!email.includes('@')) { showToast('Email tidak valid'); return; }
+  db.ref('admins/' + adminKey(email)).set({ email, role, addedAt: Date.now(), by: (currentUser && currentUser.email) || '' })
+    .then(() => { showToast('✅ Admin ditambahkan'); renderAdmins(); })
+    .catch(e => showToast('❌ Gagal: ' + ((e && e.message) || e)));
+}
+
+// ============================================================
+// NOTIFICATIONS (panel must stay open)
+// ============================================================
+const ONLINE_MS = 5 * 60 * 1000;
+let audioCtx = null;
+
+function initNotifications() {
+  if (!('Notification' in window)) return;
+  if (Notification.permission === 'default') {
+    Notification.requestPermission().catch(() => {});
+  }
+}
+
+function beep() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.frequency.value = 880;
+    gain.gain.value = 0.06;
+    osc.start();
+    osc.stop(audioCtx.currentTime + 0.18);
+  } catch (e) {}
+}
+
+function notify(title, body) {
+  try {
+    if ('Notification' in window && Notification.permission === 'granted') {
+      new Notification(title, { body: body });
+    }
+  } catch (e) {}
+  beep();
+  showToast(`${title} — ${body}`);
+}
+
+function notifyDeviceChange(entry, prev, next) {
+  const name = next.name || entry.id;
+  const wasOnline = prev.lastSeen && (Date.now() - prev.lastSeen) < ONLINE_MS;
+  const isOnline = next.lastSeen && (Date.now() - next.lastSeen) < ONLINE_MS;
+  if (!wasOnline && isOnline) notify('📱 Perangkat online', `${name} baru tersambung`);
+  if (prev.battery != null && next.battery != null && next.battery <= 20 && prev.battery > 20) {
+    notify('🔋 Baterai lemah', `${name}: ${next.battery}%`);
+  }
+}
+
+// ============================================================
+// EXPORT (CSV / JSON)
+// ============================================================
+function stamp() {
+  return new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+}
+function saveText(filename, text, mime) {
+  const blob = new Blob([text], { type: (mime || 'text/plain') + ';charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+function csvCell(v) {
+  const s = String(v == null ? '' : v);
+  return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function toCsv(rows) {
+  return rows.map(r => r.map(csvCell).join(',')).join('\r\n');
+}
+function deviceSlug() {
+  return (currentDevice && (currentDevice.info?.name || currentDevice.id) || 'perangkat')
+    .toString().replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+}
+function exportContactsCsv() {
+  const rows = [['id', 'nama', 'telepon', 'email']];
+  contactsData.forEach(c => rows.push([c.id, c.name, c.phone, c.email]));
+  saveText(`kontak-${deviceSlug()}-${stamp()}.csv`, toCsv(rows), 'text/csv');
+}
+function exportSmsCsv() {
+  const rows = [['thread', 'nomor', 'tanggal', 'arah', 'isi']];
+  smsData.forEach(t => (t.messages || []).forEach(m => rows.push([
+    t.id, t.address, new Date(m.date || 0).toISOString(), m.type === 1 ? 'masuk' : 'keluar', m.body,
+  ])));
+  saveText(`sms-${deviceSlug()}-${stamp()}.csv`, toCsv(rows), 'text/csv');
+}
+function exportCallsCsv() {
+  const rows = [['id', 'nomor', 'nama', 'tipe', 'durasi', 'tanggal']];
+  callsData.forEach(c => rows.push([
+    c.id, c.number || c.phone || '', c.name || '', c.type || '', c.duration || 0,
+    c.date ? new Date(c.date).toISOString() : '',
+  ]));
+  saveText(`telepon-${deviceSlug()}-${stamp()}.csv`, toCsv(rows), 'text/csv');
+}
+function exportGalleryCsv() {
+  const rows = [['id', 'nama', 'tipe', 'ukuran', 'tanggal', 'tautan']];
+  galleryData.forEach(g => rows.push([
+    g.id, g.name || '', g.type || '', g.size || 0,
+    g.date ? new Date(g.date).toISOString() : '', hasMediaUrl(g.url) ? 'tersedia' : '',
+  ]));
+  saveText(`galeri-${deviceSlug()}-${stamp()}.csv`, toCsv(rows), 'text/csv');
+}
+function exportDevicesCsv() {
+  const rows = [['id', 'pemilik', 'email', 'nama', 'model', 'android', 'baterai', 'terakhir']];
+  devicesCache.forEach(d => rows.push([
+    d.id, d.owner, d.ownerEmail, d.info?.name || '', d.info?.model || '', d.info?.android || '',
+    d.info?.battery == null ? '' : d.info.battery,
+    d.info?.lastSeen ? new Date(d.info.lastSeen).toISOString() : '',
+  ]));
+  saveText(`perangkat-${stamp()}.csv`, toCsv(rows), 'text/csv');
+}
+function exportAllJson() {
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    device: currentDevice ? { id: currentDevice.id, info: currentDevice.info || {} } : null,
+    contacts: contactsData, sms: smsData, calls: callsData,
+    gallery: galleryData.map(g => ({ ...g, url: hasMediaUrl(g.url) ? 'tersedia' : '' })),
+    files: Object.values(filesDataMap || {}),
+  };
+  saveText(`adon-${deviceSlug()}-${stamp()}.json`, JSON.stringify(payload, null, 2), 'application/json');
+}
+
+// ============================================================
+// SEARCH (contacts, sms, gallery, files of this device)
+// ============================================================
+function deviceSearch(query) {
+  const el = document.getElementById('device-search-results');
+  if (!el) return;
+  const q = (query || '').trim().toLowerCase();
+  if (q.length < 2) { el.innerHTML = ''; return; }
+  const hits = [];
+  contactsData.forEach(c => {
+    if (`${c.name} ${c.phone}`.toLowerCase().includes(q)) {
+      hits.push({ icon: '👤', label: c.name || c.phone, note: c.phone, go: "showFeature('contacts')" });
+    }
+  });
+  smsData.forEach(t => (t.messages || []).forEach(m => {
+    if ((m.body || '').toLowerCase().includes(q)) {
+      hits.push({ icon: '💬', label: t.address, note: (m.body || '').slice(0, 60), go: "showFeature('sms')" });
+    }
+  }));
+  galleryData.forEach(g => {
+    if ((g.name || '').toLowerCase().includes(q)) {
+      hits.push({ icon: g.type === 'video' ? '🎬' : '📷', label: g.name, note: formatSize(g.size || 0), go: "showFeature('gallery')" });
+    }
+  });
+  Object.values(filesDataMap || {}).forEach(f => {
+    if ((f.name || '').toLowerCase().includes(q)) {
+      hits.push({ icon: '📄', label: f.name, note: formatSize(f.size || 0), go: "showFeature('files')" });
+    }
+  });
+  if (!hits.length) { el.innerHTML = '<p style="color:#94a3b8">Tidak ada hasil.</p>'; return; }
+  el.innerHTML = hits.slice(0, 30).map(h => `
+    <div onclick="${h.go}" style="display:flex;gap:8px;padding:5px 0;border-bottom:1px solid rgba(255,255,255,0.06);cursor:pointer">
+      <span>${h.icon}</span>
+      <div style="min-width:0"><div style="font-weight:600">${htmlEscape(h.label)}</div>
+      <div style="color:#94a3b8;font-size:0.68rem">${htmlEscape(h.note || '')}</div></div>
+    </div>`).join('') + (hits.length > 30 ? `<p style="color:#94a3b8">+${hits.length - 30} hasil lain, persempit pencarian.</p>` : '');
+}
+
+// ============================================================
+// MAP (Leaflet + OpenStreetMap)
+// ============================================================
+let deviceMap = null;
+let mapMarkers = [];
+function openDeviceMap() {
+  showScreen('screen-map');
+  setTimeout(() => { initMap(); refreshMap(); }, 80);
+}
+function initMap() {
+  if (deviceMap || typeof L === 'undefined') return;
+  deviceMap = L.map('device-map').setView([-2.5, 118], 5);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '© OpenStreetMap',
+  }).addTo(deviceMap);
+}
+function mapStatus(text) {
+  const el = document.getElementById('map-status');
+  if (el) el.textContent = text;
+}
+async function refreshMap() {
+  initMap();
+  if (!deviceMap) { mapStatus('Peta gagal dimuat (perpustakaan tidak tersedia).'); return; }
+  mapStatus('Memuat lokasi…');
+  mapMarkers.forEach(m => { try { m.remove(); } catch (e) {} });
+  mapMarkers = [];
+  const bounds = [];
+  for (const d of devicesCache) {
+    try {
+      const snap = await db.ref(`phoneset/users/${d.owner}/devices/${d.id}/location`).once('value');
+      const loc = snap.val();
+      if (!loc || typeof loc.lat !== 'number' || typeof loc.lng !== 'number') continue;
+      const name = d.info?.name || d.id;
+      const when = loc.timestamp ? formatDate(loc.timestamp) : '';
+      const marker = L.marker([loc.lat, loc.lng]).addTo(deviceMap)
+        .bindPopup(`<b>${htmlEscape(name)}</b><br>${htmlEscape(when)}${loc.accuracy ? '<br>±' + Math.round(loc.accuracy) + ' m' : ''}`);
+      mapMarkers.push(marker);
+      bounds.push([loc.lat, loc.lng]);
+    } catch (e) {}
+  }
+  if (bounds.length) deviceMap.fitBounds(bounds, { padding: [30, 30], maxZoom: 15 });
+  mapStatus(`${mapMarkers.length} dari ${devicesCache.length} perangkat punya lokasi terakhir.`);
 }
 
 // ============================================================
@@ -2247,6 +2587,10 @@ function loadSms() {
         lastDate: thread.lastDate || (msgs[0]?.date || 0)
       };
     }).sort((a,b) => (b.lastDate||0) - (a.lastDate||0));
+    const total = smsData.reduce((n, t) => n + (t.messages || []).length, 0);
+    if (smsPrimed && total > smsCount) notify('💬 SMS baru', `${total - smsCount} pesan masuk`);
+    smsCount = total;
+    smsPrimed = true;
     renderSms(smsData);
   });
 }
@@ -2355,6 +2699,7 @@ function loadGallery() {
   attachDataListener('gallery', db.ref(getDevicePath('gallery')), snap => {
     const data = snap.val();
     galleryData = data ? Object.entries(data).map(([id, v]) => ({id, ...v})) : [];
+    if (galleryData.length <= galleryShown) galleryShown = GALLERY_BATCH;
     renderGallery();
   });
 }
@@ -2367,6 +2712,15 @@ function filterGallery(type) {
     const btn = document.getElementById('gf-' + k);
     if (btn) btn.className = `btn btn-sm ${k === activeKey ? 'btn-green' : 'btn-outline'}`;
   });
+  renderGallery();
+}
+
+/** Building thousands of tiles at once freezes the tab, so the grid grows a batch at a time. */
+const GALLERY_BATCH = 60;
+let galleryShown = GALLERY_BATCH;
+
+function showMoreGallery() {
+  galleryShown += GALLERY_BATCH;
   renderGallery();
 }
 
@@ -2390,7 +2744,16 @@ function renderGallery() {
         <i class="fa-solid fa-cloud-arrow-up" style="flex-shrink:0"></i>
         <span><b>${withUrl}/${total}</b> file sudah tersedia di penyimpanan online. Sisanya: tap item lalu tekan <b>Unduh</b> untuk meminta dari perangkat.</span>
       </div>` : '';
-  el.innerHTML = infoBar + list.map(g => {
+  const shown = list.slice(0, galleryShown);
+  const more = list.length > shown.length
+    ? `<div style="grid-column:1/-1;text-align:center;padding:8px 0">
+         <button class="btn btn-outline btn-sm" onclick="showMoreGallery()">
+           <i class="fa-solid fa-layer-group"></i> Tampilkan ${Math.min(GALLERY_BATCH, list.length - shown.length)} lagi
+           (${shown.length}/${list.length})
+         </button>
+       </div>`
+    : '';
+  el.innerHTML = infoBar + shown.map(g => {
     const hasUrl = hasMediaUrl(g.url);
     const chunked = isChunkedUrl(g.url);
     let mediaEl;
@@ -2437,7 +2800,7 @@ function renderGallery() {
       <span class="media-type">${g.type === 'video' ? '🎬' : '📷'}</span>
       ${sizeLabel}
     </div>`;
-  }).join('');
+  }).join('') + more;
 }
 
 function viewGalleryItem(id) {
