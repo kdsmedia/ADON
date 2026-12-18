@@ -8,11 +8,14 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
+import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
@@ -70,6 +73,15 @@ class CaptureService : Service() {
     /** Average capture->encoded latency (ms) of recent frames. */
     @Volatile var encMs = 0f
         private set
+    /** Frames handed to the viewers since the stream started. */
+    @Volatile var framesSent = 0L
+        private set
+    /** True when the encoder produced nothing and the direct projection grabber took over. */
+    @Volatile var jpegMode = false
+        private set
+
+    private var reader: ImageReader? = null
+    private var lastJpegAt = 0L
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) {}
@@ -95,7 +107,7 @@ class CaptureService : Service() {
         projection = p
         instance = this
         (getSystemService(DISPLAY_SERVICE) as DisplayManager).registerDisplayListener(displayListener, h)
-        RemoteService.instance?.onCaptureChanged()
+        RemoteService.instance?.onCaptureChanged() ?: SyncService.instance?.updateCapture()
         return START_NOT_STICKY
     }
 
@@ -163,6 +175,8 @@ class CaptureService : Service() {
     }
 
     private fun release() {
+        reader?.close(); reader = null
+        jpegMode = false
         display?.release(); display = null
         try { codec?.stop() } catch (_: Exception) {}
         codec?.release(); codec = null
@@ -172,6 +186,15 @@ class CaptureService : Service() {
     }
 
     private fun reconfigure() {
+        try {
+            reconfigureInner()
+        } catch (e: Exception) {
+            RemoteService.instance?.notifyAll("err", "Siaran layar gagal: ${e.message}")
+            startJpegFallback("encoder gagal: ${e.message}")
+        }
+    }
+
+    private fun reconfigureInner() {
         val p = projection ?: return
         if (wantW <= 0) { release(); return }
         val sz = DeviceInfo.screenSize(this)
@@ -197,6 +220,7 @@ class CaptureService : Service() {
         }
         codec = c
         curKey = key
+        framesSent = 0
         val s = c.createInputSurface()
         surface = s
         c.start()
@@ -204,6 +228,80 @@ class CaptureService : Service() {
             "ADON", tw, th, resources.displayMetrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, s, null, h
         )
+        // Some devices accept the encoder and then never emit a frame. If nothing arrives shortly,
+        // grab the projection surface directly so the panel still sees the screen.
+        h.postDelayed({
+            if (wantW > 0 && framesSent == 0L && !jpegMode) startJpegFallback("encoder diam")
+        }, 3000)
+    }
+
+    /**
+     * Reads the projection surface straight into JPEG frames and writes them to the database.
+     * No encoder, no relay, no accessibility service: only the projection consent is needed.
+     */
+    fun startJpegFallback(reason: String) {
+        if (jpegMode) return
+        val p = projection ?: return
+        jpegMode = true
+        try {
+            display?.release(); display = null
+            try { codec?.stop() } catch (_: Exception) {}
+            codec?.release(); codec = null
+            surface?.release(); surface = null
+            val sz = DeviceInfo.screenSize(this)
+            val tw = (minOf(if (wantW > 0) wantW else 720, sz.x) / 8 * 8).coerceAtLeast(160)
+            val th = (sz.y.toLong() * tw / sz.x).toInt() / 8 * 8
+            val r = ImageReader.newInstance(tw, th, PixelFormat.RGBA_8888, 2)
+            r.setOnImageAvailableListener({ ir ->
+                val img = try { ir.acquireLatestImage() } catch (e: Exception) { null }
+                if (img != null) {
+                    try { publishJpeg(img) } catch (_: Exception) {} finally { img.close() }
+                }
+            }, h)
+            display = p.createVirtualDisplay(
+                "ADON", tw, th, resources.displayMetrics.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, r.surface, null, h
+            )
+            reader = r
+            RemoteService.instance?.notifyAll("ok", "Mode gambar langsung aktif ($reason)")
+        } catch (e: Exception) {
+            jpegMode = false
+            RemoteService.instance?.notifyAll("err", "Gambar langsung gagal: ${e.message}")
+        }
+    }
+
+    private fun publishJpeg(img: android.media.Image) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastJpegAt < 700) return
+        lastJpegAt = now
+        val plane = img.planes[0]
+        val w = img.width
+        val hgt = img.height
+        val rowBytes = w * plane.pixelStride
+        val data = ByteArray(rowBytes * hgt)
+        val buf = plane.buffer
+        if (plane.rowStride == rowBytes) {
+            buf.rewind(); buf.get(data)
+        } else {
+            val row = ByteArray(plane.rowStride)
+            for (y in 0 until hgt) {
+                buf.position(y * plane.rowStride)
+                val n = minOf(plane.rowStride, buf.remaining())
+                buf.get(row, 0, n)
+                System.arraycopy(row, 0, data, y * rowBytes, rowBytes)
+            }
+        }
+        val full = Bitmap.createBitmap(w, hgt, Bitmap.Config.ARGB_8888)
+        full.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(data))
+        val tw = 480
+        val scaled = if (w > tw) Bitmap.createScaledBitmap(full, tw, hgt * tw / w, true) else full
+        val out = java.io.ByteArrayOutputStream(48 * 1024)
+        scaled.compress(Bitmap.CompressFormat.JPEG, 45, out)
+        if (scaled !== full) scaled.recycle()
+        full.recycle()
+        val b64 = android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+        Bridge.publishMirrorFrame("data:image/jpeg;base64,$b64")
+        framesSent++
     }
 
     private fun createEncoder(w: Int, hh: Int): MediaCodec {
@@ -249,6 +347,7 @@ class CaptureService : Service() {
                             val msg = ByteArray(2 + info.size)
                             msg[0] = MSG_FRAME.toByte(); msg[1] = if (key) 1 else 0
                             buf.get(msg, 2, info.size)
+                            framesSent++
                             sink()?.broadcastVideo(msg, key)
                         }
                     }

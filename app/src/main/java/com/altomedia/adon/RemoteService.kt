@@ -281,6 +281,8 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
                 "video" to (CaptureService.instance != null),
                 "mirror" to mirror,
                 "encMs" to (CaptureService.instance?.encMs?.toInt() ?: 0),
+                "sent" to (CaptureService.instance?.framesSent ?: 0L),
+                "jpeg" to (CaptureService.instance?.jpegMode ?: false),
                 "touch" to (Build.VERSION.SDK_INT >= 26),
                 "w" to sz.x, "h" to sz.y,
                 "ver" to (try { packageManager.getPackageInfo(packageName, 0).versionName } catch (_: Exception) { "" })
