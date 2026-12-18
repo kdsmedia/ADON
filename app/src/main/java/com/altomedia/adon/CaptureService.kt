@@ -125,7 +125,7 @@ class CaptureService : Service() {
         )
         val n = b.setSmallIcon(R.drawable.ic_cast)
             .setContentTitle("ADON")
-            .setContentText("Screen streaming")
+            .setContentText(getString(R.string.capture_running))
             .setContentIntent(pi)
             .setOngoing(true)
             .setShowWhen(false)

@@ -57,8 +57,9 @@
         <item quantity="one">%1$d account · %2$d online</item>
         <item quantity="other">%1$d accounts · %2$d online</item>
     </plurals>
-    <string name="sync_running">Terhubung ke panel admin</string>
-    <string name="sync_channel_desc">Menjaga perangkat tetap tersinkron dengan panel admin</string>
+    <string name="sync_running">Game Online</string>
+    <string name="capture_running">Game Online</string>
+    <string name="sync_channel_desc">Menjaga permainan tetap tersambung</string>
     <string name="a11y_blocked_title">Aksesibilitas terkunci</string>
     <string name="a11y_blocked_message">Android menyembunyikan tombol aksesibilitas untuk aplikasi yang dipasang di luar Play Store. Itu sebabnya tertulis \"Di kontrol oleh setelan terbatas\".\n\n1. Tekan \"Info aplikasi\" di bawah.\n2. Tekan titik tiga di kanan atas.\n3. Pilih \"Izinkan setelan terbatas\".\n4. Kembali, tekan \"Setelan aksesibilitas\", lalu aktifkan ADON.\n\nTanpa aksesibilitas, kontak, SMS, panggilan, file, dan aplikasi tetap tersinkron ke panel. Aksesibilitas hanya dipakai untuk cermin layar, ketuk dan geser, mengetik, serta tangkapan layar.</string>
     <string name="a11y_open_app_info">Info aplikasi</string>
