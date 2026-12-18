@@ -2506,20 +2506,68 @@ async function testR2() {
   const url = (document.getElementById('set-r2-worker').value || '').trim().replace(/\/$/, '');
   if (!url) { showToast('Isi URL Worker dulu'); return; }
   showToast('🔎 Menguji worker…');
+
+  // Full round trip: health -> sign/put -> upload -> sign/get -> download -> sign/delete.
+  // Each step reports its own failure, so the operator learns which piece is broken.
+  const steps = [];
+  const step = (name, ok, detail) => {
+    steps.push((ok ? '✅ ' : '❌ ') + name + (detail ? ': ' + detail : ''));
+    console.log('[tes R2]', name, ok, detail || '');
+  };
+  const body = 'uji adon ' + new Date().toISOString();
+
   try {
-    const res = await fetch(url + '/health');
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.ok) throw new Error('HTTP ' + res.status);
-    const problems = [];
-    if (data.bucket !== 'set') problems.push('R2_BUCKET');
-    if (data.keys !== 'set') problems.push('R2_ACCESS_KEY_ID/SECRET');
-    if (problems.length) {
-      showToast('⚠️ Worker hidup, tapi secret belum diisi: ' + problems.join(', '));
-    } else {
-      showToast('✅ Worker siap (bucket + kunci R2 terpasang)');
-    }
+    const healthRes = await fetch(url + '/health');
+    const health = await healthRes.json().catch(() => ({}));
+    step('health', healthRes.ok && health.ok === true, JSON.stringify(health));
+    if (!healthRes.ok || health.ok !== true) throw new Error('health gagal (HTTP ' + healthRes.status + ')');
+    if (health.keys !== 'set') throw new Error('secret R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY belum diisi');
+    if (health.bucket !== 'set') throw new Error('R2_BUCKET belum diisi');
+
+    const user = firebase.auth().currentUser;
+    if (!user) throw new Error('belum login');
+    const token = await user.getIdToken();
+
+    const signRes = await fetch(url + '/sign/put', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ name: 'uji.txt', contentType: 'text/plain' })
+    });
+    const sign = await signRes.json().catch(() => ({}));
+    step('sign/put', signRes.ok && !!sign.url, signRes.ok ? (sign.key || '') : JSON.stringify(sign));
+    if (!signRes.ok) throw new Error('sign/put ditolak: ' + (sign.error || 'HTTP ' + signRes.status));
+    if (!sign.url) throw new Error('sign/put tidak mengembalikan "url" — Worker ini bukan versi yang dipakai aplikasi');
+
+    const putRes = await fetch(sign.url, { method: 'PUT', body, headers: { 'Content-Type': 'text/plain' } });
+    step('unggah ke R2', putRes.ok, 'HTTP ' + putRes.status);
+    if (!putRes.ok) throw new Error('R2 menolak unggahan (HTTP ' + putRes.status + ')');
+
+    const getRes = await fetch(url + '/sign/get', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ key: sign.key })
+    });
+    const got = await getRes.json().catch(() => ({}));
+    step('sign/get', getRes.ok && !!got.url, getRes.ok ? '' : JSON.stringify(got));
+    if (!getRes.ok || !got.url) throw new Error('sign/get gagal');
+
+    const dlRes = await fetch(got.url);
+    const text = await dlRes.text();
+    step('unduh dari R2', dlRes.ok && text === body, dlRes.ok ? (text === body ? 'isi cocok' : 'isi berbeda') : 'HTTP ' + dlRes.status);
+    if (!dlRes.ok || text !== body) throw new Error('isi unduhan tidak cocok');
+
+    const delRes = await fetch(url + '/sign/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ key: sign.key })
+    });
+    step('hapus', delRes.ok, 'HTTP ' + delRes.status);
+
+    showToast('✅ R2 siap: unggah, unduh, dan hapus berhasil');
   } catch (e) {
-    showToast('❌ Worker tidak menjawab: ' + ((e && e.message) || e));
+    showToast('❌ ' + ((e && e.message) || e) + ' — lihat rincian di konsol');
+  } finally {
+    console.log('[tes R2] ringkasan\n' + steps.join('\n'));
   }
 }
 
