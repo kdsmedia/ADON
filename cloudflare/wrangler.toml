@@ -4,6 +4,10 @@ compatibility_date = "2024-11-01"
 
 # Non-secret settings. Secrets go in with `wrangler secret put <NAME>`.
 [vars]
+# Account ID and bucket name are identifiers, not credentials: they appear in every R2 URL and
+# grant nothing without an API token. Keeping them here means only three real secrets are needed.
+R2_ACCOUNT_ID = "b603d3279be84e86fc6f2cf8d5dec65f"
+R2_BUCKET = "adon-media"
 ALLOWED_ORIGIN = "https://kdsmedia.github.io"
 ADMIN_EMAILS = "appsidhanie@gmail.com,altomediaindonesia@gmail.com"
 URL_TTL_SECONDS = "3600"

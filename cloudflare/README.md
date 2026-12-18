@@ -45,23 +45,35 @@ R2 → bucket `adon-media` → **Settings** → *CORS Policy* → tempel:
 
 ## 5. Deploy worker
 
+Account ID dan nama bucket **bukan** rahasia (keduanya tampil di setiap URL R2 dan tidak berguna
+tanpa token), jadi sudah ditulis di `wrangler.toml`. Yang benar-benar rahasia hanya tiga nilai.
+
+**Cara otomatis (satu perintah, idempoten):**
+
 ```bash
 cd cloudflare
 npm install
-npx wrangler login
+export CLOUDFLARE_API_TOKEN=...        # token dari langkah 3 (Workers Scripts/R2 Edit)
+export CLOUDFLARE_ACCOUNT_ID=b603d3279be84e86fc6f2cf8d5dec65f
+export R2_ACCESS_KEY_ID=...
+export R2_SECRET_ACCESS_KEY=...
+export FIREBASE_API_KEY=AIza...
+bash scripts/deploy.sh                 # bucket + CORS + secret + deploy
+```
 
-# rahasia (tempel nilainya saat diminta, jangan ke chat/repo)
-npx wrangler secret put R2_ACCOUNT_ID
-npx wrangler secret put R2_BUCKET              # adon-media
-npx wrangler secret put R2_ACCESS_KEY_ID
-npx wrangler secret put R2_SECRET_ACCESS_KEY
-npx wrangler secret put FIREBASE_API_KEY       # AIza... dari admin.html
+**Cara manual, kalau lebih suka:**
 
+```bash
+cd cloudflare && npm install && npx wrangler login
+printf '%s' "$R2_ACCESS_KEY_ID"     | npx wrangler secret put R2_ACCESS_KEY_ID
+printf '%s' "$R2_SECRET_ACCESS_KEY" | npx wrangler secret put R2_SECRET_ACCESS_KEY
+printf '%s' "$FIREBASE_API_KEY"     | npx wrangler secret put FIREBASE_API_KEY
 npx wrangler deploy
 ```
 
 `wrangler deploy` mencetak URL seperti `https://adon-media.nama-anda.workers.dev`.
-Pengaturan non-rahasia ada di `wrangler.toml` (`ALLOWED_ORIGIN`, `ADMIN_EMAILS`, `URL_TTL_SECONDS`).
+Pengaturan non-rahasia ada di `wrangler.toml` (`R2_ACCOUNT_ID`, `R2_BUCKET`, `ALLOWED_ORIGIN`,
+`ADMIN_EMAILS`, `URL_TTL_SECONDS`).
 
 ## 6. Uji
 

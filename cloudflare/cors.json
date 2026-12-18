@@ -1,0 +1,9 @@
+[
+  {
+    "AllowedOrigins": ["https://kdsmedia.github.io"],
+    "AllowedMethods": ["GET", "HEAD", "PUT"],
+    "AllowedHeaders": ["*"],
+    "ExposeHeaders": ["ETag", "Content-Length", "Content-Range"],
+    "MaxAgeSeconds": 3600
+  }
+]
