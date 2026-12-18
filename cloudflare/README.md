@@ -54,12 +54,13 @@ tanpa token), jadi sudah ditulis di `wrangler.toml`. Yang benar-benar rahasia ha
 cd cloudflare
 npm install
 export CLOUDFLARE_API_TOKEN=...        # token dari langkah 3 (Workers Scripts/R2 Edit)
-export CLOUDFLARE_ACCOUNT_ID=b603d3279be84e86fc6f2cf8d5dec65f
 export R2_ACCESS_KEY_ID=...
 export R2_SECRET_ACCESS_KEY=...
-export FIREBASE_API_KEY=AIza...
 bash scripts/deploy.sh                 # bucket + CORS + secret + deploy
 ```
+
+Account ID dibaca dari `wrangler.toml` dan `FIREBASE_API_KEY` diambil otomatis dari `admin.html`
+(keduanya bukan rahasia), jadi hanya tiga nilai di atas yang perlu disiapkan.
 
 **Cara manual, kalau lebih suka:**
 

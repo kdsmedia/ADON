@@ -6,15 +6,20 @@
 set -uo pipefail
 
 : "${CLOUDFLARE_API_TOKEN:?CLOUDFLARE_API_TOKEN belum ada}"
-: "${CLOUDFLARE_ACCOUNT_ID:?CLOUDFLARE_ACCOUNT_ID belum ada}"
 
 cd "$(dirname "$0")/.."
 BUCKET=$(grep -oP 'R2_BUCKET\s*=\s*"\K[^"]+' wrangler.toml)
 BUCKET=${BUCKET:-adon-media}
+# Account ID and the Firebase web API key are not secrets: both already live in the repo.
+ACCOUNT_ID=${CLOUDFLARE_ACCOUNT_ID:-$(grep -oP 'R2_ACCOUNT_ID\s*=\s*"\K[^"]+' wrangler.toml)}
+FIREBASE_API_KEY=${FIREBASE_API_KEY:-$(grep -oP 'apiKey:\s*"\K[^"]+' ../admin.html | head -1)}
+[ -n "$ACCOUNT_ID" ] || { echo "CLOUDFLARE_ACCOUNT_ID tidak ketemu"; exit 1; }
+[ -n "$FIREBASE_API_KEY" ] || { echo "FIREBASE_API_KEY tidak ketemu"; exit 1; }
+CLOUDFLARE_ACCOUNT_ID=$ACCOUNT_ID
+echo "== akun: $ACCOUNT_ID · bucket: $BUCKET"
 API=https://api.cloudflare.com/client/v4
 AUTH=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN")
 
-echo "== bucket: $BUCKET"
 curl -s -o /tmp/adon-r2-bucket.json -w '   buat bucket  -> HTTP %{http_code}\n' \
   -X PUT "${AUTH[@]}" "$API/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/$BUCKET"
 python3 - <<'PY'
