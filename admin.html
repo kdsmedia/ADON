@@ -3573,7 +3573,7 @@ async function uploadAndInstallApk() {
 async function downloadMedia(url, filename) {
   try {
     if (await saveChunksToDisk(url, filename)) { showToast('✅ File tersimpan'); return; }
-    const resolved = await resolveMediaUrl(url);
+    const resolved = await resolveMediaUrl(url, null, { download: true });
     if (await saveUrlToDisk(resolved, filename)) { showToast('✅ File tersimpan'); return; }
     downloadViaProxy(resolved, filename);
   } catch (e) {
@@ -3623,6 +3623,19 @@ async function downloadViaProxy(url, filename) {
     showToast('⚠️ Tautan IP tidak dipakai. Tekan Unduh lagi untuk meminta ulang dari perangkat.');
     return;
   }
+  // A signed R2 download already carries Content-Disposition: attachment, so the browser can
+  // fetch it itself. Copying a 1 GB clip into a Blob first is what froze the tab.
+  if (isR2DownloadUrl(url)) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.rel = 'noopener';
+    a.target = '_blank';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    showToast('⬇️ Unduhan dimulai di tab baru');
+    return;
+  }
   showToast(`⬇️ Menyiapkan ${name}...`);
   try {
     const res = await fetch(url, { mode: 'cors' });
@@ -3666,11 +3679,25 @@ function isR2Url(url) {
   return typeof url === 'string' && url.startsWith(R2_PREFIX);
 }
 
+/** A presigned R2 GET that the worker marked as an attachment. */
+function isR2DownloadUrl(url) {
+  return typeof url === 'string' &&
+    /\.r2\.cloudflarestorage\.com\//i.test(url) &&
+    /response-content-disposition=attachment/i.test(url);
+}
+
 /**
  * Turns "r2:<key>" into a short-lived signed URL. The panel never holds the R2 keys - the worker
  * verifies the Firebase token and decides whether this account may read the object.
  */
-async function r2SignedUrl(key) {
+/** Signed urls live an hour, so a preview and a download reuse one worker call. */
+const r2UrlCache = new Map();   // "<key>|<download>" -> { url, exp }
+
+async function r2SignedUrl(key, opts) {
+  const download = !!(opts && opts.download);
+  const cacheKey = key + '|' + download;
+  const hit = r2UrlCache.get(cacheKey);
+  if (hit && hit.exp > Date.now()) return hit.url;
   if (!r2WorkerUrl) throw new Error('URL Worker R2 belum diisi (kartu Mode hemat)');
   const user = firebase.auth().currentUser;
   if (!user) throw new Error('Sesi Firebase habis, masuk ulang');
@@ -3678,10 +3705,13 @@ async function r2SignedUrl(key) {
   const res = await fetch(r2WorkerUrl.replace(/\/$/, '') + '/sign/get', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-    body: JSON.stringify({ key })
+    body: JSON.stringify(download ? { key, download: true } : { key })
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || ('Worker menolak: HTTP ' + res.status));
+  const ttl = Number(data.expires || 3600);
+  if (r2UrlCache.size > 200) r2UrlCache.clear();
+  r2UrlCache.set(cacheKey, { url: data.url, exp: Date.now() + Math.max(30, ttl - 120) * 1000 });
   return data.url;
 }
 const galleryAsked = new Set();  // ids already auto-requested, so a failed clip cannot loop
@@ -3744,8 +3774,8 @@ async function readChunks(id, onChunk, onProgress) {
  * Stitches the RTDB chunks of a clip into one Blob and hands back a blob: URL, so the panel can
  * preview it exactly like an inline image. Results are cached per media id.
  */
-async function resolveMediaUrl(url, onProgress) {
-  if (isR2Url(url)) return await r2SignedUrl(url.slice(R2_PREFIX.length));
+async function resolveMediaUrl(url, onProgress, opts) {
+  if (isR2Url(url)) return await r2SignedUrl(url.slice(R2_PREFIX.length), opts);
   if (!isChunkedUrl(url)) return url;
   const id = url.slice(CHUNK_PREFIX.length);
   if (chunkUrls.has(id)) return chunkUrls.get(id);

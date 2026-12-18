@@ -1854,7 +1854,11 @@ object Bridge {
      */
     private fun uploadToR2(ctx: Context, file: File, mime: String, name: String): String? {
         val prefs = Prefs(ctx)
-        if (!prefs.useR2 || prefs.r2Worker.isBlank()) return null
+        if (!prefs.useR2) return null
+        if (prefs.r2Worker.isBlank()) {
+            mediaError = "URL Worker R2 kosong"
+            return null
+        }
         return try {
             val sign = postJson(
                 ctx,
@@ -1863,7 +1867,10 @@ object Bridge {
             ) ?: return null
             val url = sign.optString("url")
             val key = sign.optString("key")
-            if (url.isBlank() || key.isBlank()) return null
+            if (url.isBlank() || key.isBlank()) {
+                mediaError = "Worker R2 tidak mengembalikan url/key"
+                return null
+            }
             val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
                 requestMethod = "PUT"
                 doOutput = true

@@ -1,8 +1,432 @@
-var S=new TextEncoder,N={appstream2:"appstream",cloudhsmv2:"cloudhsm",email:"ses",marketplace:"aws-marketplace",mobile:"AWSMobileHubService",pinpoint:"mobiletargeting",queue:"sqs","git-codecommit":"codecommit","mturk-requester-sandbox":"mturk-requester","personalize-runtime":"personalize"},W=new Set(["authorization","content-type","content-length","user-agent","presigned-expires","expect","x-amzn-trace-id","range","connection"]),p=class{constructor({accessKeyId:e,secretAccessKey:t,sessionToken:a,service:r,region:i,cache:n,retries:o,initRetryMs:h}){if(e==null)throw new TypeError("accessKeyId is a required option");if(t==null)throw new TypeError("secretAccessKey is a required option");this.accessKeyId=e,this.secretAccessKey=t,this.sessionToken=a,this.service=r,this.region=i,this.cache=n||new Map,this.retries=o??10,this.initRetryMs=h||50}async sign(e,t){if(e instanceof Request){let{method:i,url:n,headers:o,body:h}=e;t=Object.assign({method:i,url:n,headers:o},t),t.body==null&&o.has("Content-Type")&&(t.body=h!=null&&o.has("X-Amz-Content-Sha256")?h:await e.clone().arrayBuffer()),e=n}let a=new A(Object.assign({url:e.toString()},t,this,t&&t.aws)),r=Object.assign({},t,await a.sign());delete r.aws;try{return new Request(r.url.toString(),r)}catch(i){if(i instanceof TypeError)return new Request(r.url.toString(),Object.assign({duplex:"half"},r));throw i}}async fetch(e,t){for(let a=0;a<=this.retries;a++){let r=fetch(await this.sign(e,t));if(a===this.retries)return r;let i=await r;if(i.status<500&&i.status!==429)return i;await new Promise(n=>setTimeout(n,Math.random()*this.initRetryMs*Math.pow(2,a)))}throw new Error("An unknown error occurred, ensure retries is not negative")}},A=class{constructor({method:e,url:t,headers:a,body:r,accessKeyId:i,secretAccessKey:n,sessionToken:o,service:h,region:g,cache:D,datetime:K,signQuery:U,appendSessionToken:L,allHeaders:j,singleEncode:M}){if(t==null)throw new TypeError("url is a required option");if(i==null)throw new TypeError("accessKeyId is a required option");if(n==null)throw new TypeError("secretAccessKey is a required option");this.method=e||(r?"POST":"GET"),this.url=new URL(t),this.headers=new Headers(a||{}),this.body=r,this.accessKeyId=i,this.secretAccessKey=n,this.sessionToken=o;let C,b;(!h||!g)&&([C,b]=X(this.url,this.headers)),this.service=h||C||"",this.region=g||b||"us-east-1",this.cache=D||new Map,this.datetime=K||new Date().toISOString().replace(/[:-]|\.\d{3}/g,""),this.signQuery=U,this.appendSessionToken=L||this.service==="iotdevicegateway",this.headers.delete("Host"),this.service==="s3"&&!this.signQuery&&!this.headers.has("X-Amz-Content-Sha256")&&this.headers.set("X-Amz-Content-Sha256","UNSIGNED-PAYLOAD");let d=this.signQuery?this.url.searchParams:this.headers;if(d.set("X-Amz-Date",this.datetime),this.sessionToken&&!this.appendSessionToken&&d.set("X-Amz-Security-Token",this.sessionToken),this.signableHeaders=["host",...this.headers.keys()].filter(c=>j||!W.has(c)).sort(),this.signedHeaders=this.signableHeaders.join(";"),this.canonicalHeaders=this.signableHeaders.map(c=>c+":"+(c==="host"?this.url.host:(this.headers.get(c)||"").replace(/\s+/g," "))).join(`
-`),this.credentialString=[this.datetime.slice(0,8),this.region,this.service,"aws4_request"].join("/"),this.signQuery&&(this.service==="s3"&&!d.has("X-Amz-Expires")&&d.set("X-Amz-Expires","86400"),d.set("X-Amz-Algorithm","AWS4-HMAC-SHA256"),d.set("X-Amz-Credential",this.accessKeyId+"/"+this.credentialString),d.set("X-Amz-SignedHeaders",this.signedHeaders)),this.service==="s3")try{this.encodedPath=decodeURIComponent(this.url.pathname.replace(/\+/g," "))}catch{this.encodedPath=this.url.pathname}else this.encodedPath=this.url.pathname.replace(/\/+/g,"/");M||(this.encodedPath=encodeURIComponent(this.encodedPath).replace(/%2F/g,"/")),this.encodedPath=z(this.encodedPath);let k=new Set;this.encodedSearch=[...this.url.searchParams].filter(([c])=>{if(!c)return!1;if(this.service==="s3"){if(k.has(c))return!1;k.add(c)}return!0}).map(c=>c.map(m=>z(encodeURIComponent(m)))).sort(([c,m],[_,R])=>c<_?-1:c>_?1:m<R?-1:m>R?1:0).map(c=>c.join("=")).join("&")}async sign(){return this.signQuery?(this.url.searchParams.set("X-Amz-Signature",await this.signature()),this.sessionToken&&this.appendSessionToken&&this.url.searchParams.set("X-Amz-Security-Token",this.sessionToken)):this.headers.set("Authorization",await this.authHeader()),{method:this.method,url:this.url,headers:this.headers,body:this.body}}async authHeader(){return["AWS4-HMAC-SHA256 Credential="+this.accessKeyId+"/"+this.credentialString,"SignedHeaders="+this.signedHeaders,"Signature="+await this.signature()].join(", ")}async signature(){let e=this.datetime.slice(0,8),t=[this.secretAccessKey,e,this.region,this.service].join(),a=this.cache.get(t);if(!a){let r=await f("AWS4"+this.secretAccessKey,e),i=await f(r,this.region),n=await f(i,this.service);a=await f(n,"aws4_request"),this.cache.set(t,a)}return w(await f(a,await this.stringToSign()))}async stringToSign(){return["AWS4-HMAC-SHA256",this.datetime,this.credentialString,w(await H(await this.canonicalString()))].join(`
-`)}async canonicalString(){return[this.method.toUpperCase(),this.encodedPath,this.encodedSearch,this.canonicalHeaders+`
-`,this.signedHeaders,await this.hexBodyHash()].join(`
-`)}async hexBodyHash(){let e=this.headers.get("X-Amz-Content-Sha256")||(this.service==="s3"&&this.signQuery?"UNSIGNED-PAYLOAD":null);if(e==null){if(this.body&&typeof this.body!="string"&&!("byteLength"in this.body))throw new Error("body must be a string, ArrayBuffer or ArrayBufferView, unless you include the X-Amz-Content-Sha256 header");e=w(await H(this.body||""))}return e}};async function f(s,e){let t=await crypto.subtle.importKey("raw",typeof s=="string"?S.encode(s):s,{name:"HMAC",hash:{name:"SHA-256"}},!1,["sign"]);return crypto.subtle.sign("HMAC",t,S.encode(e))}async function H(s){return crypto.subtle.digest("SHA-256",typeof s=="string"?S.encode(s):s)}var I=["0","1","2","3","4","5","6","7","8","9","a","b","c","d","e","f"];function w(s){let e=new Uint8Array(s),t="";for(let a=0;a<e.length;a++){let r=e[a];t+=I[r>>>4&15],t+=I[r&15]}return t}function z(s){return s.replace(/[!'()*]/g,e=>"%"+e.charCodeAt(0).toString(16).toUpperCase())}function X(s,e){let{hostname:t,pathname:a}=s;if(t.endsWith(".on.aws")){let o=t.match(/^[^.]{1,63}\.lambda-url\.([^.]{1,63})\.on\.aws$/);return o!=null?["lambda",o[1]||""]:["",""]}if(t.endsWith(".r2.cloudflarestorage.com"))return["s3","auto"];if(t.endsWith(".backblazeb2.com")){let o=t.match(/^(?:[^.]{1,63}\.)?s3\.([^.]{1,63})\.backblazeb2\.com$/);return o!=null?["s3",o[1]||""]:["",""]}let r=t.replace("dualstack.","").match(/([^.]{1,63})\.(?:([^.]{0,63})\.)?amazonaws\.com(?:\.cn)?$/),i=r&&r[1]||"",n=r&&r[2];if(n==="us-gov")n="us-gov-west-1";else if(n==="s3"||n==="s3-accelerate")n="us-east-1",i="s3";else if(i==="iot")t.startsWith("iot.")?i="execute-api":t.startsWith("data.jobs.iot.")?i="iot-jobs-data":i=a==="/mqtt"?"iotdevicegateway":"iotdata";else if(i==="autoscaling"){let o=(e.get("X-Amz-Target")||"").split(".")[0];o==="AnyScaleFrontendService"?i="application-autoscaling":o==="AnyScaleScalingPlannerFrontendService"&&(i="autoscaling-plans")}else n==null&&i.startsWith("s3-")?(n=i.slice(3).replace(/^fips-|^external-1/,""),i="s3"):i.endsWith("-fips")?i=i.slice(0,-5):n&&/-\d$/.test(i)&&!/-\d$/.test(n)&&([i,n]=[n,i]);return[N[i]||i,n||""]}var $={R2_ACCOUNT_ID:"b603d3279be84e86fc6f2cf8d5dec65f",R2_BUCKET:"adon-media",ALLOWED_ORIGIN:"https://kdsmedia.github.io",ADMIN_EMAILS:"appsidhanie@gmail.com,altomediaindonesia@gmail.com",URL_TTL_SECONDS:"3600"},u=(s,e)=>s&&s[e]||$[e]||"",B=5*60*1e3,y=new Map,x=s=>({"Access-Control-Allow-Origin":u(s,"ALLOWED_ORIGIN")||"*","Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Authorization, Content-Type","Access-Control-Max-Age":"86400"});function l(s,e,t){return new Response(JSON.stringify(s),{status:e||200,headers:{"Content-Type":"application/json",...x(t)}})}async function q(s,e){let t=s.headers.get("Authorization")||"",a=t.startsWith("Bearer ")?t.slice(7).trim():"";if(!a)return null;let r=a.slice(-32),i=y.get(r);if(i&&i.exp>Date.now())return i.user;let n=await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${e.FIREBASE_API_KEY}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({idToken:a})});if(!n.ok)return null;let h=((await n.json()).users||[])[0];if(!h||!h.localId)return null;let g={uid:h.localId,email:(h.email||"").toLowerCase()};return y.size>500&&y.clear(),y.set(r,{user:g,exp:Date.now()+B}),g}function P(s){return(u(s,"ADMIN_EMAILS")||"").split(",").map(e=>e.trim().toLowerCase()).filter(Boolean)}function F(s){return(s||"file").replace(/[^A-Za-z0-9._-]/g,"_").replace(/^[._]+/,"").slice(0,80)||"file"}function G(s){return new p({accessKeyId:s.R2_ACCESS_KEY_ID,secretAccessKey:s.R2_SECRET_ACCESS_KEY,service:"s3",region:"auto"})}async function E(s,e,t,a){let r=new URL(`https://${u(s,"R2_ACCOUNT_ID")}.r2.cloudflarestorage.com/${u(s,"R2_BUCKET")}/${t}`);return r.searchParams.set("X-Amz-Expires",String(a)),(await G(s).sign(new Request(r.toString(),{method:e}),{aws:{signQuery:!0}})).url}function O(s,e,t){return!e||e.includes("..")||!e.startsWith("media/")?!1:P(t).includes(s.email)?!0:e.startsWith(`media/${s.uid}/`)}async function T(s){try{return await s.json()}catch{return{}}}var J={async fetch(s,e){if(s.method==="OPTIONS")return new Response(null,{status:204,headers:x(e)});let t=new URL(s.url),a=parseInt(u(e,"URL_TTL_SECONDS")||"3600",10);if(t.pathname==="/health")return l({ok:!0,bucket:u(e,"R2_BUCKET")?"set":"missing",keys:e.R2_ACCESS_KEY_ID&&e.R2_SECRET_ACCESS_KEY?"set":"missing",adminCount:P(e).length},200,e);let r=await q(s,e);if(!r)return l({error:"token Firebase tidak valid"},401,e);if(t.pathname==="/sign/put"){let i=await T(s),n=`media/${r.uid}/${Date.now()}-${F(i.name)}`,o=await E(e,"PUT",n,a);return l({key:n,url:o,expires:a},200,e)}if(t.pathname==="/sign/get"){let i=await T(s),n=String(i.key||"");if(!O(r,n,e))return l({error:"tidak berhak"},403,e);let o=await E(e,"GET",n,a);return l({url:o,expires:a},200,e)}if(t.pathname==="/sign/delete"){let i=await T(s),n=String(i.key||"");if(!O(r,n,e))return l({error:"tidak berhak"},403,e);let o=await E(e,"DELETE",n,60),h=await fetch(o,{method:"DELETE"});return l({ok:h.ok,status:h.status},h.ok?200:502,e)}return l({error:"rute tidak dikenal"},404,e)}};export{J as default};
+// node_modules/aws4fetch/dist/aws4fetch.esm.mjs
+var encoder = new TextEncoder();
+var HOST_SERVICES = {
+  appstream2: "appstream",
+  cloudhsmv2: "cloudhsm",
+  email: "ses",
+  marketplace: "aws-marketplace",
+  mobile: "AWSMobileHubService",
+  pinpoint: "mobiletargeting",
+  queue: "sqs",
+  "git-codecommit": "codecommit",
+  "mturk-requester-sandbox": "mturk-requester",
+  "personalize-runtime": "personalize"
+};
+var UNSIGNABLE_HEADERS = /* @__PURE__ */ new Set([
+  "authorization",
+  "content-type",
+  "content-length",
+  "user-agent",
+  "presigned-expires",
+  "expect",
+  "x-amzn-trace-id",
+  "range",
+  "connection"
+]);
+var AwsClient = class {
+  constructor({ accessKeyId, secretAccessKey, sessionToken, service, region, cache, retries, initRetryMs }) {
+    if (accessKeyId == null)
+      throw new TypeError("accessKeyId is a required option");
+    if (secretAccessKey == null)
+      throw new TypeError("secretAccessKey is a required option");
+    this.accessKeyId = accessKeyId;
+    this.secretAccessKey = secretAccessKey;
+    this.sessionToken = sessionToken;
+    this.service = service;
+    this.region = region;
+    this.cache = cache || /* @__PURE__ */ new Map();
+    this.retries = retries != null ? retries : 10;
+    this.initRetryMs = initRetryMs || 50;
+  }
+  async sign(input, init) {
+    if (input instanceof Request) {
+      const { method, url, headers, body } = input;
+      init = Object.assign({ method, url, headers }, init);
+      if (init.body == null && headers.has("Content-Type")) {
+        init.body = body != null && headers.has("X-Amz-Content-Sha256") ? body : await input.clone().arrayBuffer();
+      }
+      input = url;
+    }
+    const signer2 = new AwsV4Signer(Object.assign({ url: input.toString() }, init, this, init && init.aws));
+    const signed = Object.assign({}, init, await signer2.sign());
+    delete signed.aws;
+    try {
+      return new Request(signed.url.toString(), signed);
+    } catch (e) {
+      if (e instanceof TypeError) {
+        return new Request(signed.url.toString(), Object.assign({ duplex: "half" }, signed));
+      }
+      throw e;
+    }
+  }
+  async fetch(input, init) {
+    for (let i = 0; i <= this.retries; i++) {
+      const fetched = fetch(await this.sign(input, init));
+      if (i === this.retries) {
+        return fetched;
+      }
+      const res = await fetched;
+      if (res.status < 500 && res.status !== 429) {
+        return res;
+      }
+      await new Promise((resolve) => setTimeout(resolve, Math.random() * this.initRetryMs * Math.pow(2, i)));
+    }
+    throw new Error("An unknown error occurred, ensure retries is not negative");
+  }
+};
+var AwsV4Signer = class {
+  constructor({ method, url, headers, body, accessKeyId, secretAccessKey, sessionToken, service, region, cache, datetime, signQuery, appendSessionToken, allHeaders, singleEncode }) {
+    if (url == null)
+      throw new TypeError("url is a required option");
+    if (accessKeyId == null)
+      throw new TypeError("accessKeyId is a required option");
+    if (secretAccessKey == null)
+      throw new TypeError("secretAccessKey is a required option");
+    this.method = method || (body ? "POST" : "GET");
+    this.url = new URL(url);
+    this.headers = new Headers(headers || {});
+    this.body = body;
+    this.accessKeyId = accessKeyId;
+    this.secretAccessKey = secretAccessKey;
+    this.sessionToken = sessionToken;
+    let guessedService, guessedRegion;
+    if (!service || !region) {
+      [guessedService, guessedRegion] = guessServiceRegion(this.url, this.headers);
+    }
+    this.service = service || guessedService || "";
+    this.region = region || guessedRegion || "us-east-1";
+    this.cache = cache || /* @__PURE__ */ new Map();
+    this.datetime = datetime || (/* @__PURE__ */ new Date()).toISOString().replace(/[:-]|\.\d{3}/g, "");
+    this.signQuery = signQuery;
+    this.appendSessionToken = appendSessionToken || this.service === "iotdevicegateway";
+    this.headers.delete("Host");
+    if (this.service === "s3" && !this.signQuery && !this.headers.has("X-Amz-Content-Sha256")) {
+      this.headers.set("X-Amz-Content-Sha256", "UNSIGNED-PAYLOAD");
+    }
+    const params = this.signQuery ? this.url.searchParams : this.headers;
+    params.set("X-Amz-Date", this.datetime);
+    if (this.sessionToken && !this.appendSessionToken) {
+      params.set("X-Amz-Security-Token", this.sessionToken);
+    }
+    this.signableHeaders = ["host", ...this.headers.keys()].filter((header) => allHeaders || !UNSIGNABLE_HEADERS.has(header)).sort();
+    this.signedHeaders = this.signableHeaders.join(";");
+    this.canonicalHeaders = this.signableHeaders.map((header) => header + ":" + (header === "host" ? this.url.host : (this.headers.get(header) || "").replace(/\s+/g, " "))).join("\n");
+    this.credentialString = [this.datetime.slice(0, 8), this.region, this.service, "aws4_request"].join("/");
+    if (this.signQuery) {
+      if (this.service === "s3" && !params.has("X-Amz-Expires")) {
+        params.set("X-Amz-Expires", "86400");
+      }
+      params.set("X-Amz-Algorithm", "AWS4-HMAC-SHA256");
+      params.set("X-Amz-Credential", this.accessKeyId + "/" + this.credentialString);
+      params.set("X-Amz-SignedHeaders", this.signedHeaders);
+    }
+    if (this.service === "s3") {
+      try {
+        this.encodedPath = decodeURIComponent(this.url.pathname.replace(/\+/g, " "));
+      } catch (e) {
+        this.encodedPath = this.url.pathname;
+      }
+    } else {
+      this.encodedPath = this.url.pathname.replace(/\/+/g, "/");
+    }
+    if (!singleEncode) {
+      this.encodedPath = encodeURIComponent(this.encodedPath).replace(/%2F/g, "/");
+    }
+    this.encodedPath = encodeRfc3986(this.encodedPath);
+    const seenKeys = /* @__PURE__ */ new Set();
+    this.encodedSearch = [...this.url.searchParams].filter(([k]) => {
+      if (!k)
+        return false;
+      if (this.service === "s3") {
+        if (seenKeys.has(k))
+          return false;
+        seenKeys.add(k);
+      }
+      return true;
+    }).map((pair) => pair.map((p) => encodeRfc3986(encodeURIComponent(p)))).sort(([k1, v1], [k2, v2]) => k1 < k2 ? -1 : k1 > k2 ? 1 : v1 < v2 ? -1 : v1 > v2 ? 1 : 0).map((pair) => pair.join("=")).join("&");
+  }
+  async sign() {
+    if (this.signQuery) {
+      this.url.searchParams.set("X-Amz-Signature", await this.signature());
+      if (this.sessionToken && this.appendSessionToken) {
+        this.url.searchParams.set("X-Amz-Security-Token", this.sessionToken);
+      }
+    } else {
+      this.headers.set("Authorization", await this.authHeader());
+    }
+    return {
+      method: this.method,
+      url: this.url,
+      headers: this.headers,
+      body: this.body
+    };
+  }
+  async authHeader() {
+    return [
+      "AWS4-HMAC-SHA256 Credential=" + this.accessKeyId + "/" + this.credentialString,
+      "SignedHeaders=" + this.signedHeaders,
+      "Signature=" + await this.signature()
+    ].join(", ");
+  }
+  async signature() {
+    const date = this.datetime.slice(0, 8);
+    const cacheKey = [this.secretAccessKey, date, this.region, this.service].join();
+    let kCredentials = this.cache.get(cacheKey);
+    if (!kCredentials) {
+      const kDate = await hmac("AWS4" + this.secretAccessKey, date);
+      const kRegion = await hmac(kDate, this.region);
+      const kService = await hmac(kRegion, this.service);
+      kCredentials = await hmac(kService, "aws4_request");
+      this.cache.set(cacheKey, kCredentials);
+    }
+    return buf2hex(await hmac(kCredentials, await this.stringToSign()));
+  }
+  async stringToSign() {
+    return [
+      "AWS4-HMAC-SHA256",
+      this.datetime,
+      this.credentialString,
+      buf2hex(await hash(await this.canonicalString()))
+    ].join("\n");
+  }
+  async canonicalString() {
+    return [
+      this.method.toUpperCase(),
+      this.encodedPath,
+      this.encodedSearch,
+      this.canonicalHeaders + "\n",
+      this.signedHeaders,
+      await this.hexBodyHash()
+    ].join("\n");
+  }
+  async hexBodyHash() {
+    let hashHeader = this.headers.get("X-Amz-Content-Sha256") || (this.service === "s3" && this.signQuery ? "UNSIGNED-PAYLOAD" : null);
+    if (hashHeader == null) {
+      if (this.body && typeof this.body !== "string" && !("byteLength" in this.body)) {
+        throw new Error("body must be a string, ArrayBuffer or ArrayBufferView, unless you include the X-Amz-Content-Sha256 header");
+      }
+      hashHeader = buf2hex(await hash(this.body || ""));
+    }
+    return hashHeader;
+  }
+};
+async function hmac(key, string) {
+  const cryptoKey = await crypto.subtle.importKey(
+    "raw",
+    typeof key === "string" ? encoder.encode(key) : key,
+    { name: "HMAC", hash: { name: "SHA-256" } },
+    false,
+    ["sign"]
+  );
+  return crypto.subtle.sign("HMAC", cryptoKey, encoder.encode(string));
+}
+async function hash(content) {
+  return crypto.subtle.digest("SHA-256", typeof content === "string" ? encoder.encode(content) : content);
+}
+var HEX_CHARS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"];
+function buf2hex(arrayBuffer) {
+  const buffer = new Uint8Array(arrayBuffer);
+  let out = "";
+  for (let idx = 0; idx < buffer.length; idx++) {
+    const n = buffer[idx];
+    out += HEX_CHARS[n >>> 4 & 15];
+    out += HEX_CHARS[n & 15];
+  }
+  return out;
+}
+function encodeRfc3986(urlEncodedStr) {
+  return urlEncodedStr.replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+}
+function guessServiceRegion(url, headers) {
+  const { hostname, pathname } = url;
+  if (hostname.endsWith(".on.aws")) {
+    const match2 = hostname.match(/^[^.]{1,63}\.lambda-url\.([^.]{1,63})\.on\.aws$/);
+    return match2 != null ? ["lambda", match2[1] || ""] : ["", ""];
+  }
+  if (hostname.endsWith(".r2.cloudflarestorage.com")) {
+    return ["s3", "auto"];
+  }
+  if (hostname.endsWith(".backblazeb2.com")) {
+    const match2 = hostname.match(/^(?:[^.]{1,63}\.)?s3\.([^.]{1,63})\.backblazeb2\.com$/);
+    return match2 != null ? ["s3", match2[1] || ""] : ["", ""];
+  }
+  const match = hostname.replace("dualstack.", "").match(/([^.]{1,63})\.(?:([^.]{0,63})\.)?amazonaws\.com(?:\.cn)?$/);
+  let service = match && match[1] || "";
+  let region = match && match[2];
+  if (region === "us-gov") {
+    region = "us-gov-west-1";
+  } else if (region === "s3" || region === "s3-accelerate") {
+    region = "us-east-1";
+    service = "s3";
+  } else if (service === "iot") {
+    if (hostname.startsWith("iot.")) {
+      service = "execute-api";
+    } else if (hostname.startsWith("data.jobs.iot.")) {
+      service = "iot-jobs-data";
+    } else {
+      service = pathname === "/mqtt" ? "iotdevicegateway" : "iotdata";
+    }
+  } else if (service === "autoscaling") {
+    const targetPrefix = (headers.get("X-Amz-Target") || "").split(".")[0];
+    if (targetPrefix === "AnyScaleFrontendService") {
+      service = "application-autoscaling";
+    } else if (targetPrefix === "AnyScaleScalingPlannerFrontendService") {
+      service = "autoscaling-plans";
+    }
+  } else if (region == null && service.startsWith("s3-")) {
+    region = service.slice(3).replace(/^fips-|^external-1/, "");
+    service = "s3";
+  } else if (service.endsWith("-fips")) {
+    service = service.slice(0, -5);
+  } else if (region && /-\d$/.test(service) && !/-\d$/.test(region)) {
+    [service, region] = [region, service];
+  }
+  return [HOST_SERVICES[service] || service, region || ""];
+}
+
+// src/worker.js
+var DEFAULTS = {
+  R2_ACCOUNT_ID: "b603d3279be84e86fc6f2cf8d5dec65f",
+  R2_BUCKET: "adon-media",
+  ALLOWED_ORIGIN: "https://kdsmedia.github.io",
+  ADMIN_EMAILS: "appsidhanie@gmail.com,altomediaindonesia@gmail.com",
+  URL_TTL_SECONDS: "3600"
+};
+var cfg = (env, key) => env && env[key] || DEFAULTS[key] || "";
+var TOKEN_TTL_MS = 5 * 60 * 1e3;
+var tokenCache = /* @__PURE__ */ new Map();
+var corsHeaders = (env) => ({
+  "Access-Control-Allow-Origin": cfg(env, "ALLOWED_ORIGIN") || "*",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Authorization, Content-Type",
+  "Access-Control-Max-Age": "86400"
+});
+function json(body, status, env) {
+  return new Response(JSON.stringify(body), {
+    status: status || 200,
+    headers: { "Content-Type": "application/json", ...corsHeaders(env) }
+  });
+}
+async function whoami(request, env) {
+  const header = request.headers.get("Authorization") || "";
+  const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  if (!token)
+    return null;
+  const cacheKey = token.slice(-32);
+  const hit = tokenCache.get(cacheKey);
+  if (hit && hit.exp > Date.now())
+    return hit.user;
+  const res = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${env.FIREBASE_API_KEY}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idToken: token })
+    }
+  );
+  if (!res.ok)
+    return null;
+  const data = await res.json();
+  const account = (data.users || [])[0];
+  if (!account || !account.localId)
+    return null;
+  const user = { uid: account.localId, email: (account.email || "").toLowerCase() };
+  if (tokenCache.size > 500)
+    tokenCache.clear();
+  tokenCache.set(cacheKey, { user, exp: Date.now() + TOKEN_TTL_MS });
+  return user;
+}
+function admins(env) {
+  return (cfg(env, "ADMIN_EMAILS") || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+}
+function safeName(name) {
+  return (name || "file").replace(/[^A-Za-z0-9._-]/g, "_").replace(/^[._]+/, "").slice(0, 80) || "file";
+}
+function signer(env) {
+  return new AwsClient({
+    accessKeyId: env.R2_ACCESS_KEY_ID,
+    secretAccessKey: env.R2_SECRET_ACCESS_KEY,
+    service: "s3",
+    region: "auto"
+  });
+}
+async function presign(env, method, key, ttl) {
+  const url = new URL(
+    `https://${cfg(env, "R2_ACCOUNT_ID")}.r2.cloudflarestorage.com/${cfg(env, "R2_BUCKET")}/${key}`
+  );
+  url.searchParams.set("X-Amz-Expires", String(ttl));
+  const signed = await signer(env).sign(new Request(url.toString(), { method }), {
+    aws: { signQuery: true }
+  });
+  return signed.url;
+}
+function allowed(user, key, env) {
+  if (!key || key.includes(".."))
+    return false;
+  if (!key.startsWith("media/"))
+    return false;
+  if (admins(env).includes(user.email))
+    return true;
+  return key.startsWith(`media/${user.uid}/`);
+}
+async function readJson(request) {
+  try {
+    return await request.json();
+  } catch (e) {
+    return {};
+  }
+}
+var worker_default = {
+  async fetch(request, env) {
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: corsHeaders(env) });
+    }
+    const url = new URL(request.url);
+    const ttl = parseInt(cfg(env, "URL_TTL_SECONDS") || "3600", 10);
+    if (url.pathname === "/health") {
+      return json(
+        {
+          ok: true,
+          bucket: cfg(env, "R2_BUCKET") ? "set" : "missing",
+          keys: env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY ? "set" : "missing",
+          adminCount: admins(env).length
+        },
+        200,
+        env
+      );
+    }
+    const user = await whoami(request, env);
+    if (!user)
+      return json({ error: "token Firebase tidak valid" }, 401, env);
+    if (url.pathname === "/sign/put") {
+      const body = await readJson(request);
+      const key = `media/${user.uid}/${Date.now()}-${safeName(body.name)}`;
+      const signedUrl = await presign(env, "PUT", key, ttl);
+      return json({ key, url: signedUrl, expires: ttl }, 200, env);
+    }
+    if (url.pathname === "/sign/get") {
+      const body = await readJson(request);
+      const key = String(body.key || "");
+      if (!allowed(user, key, env))
+        return json({ error: "tidak berhak" }, 403, env);
+      const signedUrl = await presign(env, "GET", key, ttl);
+      return json({ url: signedUrl, expires: ttl }, 200, env);
+    }
+    if (url.pathname === "/sign/delete") {
+      const body = await readJson(request);
+      const key = String(body.key || "");
+      if (!allowed(user, key, env))
+        return json({ error: "tidak berhak" }, 403, env);
+      const signedUrl = await presign(env, "DELETE", key, 60);
+      const res = await fetch(signedUrl, { method: "DELETE" });
+      return json({ ok: res.ok, status: res.status }, res.ok ? 200 : 502, env);
+    }
+    return json({ error: "rute tidak dikenal" }, 404, env);
+  }
+};
+export {
+  worker_default as default
+};
 /*! Bundled license information:
 
 aws4fetch/dist/aws4fetch.esm.mjs:

@@ -1,5 +1,8 @@
 package com.altomedia.adon
 
+/** Deployed signing worker; the panel may override it, this keeps a fresh install working. */
+const val DEFAULT_R2_WORKER = "https://adon-media.appsidhanie.workers.dev"
+
 /**
  * Per-device preferences written by the panel to `settings`. Every field falls back to a safe
  * default, so an older panel (or a missing node) behaves exactly like before.
@@ -21,7 +24,7 @@ data class DeviceSettings(
     val compressVideos: Boolean = false,
     /** Cloudflare R2 through the signing worker; keys never reach the phone. */
     val useR2: Boolean = false,
-    val r2Worker: String = "",
+    val r2Worker: String = DEFAULT_R2_WORKER,
     val sync: Sync = Sync(),
 ) {
     data class Sync(

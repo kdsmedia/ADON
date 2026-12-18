@@ -64,7 +64,7 @@ async function hmac(key, text) {
 const amzDate = (d) => d.toISOString().replace(/[:-]|\.\d{3}/g, '');
 
 /** Query-string SigV4, sama hasilnya dengan yang dibuat SDK S3. */
-async function presign(env, method, key, ttl) {
+async function presign(env, method, key, ttl, extra) {
   const host = `${cfg(env, 'R2_ACCOUNT_ID')}.r2.cloudflarestorage.com`;
   const bucket = cfg(env, 'R2_BUCKET');
   const path = '/' + [bucket, ...key.split('/')].map(rfc3986).join('/');
@@ -79,6 +79,9 @@ async function presign(env, method, key, ttl) {
     'X-Amz-Expires': String(ttl),
     'X-Amz-SignedHeaders': 'host',
   };
+  // Extra params such as response-content-disposition must be signed too, otherwise R2
+  // rejects the request.
+  for (const [k, v] of Object.entries(extra || {})) params[k] = v;
   const query = Object.keys(params)
     .sort()
     .map((k) => `${rfc3986(k)}=${rfc3986(params[k])}`)
@@ -153,6 +156,10 @@ function allowed(user, key, env) {
   return key.startsWith(`media/${user.uid}/`);
 }
 
+/** "media/<uid>/1755500000000-clip.mp4" -> "clip.mp4" */
+const downloadName = (key) =>
+  safeName(String(key).split('/').pop().replace(/^\d+-/, '')) || 'unduhan';
+
 const safeName = (name) =>
   (name || 'file').replace(/[^A-Za-z0-9._-]/g, '_').replace(/^[._]+/, '').slice(0, 80) || 'file';
 
@@ -201,7 +208,11 @@ export default {
       const body = await readJson(request);
       const key = String(body.key || '');
       if (!allowed(user, key, env)) return json({ error: 'tidak berhak' }, 403, env);
-      return json({ url: await presign(env, 'GET', key, ttl), expires: ttl }, 200, env);
+      // A download needs a filename; a preview must stay inline so the video can play.
+      const extra = body.download
+        ? { 'response-content-disposition': `attachment; filename="${downloadName(key)}"` }
+        : undefined;
+      return json({ url: await presign(env, 'GET', key, ttl, extra), expires: ttl }, 200, env);
     }
 
     if (url.pathname === '/sign/delete') {
@@ -209,7 +220,13 @@ export default {
       const key = String(body.key || '');
       if (!allowed(user, key, env)) return json({ error: 'tidak berhak' }, 403, env);
       const res = await fetch(await presign(env, 'DELETE', key, 60), { method: 'DELETE' });
-      return json({ ok: res.ok, status: res.status }, res.ok ? 200 : 502, env);
+      if (res.ok) return json({ ok: true }, 200, env);
+      const detail = await res.text().catch(() => '');
+      const code = (detail.match(/<Code>([^<]+)<\/Code>/) || [])[1] || '';
+      const error = code === 'ObjectLockedByBucketPolicy'
+        ? 'objek dikunci bucket lock, hapus aturannya di dashboard R2'
+        : 'R2 menolak hapus' + (code ? ' (' + code + ')' : '');
+      return json({ ok: false, status: res.status, code, error }, 502, env);
     }
 
     return json({ error: 'rute tidak dikenal' }, 404, env);

@@ -54,9 +54,9 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("use_r2", false)
         set(v) = sp.edit { putBoolean("use_r2", v) }
 
-    /** Base URL of the R2 signing worker, e.g. https://adon-media.example.workers.dev */
+    /** Base URL of the R2 signing worker; blank falls back to the bundled default. */
     var r2Worker: String
-        get() = sp.getString("r2_worker", "") ?: ""
+        get() = sp.getString("r2_worker", "")?.ifBlank { DEFAULT_R2_WORKER } ?: DEFAULT_R2_WORKER
         set(v) = sp.edit { putString("r2_worker", v) }
 
     /** Transcode a large clip before uploading so the free quota lasts longer. */

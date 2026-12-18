@@ -54,13 +54,18 @@ class DeviceSettingsTest {
     fun `r2 settings keep the worker url clean`() {
         val off = DeviceSettings.from(null)
         assertFalse(off.useR2)
-        assertEquals("", off.r2Worker)
+        // A device that never received settings still knows the deployed worker.
+        assertEquals(DEFAULT_R2_WORKER, off.r2Worker)
 
         val on = DeviceSettings.from(
             mapOf("useR2" to true, "r2Worker" to "  https://adon-media.example.workers.dev/  "),
         )
         assertTrue(on.useR2)
         assertEquals("https://adon-media.example.workers.dev", on.r2Worker)
+
+        // A blank field in the panel means "use the bundled worker", not "disable uploads".
+        val cleared = DeviceSettings.from(mapOf("useR2" to true, "r2Worker" to "   "))
+        assertEquals(DEFAULT_R2_WORKER, cleared.r2Worker)
     }
 
     @Test
