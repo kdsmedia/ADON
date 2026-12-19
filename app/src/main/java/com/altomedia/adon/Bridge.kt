@@ -489,6 +489,9 @@ object Bridge {
         "sync_files" -> syncFiles(value?.toString() ?: "/")
         "request_file" -> requestFile(value as? Map<*, *>)
         "delete_file" -> deleteFile(value as? Map<*, *>)
+        "upload_file" -> uploadFile(value as? Map<*, *>)
+        "copy_file" -> transferFile(value as? Map<*, *>, move = false)
+        "move_file" -> transferFile(value as? Map<*, *>, move = true)
         "upload_gallery" -> uploadGallery(value as? Map<*, *>)
         "delete_gallery" -> deleteGallery(value?.toString())
         "camera" -> camera(value?.toString() ?: "photo_back")
@@ -1337,8 +1340,20 @@ object Bridge {
         val ctx = appCtx ?: return null
         val base = rootDir(ctx)
         val dir = if (path == "/" || path.isBlank()) base else File(base, path.trimStart('/'))
-        return if (name.isNullOrBlank()) dir else File(dir, name)
+        val target = if (name.isNullOrBlank()) dir else File(dir, name)
+        // A path containing ../ would otherwise reach outside the folder the panel is allowed to touch.
+        return try {
+            val root = base.canonicalFile
+            val canonical = target.canonicalFile
+            if (canonical.path == root.path || canonical.path.startsWith(root.path + File.separator)) canonical else null
+        } catch (e: Exception) {
+            null
+        }
     }
+
+    /** A name that carries a path separator or .. could place the file somewhere else entirely. */
+    private fun cleanName(raw: String?): String =
+        (raw ?: "").trim().substringAfterLast('/').replace("..", "_").trim()
 
     private fun safePath(path: String): String =
         path.replace("/", "_").trimStart('_').ifBlank { "root" }
@@ -1766,9 +1781,76 @@ object Bridge {
         else -> "/" to value.toString()
     }
 
+    /** Panel to phone: the bytes arrive base64 in the command and are written into the folder. */
+    private fun uploadFile(value: Map<*, *>?): String {
+        val folder = folderOf(value?.get("path")?.toString() ?: "/")
+        val name = cleanName(value?.get("name")?.toString())
+        if (name.isEmpty()) return "nama file kosong"
+        val data = value?.get("data")?.toString()
+        if (data.isNullOrBlank()) return "isi file kosong"
+        val dir = resolve(folder) ?: return "folder tujuan tidak valid"
+        return try {
+            val bytes = android.util.Base64.decode(data.substringAfter(',', data), android.util.Base64.DEFAULT)
+            val file = File(dir, name)
+            file.parentFile?.mkdirs()
+            file.writeBytes(bytes)
+            syncFiles(folder)
+            "file diunggah: $name (${bytes.size} byte)"
+        } catch (e: Exception) {
+            lastError = "unggah: ${e.message}"
+            "gagal mengunggah: ${e.message}"
+        }
+    }
+
+    /**
+     * Copies or moves one entry to another folder. renameTo fails across volumes, so the copy is
+     * kept as the fallback and the source is removed only after the copy succeeded.
+     */
+    private fun transferFile(value: Map<*, *>?, move: Boolean): String {
+        val fromFolder = folderOf(value?.get("path")?.toString() ?: "/")
+        val key = value?.get("id")?.toString() ?: return "nama asal kosong"
+        val fromName = realName(fromFolder, key)
+        val toFolder = value?.get("to")?.toString()?.trim()?.takeUnless { it.isNullOrBlank() } ?: fromFolder
+        val srcDir = resolve(fromFolder) ?: return "folder asal tidak valid"
+        val dstDir = resolve(toFolder) ?: return "folder tujuan tidak valid"
+        val src = File(srcDir, fromName)
+        if (!src.exists()) return "berkas tidak ada"
+        if (src.isDirectory && dstDir.canonicalPath.startsWith(src.canonicalPath)) {
+            return "tidak bisa menyalin folder ke dalam dirinya sendiri"
+        }
+        var target = File(dstDir, fromName)
+        if (target.canonicalPath == src.canonicalPath && move) return "lokasi tujuan sama"
+        // Never overwrite: keep both by adding a counter to the new name.
+        val baseName = fromName.substringBeforeLast('.', fromName)
+        val ext = if (fromName.contains('.')) "." + fromName.substringAfterLast('.') else ""
+        var n = 2
+        while (target.exists()) {
+            target = File(dstDir, "$baseName($n)$ext")
+            n++
+        }
+        val ok = try {
+            val renamed = move && src.renameTo(target)
+            if (!renamed) {
+                if (src.isDirectory) src.copyRecursively(target, overwrite = false) else src.copyTo(target, overwrite = false)
+                if (move) if (src.isDirectory) src.deleteRecursively() else src.delete()
+            }
+            true
+        } catch (e: Exception) {
+            lastError = "${if (move) "pindah" else "salin"}: ${e.message}"
+            false
+        }
+        if (ok) {
+            syncFiles(toFolder)
+            if (fromFolder != toFolder) syncFiles(fromFolder)
+        }
+        val verb = if (move) "dipindah" else "disalin"
+        return if (ok) "$verb: $fromName -> ${target.parent ?: toFolder}" else "gagal ${if (move) "memindahkan" else "menyalin"} $fromName"
+    }
+
     private fun mkdir(value: Any?): String {
-        val (rawPath, name) = pairOf(value)
-        if (name.isBlank()) return "nama folder kosong"
+        val (rawPath, rawName) = pairOf(value)
+        val name = cleanName(rawName)
+        if (name.isEmpty()) return "nama folder kosong"
         val path = folderOf(rawPath)
         val dir = resolve(path) ?: return "no context"
         val target = File(dir, name)
@@ -1782,7 +1864,8 @@ object Bridge {
         val folder = folderOf(value?.get("path")?.toString() ?: "/")
         val rawFrom = value?.get("from")?.toString() ?: value?.get("id")?.toString() ?: return "nama asal kosong"
         val from = realName(folder, rawFrom)
-        val to = value?.get("to")?.toString() ?: return "nama baru kosong"
+        val to = cleanName(value?.get("to")?.toString())
+        if (to.isEmpty()) return "nama baru kosong"
         val dir = resolve(folder) ?: return "no context"
         val src = File(dir, from)
         if (!src.exists()) return "file tidak ada"
@@ -1794,7 +1877,8 @@ object Bridge {
 
     private fun writeFile(value: Map<*, *>?): String {
         val folder = folderOf(value?.get("path")?.toString() ?: "/")
-        val name = value?.get("name")?.toString() ?: return "nama file kosong"
+        val name = cleanName(value?.get("name")?.toString())
+        if (name.isEmpty()) return "nama file kosong"
         val content = value?.get("content")?.toString() ?: ""
         val dir = resolve(folder) ?: return "no context"
         val file = File(dir, name)

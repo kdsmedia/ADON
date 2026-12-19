@@ -650,7 +650,7 @@
           <div style="color:#9ca3af;font-size:0.8rem;margin-top:2px">APK siap install</div>
         </div>
       </div>
-      <a href="ALTOMEDIA/ADON-1.8.3-release.apk" download="ADON.apk"
+      <a href="ALTOMEDIA/ADON-1.8.4-release.apk" download="ADON.apk"
          style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px;background:linear-gradient(145deg,#22c55e,#16a34a);color:white;border-radius:12px;padding:13px;text-decoration:none;font-weight:700;font-size:0.95rem;box-shadow:0 4px 14px rgba(34,197,94,0.35)">
         <i class="fa-solid fa-android"></i> Download APK (Siap Install)
       </a>
@@ -1156,6 +1156,13 @@
       <h2><i class="fa-solid fa-folder-open" style="color:#fb923c;margin-right:6px"></i> File Manager</h2>
     </div>
     <div class="breadcrumb" id="file-breadcrumb"><span>📂 Internal Storage</span></div>
+    <div style="display:flex;gap:6px;padding:0 16px 10px;flex-wrap:wrap">
+      <button class="btn btn-green btn-sm" onclick="document.getElementById('file-upload-input').click()"><i class="fa-solid fa-upload"></i> Unggah</button>
+      <button class="btn btn-outline btn-sm" onclick="newFolder()"><i class="fa-solid fa-folder-plus"></i> Folder</button>
+      <button class="btn btn-outline btn-sm" onclick="newTextFile()"><i class="fa-solid fa-file-circle-plus"></i> File</button>
+      <button class="btn btn-outline btn-sm" onclick="refreshFiles()"><i class="fa-solid fa-rotate"></i></button>
+      <input type="file" id="file-upload-input" style="display:none" onchange="uploadFileToDevice(this)">
+    </div>
     <div id="file-list" style="background:white;margin:0 16px 16px;border-radius:18px;overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,0.2)">
       <div class="loader"><div class="spinner" style="border-top-color:#fb923c"></div></div>
     </div>
@@ -1418,6 +1425,26 @@
 </div><!-- end #app -->
 
 <!-- ========== MODALS ========== -->
+<div class="modal-overlay" id="modal-file-actions">
+  <div class="modal-sheet">
+    <div class="modal-handle"></div>
+    <div class="modal-title" id="file-actions-title">Berkas</div>
+    <div id="file-actions-body" style="display:flex;flex-direction:column;gap:8px"></div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modal-file-edit">
+  <div class="modal-sheet">
+    <div class="modal-handle"></div>
+    <div class="modal-title" id="file-edit-title">✏️ Edit File</div>
+    <textarea id="file-edit-content" spellcheck="false"
+      style="width:100%;height:240px;border-radius:12px;border:1px solid #ddd;padding:10px;font-family:monospace;font-size:0.78rem;line-height:1.45"></textarea>
+    <div style="display:flex;gap:8px;margin-top:10px">
+      <button class="btn btn-outline" style="flex:1" onclick="closeModal('modal-file-edit')">Batal</button>
+      <button class="btn btn-green" style="flex:1" onclick="saveFileEdit()">Simpan</button>
+    </div>
+  </div>
+</div>
 <div class="modal-overlay" id="modal-contact-edit">
   <div class="modal-sheet">
     <div class="modal-handle"></div>
@@ -3752,7 +3779,7 @@ function loadFiles(path) {
         <div class="list-actions">
           ${isMedia ? `<button class="icon-action" style="background:rgba(139,92,246,0.2);color:#a78bfa" onclick="event.stopPropagation();previewFile('${safeId}')"><i class="fa-solid fa-${mediaType==='audio'?'headphones':mediaType==='video'?'play':'eye'}"></i></button>` : ''}
           ${!f.isDir ? `<button class="icon-action ia-blue" onclick="event.stopPropagation();downloadFile('${safeId}')"><i class="fa-solid fa-download"></i></button>` : ''}
-          <button class="icon-action ia-red" onclick="event.stopPropagation();deleteFile('${safeId}','${safeName}')"><i class="fa-solid fa-trash"></i></button>
+          <button class="icon-action" style="background:rgba(148,163,184,0.2);color:#64748b" onclick="event.stopPropagation();openFileActions('${safeId}')"><i class="fa-solid fa-ellipsis-vertical"></i></button>
         </div>
       </div>`;
     }).join('');
@@ -3785,6 +3812,126 @@ function navigateFolder(path) {
   // Kirim perintah ke APK untuk sync folder ini (silent — tidak tampilkan toast)
   sendCommand('sync_files', path, true);
   loadFiles(path);
+}
+
+// ---------- operasi file: unggah, buat, ganti nama, salin, pindah, edit ----------
+let fileEditTarget = null;
+
+function refreshFiles() {
+  sendCommand('sync_files', currentFilePath, true);
+  loadFiles(currentFilePath);
+}
+
+function newFolder() {
+  const name = prompt('Nama folder baru:', '');
+  if (!name || !name.trim()) return;
+  sendCommand('mkdir', { path: currentFilePath, name: name.trim() });
+  showToast('📁 Membuat folder…');
+  setTimeout(refreshFiles, 1000);
+}
+
+function newTextFile() {
+  const name = prompt('Nama file baru (mis. catatan.txt):', 'catatan.txt');
+  if (!name || !name.trim()) return;
+  const content = prompt('Isi file (boleh kosong):', '');
+  if (content === null) return;
+  sendCommand('write_file', { path: currentFilePath, name: name.trim(), content });
+  showToast('📄 Membuat file…');
+  setTimeout(refreshFiles, 1000);
+}
+
+/** Panel to phone: the file travels base64 in the command, the same way an APK does. */
+async function uploadFileToDevice(input) {
+  const file = input && input.files && input.files[0];
+  if (!file) return;
+  try {
+    if (file.size > MAX_APK_BYTES) {
+      throw new Error(`File terlalu besar (${fmtSize(file.size)}), batas ${fmtSize(MAX_APK_BYTES)}`);
+    }
+    const b64 = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+      reader.onerror = () => reject(new Error('gagal membaca file'));
+      reader.readAsDataURL(file);
+    });
+    if (!b64) throw new Error('gagal membaca file');
+    sendCommand('upload_file', { path: currentFilePath, name: file.name, data: b64 });
+    showToast('⬆️ Mengunggah ' + file.name);
+    setTimeout(refreshFiles, 1500);
+  } catch (e) {
+    showToast('❌ ' + ((e && e.message) || e));
+  } finally {
+    input.value = '';
+  }
+}
+
+const TEXT_EXT = /\.(txt|json|xml|csv|md|log|ini|conf|html?|js|css|yml|yaml|properties|sh)$/i;
+
+function openFileActions(id) {
+  const f = filesDataMap[id];
+  if (!f) return;
+  document.getElementById('file-actions-title').textContent = (f.isDir ? '📁 ' : '📄 ') + (f.name || '');
+  const rows = [];
+  if (!f.isDir && TEXT_EXT.test(f.name || '')) rows.push(['✏️ Edit isi', `editFileContent('${id}')`]);
+  rows.push(['🏷️ Ganti nama', `renameItem('${id}')`]);
+  rows.push(['📑 Salin ke…', `transferItem('${id}', false)`]);
+  rows.push(['➡️ Pindahkan ke…', `transferItem('${id}', true)`]);
+  if (!f.isDir) rows.push(['⬇️ Unduh', `downloadFile('${id}')`]);
+  rows.push(['🗑️ Hapus', `deleteFile('${id}', '${(f.name || '').replace(/'/g, "\\'")}')`]);
+  document.getElementById('file-actions-body').innerHTML = rows.map(([label, call]) => `
+    <button class="btn btn-outline" style="width:100%;text-align:left" onclick="closeModal('modal-file-actions');${call}">${label}</button>
+  `).join('');
+  openModal('modal-file-actions');
+}
+
+function renameItem(id) {
+  const f = filesDataMap[id];
+  if (!f) return;
+  const to = prompt('Nama baru untuk ' + f.name + ':', f.name);
+  if (!to || !to.trim() || to.trim() === f.name) return;
+  sendCommand('rename_file', { path: currentFilePath, id, to: to.trim() });
+  showToast('🏷️ Mengganti nama…');
+  setTimeout(refreshFiles, 1000);
+}
+
+function transferItem(id, move) {
+  const f = filesDataMap[id];
+  if (!f) return;
+  const to = prompt(move ? 'Pindahkan ke folder (path):' : 'Salin ke folder (path):', currentFilePath);
+  if (to === null) return;
+  sendCommand(move ? 'move_file' : 'copy_file', { path: currentFilePath, id, to: to.trim() || currentFilePath });
+  showToast(move ? '➡️ Memindahkan…' : '📑 Menyalin…');
+  setTimeout(refreshFiles, 1400);
+}
+
+/** Reads the file first; the text arrives as the command result, then the editor opens. */
+function editFileContent(id) {
+  const f = filesDataMap[id];
+  if (!f) return;
+  const cmdId = sendCommand('read_file', { path: currentFilePath, id }, true);
+  if (!cmdId) return;
+  showToast('📖 Membaca file…');
+  const ref = db.ref(getDevicePath(`commands/${cmdId}/result`));
+  const handler = ref.on('value', snap => {
+    const text = snap.val();
+    if (typeof text !== 'string') return;
+    try { ref.off('value', handler); } catch (e) {}
+    fileEditTarget = { id, name: f.name };
+    document.getElementById('file-edit-title').textContent = '✏️ ' + f.name;
+    document.getElementById('file-edit-content').value = text;
+    openModal('modal-file-edit');
+  });
+  setTimeout(() => { try { ref.off('value', handler); } catch (e) {} }, 20000);
+}
+
+function saveFileEdit() {
+  if (!fileEditTarget) return;
+  const content = document.getElementById('file-edit-content').value;
+  sendCommand('write_file', { path: currentFilePath, name: fileEditTarget.name, content });
+  closeModal('modal-file-edit');
+  showToast('💾 Menyimpan ' + fileEditTarget.name);
+  fileEditTarget = null;
+  setTimeout(refreshFiles, 1000);
 }
 
 function fileGoBack() {
