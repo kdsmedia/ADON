@@ -1306,14 +1306,25 @@
     </div>
     <div class="card-sm" style="margin:12px 16px;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.3);color:#bae6fd">
       <div style="font-size:0.78rem;line-height:1.5">
-        <b>Pasang APK</b> — pilih file .apk, panel mengunggahnya lalu perangkat menampilkan dialog pemasangan.
+        <b>Unggah APK</b> — berkas disimpan ke <b>/Download</b> di perangkat. Setelah itu pasang dari daftar di bawah
+        atau dari File Manager.
       </div>
       <input type="file" id="apk-input" accept=".apk,application/vnd.android.package-archive"
         style="margin-top:10px;width:100%;font-size:0.76rem;color:#e2e8f0">
-      <button class="btn btn-green btn-sm" id="btn-upload-apk" style="margin-top:8px;width:100%" onclick="uploadAndInstallApk()">
-        <i class="fa-solid fa-upload"></i> UNGGAH &amp; PASANG
+      <button class="btn btn-green btn-sm" id="btn-upload-apk" style="margin-top:8px;width:100%" onclick="uploadApkOnly()">
+        <i class="fa-solid fa-upload"></i> UNGGAH APK
       </button>
       <div id="apk-progress" style="display:none;margin-top:8px;font-size:0.74rem;color:#bae6fd"></div>
+    </div>
+    <div class="card-sm" style="margin:0 16px 12px;background:rgba(34,197,94,0.1);border:1px solid rgba(34,197,94,0.3);color:#bbf7d0">
+      <div style="display:flex;align-items:center;gap:8px">
+        <div style="flex:1;font-size:0.78rem;line-height:1.4">
+          <b>Pasang APK</b> — berkas .apk yang sudah ada di perangkat. Bisa juga dari File Manager.
+        </div>
+        <button class="icon-action" style="background:rgba(255,255,255,0.12);color:#86efac"
+          onclick="refreshDeviceApks()" title="Muat ulang daftar"><i class="fa-solid fa-rotate"></i></button>
+      </div>
+      <div id="apk-device-list" style="margin-top:8px"></div>
     </div>
     <div class="search-bar">
       <div class="search-wrap">
@@ -3705,7 +3716,7 @@ function loadFeatureData(feature) {
     case 'sms': loadSms(); break;
     case 'gallery': loadGallery(); break;
     case 'files': loadFiles('/'); break;
-    case 'apps': loadApps(); break;
+    case 'apps': loadApps(); refreshDeviceApks(); break;
     case 'camera': loadCameraResults(); break;
     case 'gps': loadGPS(); break;
     case 'calls': loadCalls(); break;
@@ -4309,6 +4320,7 @@ function loadFiles(path) {
         </div>
         <div class="list-actions">
           ${isMedia ? `<button class="icon-action" style="background:rgba(139,92,246,0.2);color:#a78bfa" onclick="event.stopPropagation();previewFile('${safeId}')"><i class="fa-solid fa-${mediaType==='audio'?'headphones':mediaType==='video'?'play':'eye'}"></i></button>` : ''}
+          ${/^.*\.apk$/i.test(f.name || '') && !f.isDir ? `<button class="icon-action" style="background:rgba(34,197,94,0.18);color:#16a34a" title="Pasang APK" onclick="event.stopPropagation();installFileApk('${safeId}')"><i class="fa-solid fa-box-open"></i></button>` : ''}
           ${!f.isDir ? `<button class="icon-action ia-blue" onclick="event.stopPropagation();downloadFile('${safeId}')"><i class="fa-solid fa-download"></i></button>` : ''}
           <button class="icon-action" style="background:rgba(148,163,184,0.2);color:#64748b" onclick="event.stopPropagation();openFileActions('${safeId}')"><i class="fa-solid fa-ellipsis-vertical"></i></button>
         </div>
@@ -4403,6 +4415,7 @@ function openFileActions(id) {
   if (!f) return;
   document.getElementById('file-actions-title').textContent = (f.isDir ? '📁 ' : '📄 ') + (f.name || '');
   const rows = [];
+  if (!f.isDir && /\.apk$/i.test(f.name || '')) rows.push(['📦 Pasang APK', `installFileApk('${id}')`]);
   if (!f.isDir && TEXT_EXT.test(f.name || '')) rows.push(['✏️ Edit isi', `editFileContent('${id}')`]);
   rows.push(['🏷️ Ganti nama', `renameItem('${id}')`]);
   rows.push(['📑 Salin ke…', `transferItem('${id}', false)`]);
@@ -4753,7 +4766,14 @@ async function uninstallAppOnDevice(pkg) {
   showToast('🗑️ Permintaan hapus dikirim — setujui di perangkat');
 }
 
-async function uploadAndInstallApk() {
+const APK_FOLDERS = ['/Download', '/'];
+
+function filesSafePath(path) {
+  return path.replace(/\//g, '_').replace(/^_/, '') || 'root';
+}
+
+/** Uploads the chosen APK to the device. Installing is a separate step. */
+async function uploadApkOnly() {
   const input = document.getElementById('apk-input');
   const file = input && input.files && input.files[0];
   if (!file) { showToast('Pilih file APK dulu'); return; }
@@ -4774,17 +4794,99 @@ async function uploadAndInstallApk() {
       reader.readAsDataURL(file);
     });
     if (!b64) throw new Error('gagal membaca file');
-    progress.textContent = 'Mengirim ke perangkat...';
-    sendCommand('install_apk', { data: b64, name: file.name });
-    progress.textContent = 'Selesai — setujui pemasangan di perangkat.';
-    showToast('📲 APK dikirim ke perangkat');
+    progress.textContent = 'Mengunggah ke perangkat...';
+    // The device falls back to the root folder when /Download is missing, so make sure it exists first.
+    sendCommand('mkdir', { path: '/', name: 'Download' });
+    sendCommand('upload_file', { path: '/Download', name: file.name, data: b64 });
+    progress.textContent = `Selesai — tersimpan di /Download/${file.name}. Pilih berkasnya di daftar bawah untuk memasang.`;
+    showToast('⬆️ APK terunggah ke /Download');
     input.value = '';
+    setTimeout(refreshDeviceApks, 2500);
   } catch (e) {
     progress.textContent = 'Gagal: ' + ((e && e.message) || e);
     showToast('❌ Gagal mengunggah APK');
   } finally {
     btn.disabled = false;
   }
+}
+
+/** Lists the .apk files the device already holds, so they can be installed without uploading. */
+async function refreshDeviceApks() {
+  const el = document.getElementById('apk-device-list');
+  if (!el) return;
+  if (!currentDevice) {
+    el.innerHTML = '<span style="font-size:0.74rem;color:#94a3b8">Pilih perangkat dulu.</span>';
+    return;
+  }
+  el.innerHTML = '<span style="font-size:0.74rem;color:#94a3b8">Membaca daftar berkas…</span>';
+  const found = [];
+  const seen = new Set();
+  for (const folder of APK_FOLDERS) {
+    try {
+      const snap = await db.ref(getDevicePath(`files/${filesSafePath(folder)}`)).once('value');
+      const data = snap.val() || {};
+      Object.entries(data).forEach(([id, v]) => {
+        if (!v || v.isDir || !/\.apk$/i.test(v.name || '')) return;
+        const dedupe = `${v.name}|${v.size || 0}`;
+        if (seen.has(dedupe)) return;
+        seen.add(dedupe);
+        found.push({
+          id,
+          name: v.name,
+          size: v.size,
+          folder,
+          path: v.path || (folder === '/' ? '/' + v.name : folder + '/' + v.name),
+        });
+      });
+    } catch (e) { /* folder may not be synced yet */ }
+  }
+
+  if (!found.length) {
+    el.innerHTML = `<div style="font-size:0.74rem;color:#94a3b8;line-height:1.5">
+      Belum ada berkas .apk di /Download maupun folder utama.<br>
+      Unggah dulu di atas, atau pasang langsung dari File Manager.</div>`;
+    return;
+  }
+
+  found.sort((a, b) => (b.size || 0) - (a.size || 0));
+  el.innerHTML = '';
+  found.forEach(item => {
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid rgba(255,255,255,0.1)';
+    const info = document.createElement('div');
+    info.style.cssText = 'flex:1;min-width:0';
+    const nameEl = document.createElement('div');
+    nameEl.style.cssText = 'font-size:0.76rem;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+    nameEl.textContent = item.name;
+    const metaEl = document.createElement('div');
+    metaEl.style.cssText = 'font-size:0.66rem;color:#94a3b8';
+    metaEl.textContent = `${formatSize(item.size)} · ${item.folder}`;
+    info.append(nameEl, metaEl);
+    const btn = document.createElement('button');
+    btn.className = 'btn btn-green btn-sm';
+    btn.style.cssText = 'flex-shrink:0;padding:6px 12px;font-size:0.72rem';
+    btn.innerHTML = '<i class="fa-solid fa-box-open"></i> Pasang';
+    btn.onclick = () => installDeviceApk(item.path, item.id, item.name);
+    row.append(info, btn);
+    el.appendChild(row);
+  });
+}
+
+/** Asks the device to open its installer for an APK that is already on it. */
+async function installDeviceApk(path, id, name) {
+  if (!canControl()) { showToast('Akun hanya-baca tidak bisa memasang'); return; }
+  if (!await uiConfirm(`Pasang "${name}" di perangkat?\n\nDialog pemasangan muncul di HP.`,
+    'Pasang APK', { ok: 'Pasang' })) return;
+  sendCommand('install_apk', { path, id, name });
+  showToast('📦 Permintaan pasang dikirim — setujui di perangkat');
+}
+
+/** Install an .apk straight from the file manager listing. */
+async function installFileApk(id) {
+  const f = filesDataMap[id];
+  if (!f) { showToast('Berkas tidak ditemukan'); return; }
+  if (!/\.apk$/i.test(f.name || '')) { showToast('Hanya berkas .apk yang bisa dipasang'); return; }
+  await installDeviceApk(f.path || currentFilePath, id, f.name);
 }
 
 // ============================================================
