@@ -715,6 +715,8 @@ class MainActivity : AppCompatActivity(), ArenaHost {
         ui.post(tick)
         ui.postDelayed({ ensurePermissions() }, 250)
         ui.postDelayed({ askProjectionOnce() }, 700)
+        // A downloaded update waits here until the person sees the app again.
+        ui.postDelayed({ Updater.showDialogIfReady(this) }, 1200)
     }
 
     /**

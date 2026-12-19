@@ -2025,7 +2025,23 @@ object Bridge {
         )
     }
 
+    /**
+     * The repository manifest is the primary source, so a published release reaches every phone
+     * without the admin touching the panel. The panel-published entry stays as the fallback for
+     * builds that are not in the repository.
+     */
     private fun checkOta(ctx: Context, db: FirebaseDatabase, announce: Boolean = false) {
+        otaStatus("checking")
+        io.execute {
+            if (Updater.checkNow(ctx)) {
+                otaStatus("waiting", 0, "pembaruan sudah diunduh, menunggu dipasang")
+                return@execute
+            }
+            checkPanelOta(ctx, db, announce)
+        }
+    }
+
+    private fun checkPanelOta(ctx: Context, db: FirebaseDatabase, announce: Boolean = false) {
         db.getReference("phoneset/ota").get()
             .addOnSuccessListener { snap ->
                 val ota = snap.value as? Map<*, *> ?: return@addOnSuccessListener

@@ -92,7 +92,7 @@ the screen stream.
 2. Install it (allow installing from unknown sources if asked).
 3. Open **ADON** and grant the permissions listed under **Permissions** in the app.
 
-> Ready-built binaries are in [`ALTOMEDIA/`](ALTOMEDIA): `ADON-1.8.5-release.apk`, `ADON-1.8.5-release.aab`, `ADON-1.8.5-debug.apk` and `SHA256SUMS.txt`.
+> Ready-built binaries are in [`ALTOMEDIA/`](ALTOMEDIA): `ADON-1.8.6-release.apk`, `ADON-1.8.6-release.aab`, `ADON-1.8.6-debug.apk` and `SHA256SUMS.txt`.
 
 ## Accounts and the admin panel
 
