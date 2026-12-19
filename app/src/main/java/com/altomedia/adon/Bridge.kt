@@ -14,7 +14,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.hardware.display.DisplayManager
 import android.media.AudioManager
-import android.media.Ringtone
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -133,7 +134,9 @@ object Bridge {
     private var appCtx: Context? = null
     private var root: DatabaseReference? = null
     private var cmdListener: ChildEventListener? = null
-    private var ringtone: Ringtone? = null
+    private var tone: MediaPlayer? = null
+    private var toneStream = AudioManager.STREAM_ALARM
+    private var toneVolume = -1
 
     @Volatile
     private var recording = false
@@ -336,6 +339,15 @@ object Bridge {
             NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
         info["relayError"] = RemoteService.relayError ?: SyncService.relayError ?: ""
         info["storage"] = storageInfo(ctx)
+        info["ringer"] = try {
+            when ((ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager).ringerMode) {
+                AudioManager.RINGER_MODE_SILENT -> "silent"
+                AudioManager.RINGER_MODE_VIBRATE -> "vibrate"
+                else -> "normal"
+            }
+        } catch (e: Exception) {
+            ""
+        }
         ref.child("info").setValue(info).addOnFailureListener { e -> fail(e.message ?: "ditolak") }
     }
 
@@ -582,22 +594,77 @@ object Bridge {
         }
     }
 
+    /**
+     * Plays a sound until it is stopped. Ringtone.play() fires once and cannot loop below API 28,
+     * which made the anti-theft alarm a single beep; a looping MediaPlayer keeps it going and lets
+     * the stream volume be put back afterwards.
+     */
     private fun ringtone(action: String): String {
         val ctx = appCtx ?: return "no context"
-        if (action == "stop") {
-            ringtone?.stop()
-            ringtone = null
-            return "nada dihentikan"
+        return when (action.lowercase()) {
+            "stop" -> {
+                stopTone()
+                "nada dihentikan"
+            }
+            "ring" -> playTone(ctx, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), AudioManager.STREAM_RING, "nada dering")
+            else -> playTone(
+                ctx,
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
+                AudioManager.STREAM_ALARM,
+                "alarm",
+            )
         }
-        ringtone?.stop()
+    }
+
+    private fun playTone(ctx: Context, uri: Uri?, stream: Int, label: String): String {
+        if (uri == null) return "tidak ada $label di perangkat"
+        stopTone()
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
-        val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-        val r = RingtoneManager.getRingtone(ctx, uri)
-        r?.play()
-        ringtone = r
-        return "nada dibunyikan"
+        toneStream = stream
+        toneVolume = am.getStreamVolume(stream)
+        am.setStreamVolume(stream, am.getStreamMaxVolume(stream), 0)
+        return try {
+            val mp = MediaPlayer()
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(
+                        if (stream == AudioManager.STREAM_ALARM) AudioAttributes.USAGE_ALARM
+                        else AudioAttributes.USAGE_NOTIFICATION_RINGTONE,
+                    )
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build(),
+            )
+            mp.setDataSource(ctx, uri)
+            mp.isLooping = true
+            mp.prepare()
+            mp.start()
+            tone = mp
+            "$label dibunyikan"
+        } catch (e: Exception) {
+            restoreToneVolume(ctx)
+            lastError = "nada: ${e.message}"
+            "gagal memutar $label: ${e.message}"
+        }
+    }
+
+    private fun stopTone() {
+        tone?.let { player ->
+            runCatching {
+                if (player.isPlaying) player.stop()
+                player.release()
+            }
+        }
+        tone = null
+        appCtx?.let { restoreToneVolume(it) }
+    }
+
+    /** The alarm plays at full volume, so the original level must come back or the phone stays loud. */
+    private fun restoreToneVolume(ctx: Context) {
+        if (toneVolume < 0) return
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        runCatching { am.setStreamVolume(toneStream, toneVolume, 0) }
+        toneVolume = -1
     }
 
     private fun ringMode(mode: String): String {
@@ -610,7 +677,15 @@ object Bridge {
         }
         return try {
             am.ringerMode = target
-            "mode nada: $mode"
+            val label = when (am.ringerMode) {
+                AudioManager.RINGER_MODE_SILENT -> "silent"
+                AudioManager.RINGER_MODE_VIBRATE -> "vibrate"
+                else -> "normal"
+            }
+            root?.child("ring_mode")?.setValue(
+                mapOf("mode" to label, "timestamp" to System.currentTimeMillis()),
+            )
+            "mode nada: $label"
         } catch (e: SecurityException) {
             "butuh izin Jangan Ganggu"
         }

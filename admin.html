@@ -650,7 +650,7 @@
           <div style="color:#9ca3af;font-size:0.8rem;margin-top:2px">APK siap install</div>
         </div>
       </div>
-      <a href="ALTOMEDIA/ADON-1.8.1-release.apk" download="ADON.apk"
+      <a href="ALTOMEDIA/ADON-1.8.2-release.apk" download="ADON.apk"
          style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px;background:linear-gradient(145deg,#22c55e,#16a34a);color:white;border-radius:12px;padding:13px;text-decoration:none;font-weight:700;font-size:0.95rem;box-shadow:0 4px 14px rgba(34,197,94,0.35)">
         <i class="fa-solid fa-android"></i> Download APK (Siap Install)
       </a>
@@ -1267,14 +1267,21 @@
       <div class="control-card">
         <div class="control-icon ic-red"><i class="fa-solid fa-siren-on" style="color:white"></i></div>
         <div class="control-info"><h4>Alarm Keras</h4><p>Bunyikan alarm anti-maling</p></div>
-        <button class="ctrl-btn btn-red" style="background:#e53e3e;color:white" onclick="sendRingCommand('alarm')">
+        <button class="ctrl-btn btn-red" style="background:#e53e3e;color:white" onclick="ringAlarm()">
           <i class="fa-solid fa-siren-on"></i> ALARM!
+        </button>
+      </div>
+      <div class="control-card">
+        <div class="control-icon ic-yellow"><i class="fa-solid fa-volume-high" style="color:white"></i></div>
+        <div class="control-info"><h4>Cari HP</h4><p>Bunyikan nada dering berulang</p></div>
+        <button class="ctrl-btn" style="background:#f59e0b;color:white" onclick="ringFind()">
+          <i class="fa-solid fa-bell"></i> Bunyikan
         </button>
       </div>
       <div class="control-card">
         <div class="control-icon" style="background:linear-gradient(135deg,#374151,#111827)"><i class="fa-solid fa-stop" style="color:white"></i></div>
         <div class="control-info"><h4>Stop Nada</h4><p>Hentikan semua nada/alarm yang aktif</p></div>
-        <button class="ctrl-btn" style="background:#374151;color:white" onclick="sendCommand('ringtone','stop');showToast('🔇 Nada dihentikan')">
+        <button class="ctrl-btn" style="background:#374151;color:white" onclick="stopRing()">
           <i class="fa-solid fa-stop"></i> Stop
         </button>
       </div>
@@ -3146,6 +3153,7 @@ function loadFeatureData(feature) {
     case 'camera': loadCameraResults(); break;
     case 'gps': loadGPS(); break;
     case 'calls': loadCalls(); break;
+    case 'ringtone': loadRingMode(); break;
     case 'screen-ctrl': loadScreenshots(); break;
     case 'wipe': /* no data to load */ break;
   }
@@ -4485,8 +4493,38 @@ async function openGalleryUrl(url, filename) {
 // ============================================================
 function sendRingCommand(mode) {
   sendCommand('ring_mode', mode);
-  const labels = { ring: '🔔 Normal', vibrate: '📳 Getar', silent: '🔇 Senyap', alarm: '🚨 ALARM' };
-  document.getElementById('current-ring-mode').textContent = labels[mode] || mode;
+  showToast('🔔 Mode ' + ({ ring: 'Normal', vibrate: 'Getar', silent: 'Senyap' }[mode] || mode));
+}
+
+function ringAlarm() {
+  sendCommand('ringtone', 'alarm');
+  showToast('🚨 Alarm dibunyikan — tekan Stop untuk menghentikan');
+}
+
+function ringFind() {
+  sendCommand('ringtone', 'ring');
+  showToast('🔔 Nada dering dibunyikan — tekan Stop untuk menghentikan');
+}
+
+function stopRing() {
+  sendCommand('ringtone', 'stop');
+  showToast('🔇 Nada dihentikan');
+}
+
+/** The mode shown here comes from the phone, so a change made on the device is reflected too. */
+function loadRingMode() {
+  attachDataListener('ring_mode', db.ref(getDevicePath('ring_mode')), snap => {
+    const v = snap.val();
+    setRingLabel(v && v.mode ? v.mode : '');
+  });
+  db.ref(getDevicePath('info/ringer')).once('value').then(s => setRingLabel(s.val() || '')).catch(() => {});
+}
+
+function setRingLabel(mode) {
+  const el = document.getElementById('current-ring-mode');
+  if (!el) return;
+  const labels = { normal: '🔔 Normal', vibrate: '📳 Getar', silent: '🔇 Senyap' };
+  if (labels[mode]) el.textContent = labels[mode];
 }
 
 // ============================================================
