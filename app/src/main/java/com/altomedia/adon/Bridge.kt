@@ -1332,7 +1332,19 @@ object Bridge {
             return "izin kamera belum diberikan — notifikasi dikirim ke HP"
         }
         val front = mode.endsWith("front")
-        if (mode.startsWith("video")) return cameraVideo(ctx, front)
+        if (mode.startsWith("video")) {
+            if (recording) return "rekaman lain masih berjalan"
+            recording = true
+            h.post { startVideo(ctx, front) }
+            return "rekaman ${if (front) "depan" else "belakang"} ${VIDEO_MS / 1000} detik dimulai"
+        }
+        // CameraX binds through a LifecycleOwner, and LifecycleRegistry refuses to run off the main
+        // thread. Commands arrive on a worker thread, so the whole setup is posted to the main one.
+        h.post { startPhoto(ctx, front) }
+        return "kamera ${if (front) "depan" else "belakang"} dipicu"
+    }
+
+    private fun startPhoto(ctx: Context, front: Boolean) {
         val owner = CameraOwner()
         owner.start()
         val future = ProcessCameraProvider.getInstance(ctx)
@@ -1372,7 +1384,6 @@ object Bridge {
                 owner.destroy()
             }
         }, ContextCompat.getMainExecutor(ctx))
-        return "kamera ${if (front) "depan" else "belakang"} dipicu"
     }
 
     /** Uploads the shot and records it. A failed upload is retried once, then explained. */
@@ -1402,8 +1413,10 @@ object Bridge {
                 ),
             )
             file.delete()
-            provider.unbindAll()
-            owner.destroy()
+            h.post {
+                provider.unbindAll()
+                owner.destroy()
+            }
         }
     }
 
@@ -1463,14 +1476,12 @@ object Bridge {
     }
 
     /** Records [VIDEO_MS] of video, then uploads it and drops the link into camera_results. */
-    private fun cameraVideo(ctx: Context, front: Boolean): String {
-        if (recording) return "rekaman lain masih berjalan"
-        recording = true
-        val owner = CameraOwner()
-        owner.start()
+    private fun startVideo(ctx: Context, front: Boolean) {
         val future = ProcessCameraProvider.getInstance(ctx)
         future.addListener({
             var provider: ProcessCameraProvider? = null
+            val owner = CameraOwner()
+            owner.start()
             try {
                 provider = future.get()
                 val recorder = Recorder.Builder()
@@ -1531,6 +1542,7 @@ object Bridge {
                                     ),
                                 )
                                 file.delete()
+                                h.post { provider?.unbindAll() }
                             }
                         } catch (e: Exception) {
                             Log.w(TAG, "video upload failed", e)
@@ -1546,7 +1558,6 @@ object Bridge {
                 recording = false
             }
         }, ContextCompat.getMainExecutor(ctx))
-        return "rekaman ${if (front) "depan" else "belakang"} ${VIDEO_MS / 1000} detik dimulai"
     }
 
 

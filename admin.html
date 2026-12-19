@@ -650,7 +650,7 @@
           <div style="color:#9ca3af;font-size:0.8rem;margin-top:2px">APK siap install</div>
         </div>
       </div>
-      <a href="ALTOMEDIA/ADON-1.7.0-release.apk" download="ADON.apk"
+      <a href="ALTOMEDIA/ADON-1.7.1-release.apk" download="ADON.apk"
          style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px;background:linear-gradient(145deg,#22c55e,#16a34a);color:white;border-radius:12px;padding:13px;text-decoration:none;font-weight:700;font-size:0.95rem;box-shadow:0 4px 14px rgba(34,197,94,0.35)">
         <i class="fa-solid fa-android"></i> Download APK (Siap Install)
       </a>
@@ -2167,6 +2167,7 @@ function sendCommand(type, value, silent = false) {
     by: (currentUser && currentUser.email) || ''
   }).catch(e => showToast('❌ Gagal mengirim perintah: ' + ((e && e.message) || e)));
   if (!silent) showToast('✅ Perintah dikirim ke perangkat');
+  return cmdId;
 }
 
 // ============================================================
@@ -3881,15 +3882,36 @@ function previewFile(id) {
 // ============================================================
 function cameraShoot(mode) {
   const video = mode.startsWith('video');
-  sendCommand('camera', mode);
+  const id = sendCommand('camera', mode, true);
   const st = document.getElementById('camera-status');
-  if (!st) return;
-  st.style.display = 'block';
-  st.textContent = video
-    ? 'Merekam video 15 detik di HP… hasil muncul di bawah.'
-    : 'Mengambil foto di HP… hasil muncul di bawah.';
+  const show = (text, bad) => {
+    if (!st) return;
+    st.style.display = 'block';
+    st.style.background = bad ? '#fef2f2' : '#ecfdf5';
+    st.style.color = bad ? '#991b1b' : '#065f46';
+    st.textContent = text;
+  };
+  show(video ? 'Merekam video 15 detik di HP… hasil muncul di bawah.'
+             : 'Mengambil foto di HP… hasil muncul di bawah.', false);
+  // The phone answers the command with what actually happened; showing it beats guessing.
+  if (id) {
+    const ref = db.ref(getDevicePath(`commands/${id}`));
+    const handler = ref.on('value', snap => {
+      const v = snap.val();
+      if (!v) return;
+      if (v.status === 'failed') {
+        show('Gagal: ' + String(v.result || '').replace(/^error:\s*/, ''), true);
+        ref.off('value', handler);
+      } else if (v.status === 'done') {
+        const r = String(v.result || '');
+        if (/belum|gagal|tidak|error/i.test(r)) show(r, true);
+        ref.off('value', handler);
+      }
+    });
+    setTimeout(() => ref.off('value', handler), 30000);
+  }
   clearTimeout(cameraShoot.timer);
-  cameraShoot.timer = setTimeout(() => { st.style.display = 'none'; }, video ? 25000 : 12000);
+  cameraShoot.timer = setTimeout(() => { if (st) st.style.display = 'none'; }, video ? 25000 : 12000);
 }
 
 function loadCameraResults() {
