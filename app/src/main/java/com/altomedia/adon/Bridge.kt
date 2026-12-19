@@ -1320,7 +1320,7 @@ object Bridge {
 
     // ------------------------------------------------------------------ camera
 
-    private fun camera(mode: String): String {
+    fun camera(mode: String): String {
         val ctx = appCtx ?: return "no context"
         // The camera permission is part of the app's permission set, asked once on first open.
         if (!granted(ctx, Manifest.permission.CAMERA)) {
@@ -1328,6 +1328,20 @@ object Bridge {
             return "izin kamera belum diberikan"
         }
         val front = mode.endsWith("front")
+        // Android denies the camera to a background app, and OEM skins ask for confirmation every
+        // time one tries. Capturing from a visible (visually empty) activity avoids both, so the
+        // capture is handed to one whenever the app is not already on screen.
+        if (!isAppForeground(ctx) && !captureHostActive) {
+            val started = runCatching {
+                ctx.startActivity(
+                    Intent(ctx, CameraActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        .putExtra("mode", mode),
+                )
+                true
+            }.getOrDefault(false)
+            if (started) return "kamera ${if (front) "depan" else "belakang"} dipicu"
+        }
         if (mode.startsWith("video")) {
             if (recording) return "rekaman lain masih berjalan"
             recording = true
@@ -1382,6 +1396,22 @@ object Bridge {
         }, ContextCompat.getMainExecutor(ctx))
     }
 
+    /** Set by MainActivity; more reliable than asking the system, which hides this since Android 5. */
+    @Volatile var appVisible = false
+
+    /** True while the invisible capture host is on screen, so it does not relaunch itself. */
+    @Volatile var captureHostActive = false
+
+    private fun isAppForeground(ctx: Context): Boolean = appVisible || try {
+        val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        am.runningAppProcesses?.any {
+            it.processName == ctx.packageName &&
+                it.importance == android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        } ?: false
+    } catch (e: Exception) {
+        false
+    }
+
     /** Android refuses the camera to a background app, and OEM skins word it differently. */
     private fun cameraFailure(e: Throwable): String {
         val msg = e.message ?: e.toString()
@@ -1417,6 +1447,7 @@ object Bridge {
                     "type" to "photo",
                     "size" to size,
                     "note" to (if (url == null) "Tersimpan di HP, gagal diunggah" else ""),
+                    "diag" to "${Build.MANUFACTURER} ${Build.MODEL} · API ${Build.VERSION.SDK_INT} · fg ${isAppForeground(ctx)}",
                     "timestamp" to System.currentTimeMillis(),
                 ),
             )

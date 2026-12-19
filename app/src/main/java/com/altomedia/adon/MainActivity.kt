@@ -708,6 +708,7 @@ class MainActivity : AppCompatActivity(), ArenaHost {
 
     override fun onResume() {
         super.onResume()
+        Bridge.appVisible = true
         ui.removeCallbacks(tick)
         ui.post(tick)
         ui.postDelayed({ ensurePermissions() }, 250)
@@ -728,7 +729,11 @@ class MainActivity : AppCompatActivity(), ArenaHost {
         startActivity(Intent(this, ProjectionActivity::class.java))
     }
 
-    override fun onPause() { super.onPause(); ui.removeCallbacks(tick) }
+    override fun onPause() {
+        Bridge.appVisible = false
+        ui.removeCallbacks(tick)
+        super.onPause()
+    }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
