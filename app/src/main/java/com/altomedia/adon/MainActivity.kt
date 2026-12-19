@@ -464,9 +464,10 @@ class MainActivity : AppCompatActivity(), ArenaHost {
         if (missing.isEmpty()) return
         permAsked = true
         val asked = prefs.permAsked
-        // Only ask what the user has not answered yet. Android stops showing the dialog after a
-        // permanent denial anyway, and repeating it on every launch is just noise.
-        val askable = missing.filter { it !in asked || shouldShowRequestPermissionRationale(it) }
+        // Each permission is asked exactly once, ever. Android stops showing the dialog after a
+        // permanent denial, and re-asking while a rationale exists made the app demand permission
+        // again on every launch — which is what looked like the camera asking every time.
+        val askable = missing.filter { it !in asked }
         if (askable.isEmpty()) {
             if (!prefs.permGuideShown) {
                 prefs.permGuideShown = true

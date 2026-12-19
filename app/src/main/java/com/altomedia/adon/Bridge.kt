@@ -1369,17 +1369,29 @@ object Bridge {
                     }
 
                     override fun onError(exception: ImageCaptureException) {
-                        reportCameraError("Gagal mengambil foto: ${exception.message}")
+                        reportCameraError(cameraFailure(exception))
                         file.delete()
                         provider.unbindAll()
                         owner.destroy()
                     }
                 })
             } catch (e: Exception) {
-                reportCameraError("Kamera gagal dibuka: ${e.message}")
+                reportCameraError(cameraFailure(e))
                 owner.destroy()
             }
         }, ContextCompat.getMainExecutor(ctx))
+    }
+
+    /** Android refuses the camera to a background app, and OEM skins word it differently. */
+    private fun cameraFailure(e: Throwable): String {
+        val msg = e.message ?: e.toString()
+        val blocked = listOf("disabled", "in use", "not available", "denied", "canceled", "cancelled")
+            .any { msg.contains(it, ignoreCase = true) }
+        return if (blocked) {
+            "Kamera diblokir sistem — buka aplikasi ADON di HP, lalu coba lagi"
+        } else {
+            "Gagal mengambil foto: $msg"
+        }
     }
 
     /** Uploads the shot and records it. A failed upload is retried once, then explained. */
