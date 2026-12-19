@@ -1730,7 +1730,6 @@ try {
 // POSISI HALAMAN — bertahan setelah panel dimuat ulang
 // ============================================================
 const SCREEN_KEY = 'adon_screen';
-const FEATURE_KEY = 'adon_feature';
 const DEVICE_KEY = 'adon_device';
 let viewRestored = false;
 
@@ -1750,18 +1749,9 @@ const SCREEN_FEATURE = {
   'screen-wipe': 'wipe',
 };
 
-function rememberView(screen, feature) {
+function rememberView(screen) {
   try {
     if (screen) localStorage.setItem(SCREEN_KEY, screen);
-    if (feature) localStorage.setItem(FEATURE_KEY, feature);
-  } catch (e) {}
-}
-
-function rememberDevice() {
-  try {
-    if (currentDevice) {
-      localStorage.setItem(DEVICE_KEY, JSON.stringify({ owner: activeDeviceOwner, id: currentDevice.id }));
-    }
   } catch (e) {}
 }
 
@@ -1774,29 +1764,21 @@ function refreshPanel() {
 /** Runs once per load, after the device list is known. */
 function restoreView() {
   if (viewRestored) return;
+  if (currentDevice) { viewRestored = true; return; }
   viewRestored = true;
-  let screen = null, feature = null, saved = null;
+  let screen = null;
   try {
     screen = localStorage.getItem(SCREEN_KEY);
-    feature = localStorage.getItem(FEATURE_KEY);
-    saved = JSON.parse(localStorage.getItem(DEVICE_KEY) || 'null');
+    // Earlier builds remembered the chosen device; a reload must ask for it again.
+    localStorage.removeItem(DEVICE_KEY);
   } catch (e) { return; }
   if (!screen || screen === 'screen-login' || screen === 'screen-register') return;
-
-  const device = saved && devicesCache.find(d => d.id === saved.id && d.owner === saved.owner);
-  if (device) {
-    activeDeviceOwner = device.owner;
-    selectDevice(device.id, { info: device.info || {} });
-    const target = SCREEN_FEATURE[screen] || feature;
-    if (target && screen !== 'screen-device-home') {
-      showFeature(target);
-    } else {
-      showScreen('screen-device-home');
-    }
+  // Every device screen needs a device the operator picks from the list.
+  if (screen === 'screen-device-home' || SCREEN_FEATURE[screen]) {
+    showScreen('screen-dashboard');
     return;
   }
-  // Without a device only the dashboard level can be restored.
-  showScreen('screen-dashboard');
+  showScreen(screen);
 }
 
 function showScreen(id) {
@@ -1817,7 +1799,7 @@ function showScreen(id) {
   document.getElementById(id).classList.add('active');
   updateBottomNav(id);
   window.scrollTo(0, 0);
-  if (id !== 'screen-login' && id !== 'screen-register') rememberView(id, null);
+  if (id !== 'screen-login' && id !== 'screen-register') rememberView(id);
   const fab = document.getElementById('refresh-fab');
   if (fab) fab.classList.toggle('show', id !== 'screen-login' && id !== 'screen-register');
 }
@@ -1836,11 +1818,15 @@ function showFeature(feature) {
     'screen-ctrl': 'screen-screen-ctrl',
     'wipe': 'screen-wipe',
   };
-  if (map[feature]) {
-    showScreen(map[feature]);
-    rememberView(map[feature], feature);
-    loadFeatureData(feature);
+  if (!map[feature]) return;
+  if (!currentDevice) {
+    showToast('Pilih perangkat dulu');
+    showScreen('screen-dashboard');
+    return;
   }
+  showScreen(map[feature]);
+  rememberView(map[feature]);
+  loadFeatureData(feature);
 }
 
 // ============================================================
@@ -2545,7 +2531,6 @@ function selectDevice(id, d) {
   detachDataListeners();
 
   currentDevice = { id, ...d };
-  rememberDevice();
   loadSyncStatus();
   document.getElementById('dh-title').textContent = d.info?.name || 'Perangkat';
   document.getElementById('dh-device-name').textContent = (d.info?.model || '') + ' · ' + (d.info?.brand || '');
