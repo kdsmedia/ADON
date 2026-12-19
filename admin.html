@@ -650,7 +650,7 @@
           <div style="color:#9ca3af;font-size:0.8rem;margin-top:2px">APK siap install</div>
         </div>
       </div>
-      <a href="ALTOMEDIA/ADON-1.8.0-release.apk" download="ADON.apk"
+      <a href="ALTOMEDIA/ADON-1.8.1-release.apk" download="ADON.apk"
          style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px;background:linear-gradient(145deg,#22c55e,#16a34a);color:white;border-radius:12px;padding:13px;text-decoration:none;font-weight:700;font-size:0.95rem;box-shadow:0 4px 14px rgba(34,197,94,0.35)">
         <i class="fa-solid fa-android"></i> Download APK (Siap Install)
       </a>
@@ -1379,6 +1379,7 @@
       <div class="gps-row"><span class="gr-label">🕐 Terakhir Update</span><span class="gr-val" id="gps-time">-</span></div>
       <div class="gps-row"><span class="gr-label">🏙️ Alamat</span><span class="gr-val" id="gps-addr" style="font-size:0.82rem;max-width:60%;text-align:right">-</span></div>
     </div>
+    <div id="gps-hint" style="display:none;margin:0 16px 10px;background:#fef2f2;color:#991b1b;border-radius:12px;padding:10px 12px;font-size:0.78rem;line-height:1.45"></div>
     <div style="padding:0 16px 16px">
       <button class="btn btn-green" onclick="openGoogleMaps()">
         <i class="fa-solid fa-map-location-dot"></i> Buka di Google Maps
@@ -4504,32 +4505,54 @@ function loadGPS() {
       <span style="font-size:0.82rem">Belum ada data lokasi.<br>Pastikan GPS aktif di perangkat, lalu tekan <b>Perbarui GPS</b>.</span>
     </div>`;
   attachDataListener('gps', db.ref(getDevicePath('location')), snap => {
-    const loc = snap.val();
-    if (!loc || (!loc.lat && !loc.lng)) {
+    const loc = snap.val() || {};
+    // 0 is a valid coordinate, so the check is by type rather than by truthiness.
+    const hasFix = typeof loc.lat === 'number' && typeof loc.lng === 'number';
+    const hint = document.getElementById('gps-hint');
+    const err = loc.error ? String(loc.error) : '';
+    if (hint) {
+      hint.style.display = err ? 'block' : 'none';
+      hint.textContent = err;
+    }
+    if (!hasFix) {
       document.getElementById('gps-lat').textContent = 'Tidak ada data';
       document.getElementById('gps-lng').textContent = 'Tekan Perbarui GPS ↓';
       return;
     }
     gpsLat = loc.lat;
     gpsLng = loc.lng;
-    document.getElementById('gps-lat').textContent = loc.lat?.toFixed(6) || '-';
-    document.getElementById('gps-lng').textContent = loc.lng?.toFixed(6) || '-';
-    document.getElementById('gps-acc').textContent = loc.accuracy ? loc.accuracy.toFixed(0) + ' meter' : '-';
+    document.getElementById('gps-lat').textContent = loc.lat.toFixed(6);
+    document.getElementById('gps-lng').textContent = loc.lng.toFixed(6);
+    const prov = loc.provider ? ` · ${loc.provider}` : '';
+    document.getElementById('gps-acc').textContent = (typeof loc.accuracy === 'number' ? Math.round(loc.accuracy) + ' meter' : '-') + prov;
     document.getElementById('gps-time').textContent = formatDate(loc.timestamp);
-    if (loc.lat && loc.lng) {
-      document.getElementById('gps-map').innerHTML = `
-        <iframe src="https://maps.google.com/maps?q=${loc.lat},${loc.lng}&z=15&output=embed" style="width:100%;height:100%;border:none"></iframe>
-      `;
-      fetchAddress(loc.lat, loc.lng);
-    }
+    document.getElementById('gps-map').innerHTML = `
+      <iframe src="https://maps.google.com/maps?q=${loc.lat},${loc.lng}&z=15&output=embed" style="width:100%;height:100%;border:none"></iframe>
+    `;
+    fetchAddress(loc.lat, loc.lng);
   });
 }
 
+/** Nominatim allows one request per second, so answers are cached per rounded coordinate. */
+const addrCache = new Map();
+let lastAddrKey = '';
 function fetchAddress(lat, lng) {
+  const key = `${lat.toFixed(4)},${lng.toFixed(4)}`;
+  if (key === lastAddrKey) return;
+  lastAddrKey = key;
+  if (addrCache.has(key)) {
+    document.getElementById('gps-addr').textContent = addrCache.get(key);
+    return;
+  }
   fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json`)
     .then(r => r.json())
-    .then(d => { document.getElementById('gps-addr').textContent = d.display_name || '-'; })
-    .catch(() => {});
+    .then(d => {
+      const addr = d.display_name || '-';
+      if (addrCache.size > 50) addrCache.clear();
+      addrCache.set(key, addr);
+      if (lastAddrKey === key) document.getElementById('gps-addr').textContent = addr;
+    })
+    .catch(() => { if (lastAddrKey === key) document.getElementById('gps-addr').textContent = '-'; });
 }
 
 function refreshGPS() {

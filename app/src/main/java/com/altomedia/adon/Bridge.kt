@@ -18,6 +18,8 @@ import android.media.Ringtone
 import android.media.RingtoneManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.location.Location
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -616,31 +618,82 @@ object Bridge {
 
     // ------------------------------------------------------------------ location
 
+    /**
+     * Location used to fail silently: a null fix or a refused provider published nothing, so the
+     * panel waited forever with no reason. Every outcome is now recorded, and the last known point
+     * is kept so a temporary failure does not erase the map.
+     */
     private fun syncLocation() {
         val ctx = appCtx ?: return
         if (!granted(ctx, Manifest.permission.ACCESS_FINE_LOCATION) &&
             !granted(ctx, Manifest.permission.ACCESS_COARSE_LOCATION)
         ) {
-            lastError = "izin lokasi belum diberikan"
+            publishLocationError("Izin lokasi belum diberikan di HP")
             return
         }
-        val client = LocationServices.getFusedLocationProviderClient(ctx)
-        try {
-            client.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
-                .addOnSuccessListener { loc ->
-                    if (loc == null) return@addOnSuccessListener
-                    root?.child("location")?.setValue(
-                        mapOf(
-                            "lat" to loc.latitude,
-                            "lng" to loc.longitude,
-                            "accuracy" to loc.accuracy.toDouble(),
-                            "timestamp" to System.currentTimeMillis(),
-                        ),
-                    )
-                }
-        } catch (e: SecurityException) {
-            lastError = "izin lokasi ditolak"
+        val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        val gpsOn = lm?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true
+        val netOn = lm?.isProviderEnabled(LocationManager.NETWORK_PROVIDER) == true
+        if (lm != null && !gpsOn && !netOn) {
+            publishLocationError("GPS/lokasi mati di HP — aktifkan dulu")
+            return
         }
+        try {
+            val client = LocationServices.getFusedLocationProviderClient(ctx)
+            client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
+                .addOnSuccessListener { loc ->
+                    if (loc != null) publishLocation(loc) else requestCoarseLocation(ctx, client)
+                }
+                .addOnFailureListener { e -> publishLocationError("Gagal membaca lokasi: ${e.message}") }
+        } catch (e: Exception) {
+            // No Play Services on this phone: the platform service still knows the last position.
+            @SuppressLint("MissingPermission")
+            val last = try {
+                lm?.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                    ?: lm?.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+            } catch (inner: Exception) {
+                null
+            }
+            if (last != null) publishLocation(last) else publishLocationError("Lokasi tidak tersedia: ${e.message}")
+        }
+    }
+
+    /** High accuracy needs a satellite fix; indoors it returns null, so a cheap fix is tried next. */
+    private fun requestCoarseLocation(ctx: Context, client: com.google.android.gms.location.FusedLocationProviderClient) {
+        client.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
+            .addOnSuccessListener { loc ->
+                if (loc != null) {
+                    publishLocation(loc)
+                } else {
+                    publishLocationError("Lokasi belum didapat — coba di area terbuka")
+                }
+            }
+            .addOnFailureListener { e -> publishLocationError("Gagal membaca lokasi: ${e.message}") }
+    }
+
+    private fun publishLocation(loc: Location) {
+        root?.child("location")?.updateChildren(
+            mapOf(
+                "lat" to loc.latitude,
+                "lng" to loc.longitude,
+                "accuracy" to loc.accuracy.toDouble(),
+                "provider" to (loc.provider ?: ""),
+                "speed" to loc.speed.toDouble(),
+                "timestamp" to System.currentTimeMillis(),
+                "error" to "",
+            ),
+        )
+        lastSync = System.currentTimeMillis()
+    }
+
+    private fun publishLocationError(note: String) {
+        lastError = "lokasi: $note"
+        root?.child("location")?.updateChildren(
+            mapOf(
+                "error" to note,
+                "errorAt" to System.currentTimeMillis(),
+            ),
+        )
     }
 
     // ------------------------------------------------------------------ contacts
