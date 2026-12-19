@@ -13,6 +13,16 @@ class Prefs(ctx: Context) {
         get() = sp.getInt("port", 8080)
         set(v) = sp.edit { putInt("port", v) }
 
+    /** Permissions the user already answered, so the system prompt is never repeated. */
+    var permAsked: Set<String>
+        get() = sp.getStringSet("perm_asked", emptySet()) ?: emptySet()
+        set(v) = sp.edit { putStringSet("perm_asked", v) }
+
+    /** The settings guide is shown once; after that the app stays quiet about permissions. */
+    var permGuideShown: Boolean
+        get() = sp.getBoolean("perm_guide", false)
+        set(v) = sp.edit { putBoolean("perm_guide", v) }
+
     var enabled: Boolean
         get() = sp.getBoolean("enabled", true)
         set(v) = sp.edit { putBoolean("enabled", v) }

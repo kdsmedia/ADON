@@ -40,10 +40,6 @@ import android.provider.Settings
 import android.telephony.SmsManager
 import android.util.Base64
 import android.util.Log
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.view.Display
 import android.view.Surface
 import android.view.WindowManager
@@ -1326,10 +1322,10 @@ object Bridge {
 
     private fun camera(mode: String): String {
         val ctx = appCtx ?: return "no context"
+        // The camera permission is part of the app's permission set, asked once on first open.
         if (!granted(ctx, Manifest.permission.CAMERA)) {
-            reportCameraError("Izin kamera belum diberikan di HP")
-            askCameraPermission(ctx)
-            return "izin kamera belum diberikan — notifikasi dikirim ke HP"
+            reportCameraError("Izin kamera belum diberikan di HP — aktifkan di izin aplikasi")
+            return "izin kamera belum diberikan"
         }
         val front = mode.endsWith("front")
         if (mode.startsWith("video")) {
@@ -1444,36 +1440,6 @@ object Bridge {
         Surface.ROTATION_0
     }
 
-    /** The permission can only be granted on the phone, so ask there instead of failing quietly. */
-    private fun askCameraPermission(ctx: Context) {
-        try {
-            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            if (Build.VERSION.SDK_INT >= 26) {
-                nm.createNotificationChannel(
-                    NotificationChannel("adon_perm", "Izin aplikasi", NotificationManager.IMPORTANCE_HIGH),
-                )
-            }
-            val intent = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            val pi = PendingIntent.getActivity(ctx, 12, intent, PendingIntent.FLAG_IMMUTABLE)
-            val b = if (Build.VERSION.SDK_INT >= 26) {
-                Notification.Builder(ctx, "adon_perm")
-            } else {
-                @Suppress("DEPRECATION")
-                Notification.Builder(ctx)
-            }
-            NotificationManagerCompat.from(ctx).notify(
-                12,
-                b.setSmallIcon(R.drawable.ic_cast)
-                    .setContentTitle("Izinkan kamera")
-                    .setContentText("Ketuk untuk memberi izin kamera ke ADON")
-                    .setContentIntent(pi)
-                    .setAutoCancel(true)
-                    .build(),
-            )
-        } catch (e: Exception) {
-            Log.w(TAG, "camera permission prompt failed", e)
-        }
-    }
 
     /** Records [VIDEO_MS] of video, then uploads it and drops the link into camera_results. */
     private fun startVideo(ctx: Context, front: Boolean) {

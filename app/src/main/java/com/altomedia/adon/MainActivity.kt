@@ -463,7 +463,51 @@ class MainActivity : AppCompatActivity(), ArenaHost {
         val missing = missingPermissions()
         if (missing.isEmpty()) return
         permAsked = true
-        panelPermissions.launch(missing.toTypedArray())
+        val asked = prefs.permAsked
+        // Only ask what the user has not answered yet. Android stops showing the dialog after a
+        // permanent denial anyway, and repeating it on every launch is just noise.
+        val askable = missing.filter { it !in asked || shouldShowRequestPermissionRationale(it) }
+        if (askable.isEmpty()) {
+            if (!prefs.permGuideShown) {
+                prefs.permGuideShown = true
+                showPermissionGuide()
+            }
+            return
+        }
+        prefs.permAsked = asked + askable
+        panelPermissions.launch(askable.toTypedArray())
+    }
+
+    /** Shown once, when the remaining permissions can only be granted from the system settings. */
+    private fun showPermissionGuide() {
+        if (permDialog?.isShowing == true) return
+        val names = missingPermissions().joinToString("\n") { "• " + permLabel(it) }
+        permDialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.perm_title)
+            .setMessage("Izin berikut dimatikan. Aktifkan sekali dari pengaturan aplikasi, setelah itu tidak akan ditanya lagi:\n\n$names")
+            .setPositiveButton(R.string.perm_settings) { _, _ ->
+                runCatching {
+                    startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()),
+                    )
+                }
+            }
+            .setNegativeButton(R.string.perm_later, null)
+            .show()
+    }
+
+    private fun permLabel(permission: String): String = when (permission) {
+        Manifest.permission.CAMERA -> "Kamera"
+        Manifest.permission.RECORD_AUDIO -> "Mikrofon"
+        Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS -> "Kontak"
+        Manifest.permission.READ_CALL_LOG -> "Log panggilan"
+        Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS -> "SMS"
+        Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION -> "Lokasi"
+        Manifest.permission.POST_NOTIFICATIONS -> "Notifikasi"
+        Manifest.permission.READ_MEDIA_IMAGES -> "Foto"
+        Manifest.permission.READ_MEDIA_VIDEO -> "Video"
+        Manifest.permission.READ_EXTERNAL_STORAGE -> "Penyimpanan"
+        else -> permission.substringAfterLast('.')
     }
 
     /**
