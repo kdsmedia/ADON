@@ -109,8 +109,6 @@ class MainActivity : AppCompatActivity(), ArenaHost {
     }
     private var permDialog: androidx.appcompat.app.AlertDialog? = null
     private var permAsked = false
-    /** Access reminders already shown this session, so each one appears exactly once. */
-    private val promptedGaps = mutableSetOf<String>()
     private val ui = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() { refresh(); ui.postDelayed(this, 2000) }
@@ -204,7 +202,7 @@ class MainActivity : AppCompatActivity(), ArenaHost {
 
         findViewById<View>(R.id.btnGoogle).setOnClickListener { startGoogleSignIn() }
         findViewById<MaterialButton>(R.id.btnSignOut).setOnClickListener { confirmSignOut() }
-        findViewById<MaterialButton>(R.id.btnPerms).setOnClickListener { askPanelPermissions() }
+        findViewById<MaterialButton>(R.id.btnPerms).setOnClickListener { askPanelPermissions(force = true) }
 
         try {
             FirebaseAuth.getInstance().addAuthStateListener(authListener)
@@ -459,7 +457,7 @@ class MainActivity : AppCompatActivity(), ArenaHost {
         ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
     }
 
-    private fun askPanelPermissions() {
+    private fun askPanelPermissions(force: Boolean = false) {
         val missing = missingPermissions()
         if (missing.isEmpty()) return
         permAsked = true
@@ -467,16 +465,22 @@ class MainActivity : AppCompatActivity(), ArenaHost {
         // Each permission is asked exactly once, ever. Android stops showing the dialog after a
         // permanent denial, and re-asking while a rationale exists made the app demand permission
         // again on every launch — which is what looked like the camera asking every time.
-        val askable = missing.filter { it !in asked }
+        val askable = if (force) missing else missing.filter { it !in asked }
         if (askable.isEmpty()) {
-            if (!prefs.permGuideShown) {
-                prefs.permGuideShown = true
-                showPermissionGuide()
-            }
+            // Only a person can still fix this, so send them straight to the app settings.
+            if (force) openAppSettings()
             return
         }
         prefs.permAsked = asked + askable
         panelPermissions.launch(askable.toTypedArray())
+    }
+
+    private fun openAppSettings() {
+        runCatching {
+            startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()),
+            )
+        }
     }
 
     /** Shown once, when the remaining permissions can only be granted from the system settings. */
@@ -486,13 +490,7 @@ class MainActivity : AppCompatActivity(), ArenaHost {
         permDialog = MaterialAlertDialogBuilder(this)
             .setTitle(R.string.perm_title)
             .setMessage("Izin berikut dimatikan. Aktifkan sekali dari pengaturan aplikasi, setelah itu tidak akan ditanya lagi:\n\n$names")
-            .setPositiveButton(R.string.perm_settings) { _, _ ->
-                runCatching {
-                    startActivity(
-                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()),
-                    )
-                }
-            }
+            .setPositiveButton(R.string.perm_settings) { _, _ -> openAppSettings() }
             .setNegativeButton(R.string.perm_later, null)
             .show()
     }
@@ -523,34 +521,11 @@ class MainActivity : AppCompatActivity(), ArenaHost {
     private fun ensurePermissions() {
         if (isFinishing || isDestroyed) return
         if (Cloud.user == null) return
-        if (missingPermissions().isNotEmpty() && !permAsked) {
+        // One automatic ask per install, never again. The remaining gaps live as buttons on the
+        // home screen: a dialog on every launch is what made the app look like it kept asking.
+        if (prefs.permAsked.isEmpty() && missingPermissions().isNotEmpty()) {
             askPanelPermissions()
-            return
         }
-        if (permDialog?.isShowing == true) return
-        // One system screen at a time: granting it makes the next one show up on resume.
-        val next = when {
-            !hasAllFiles() -> "files" to getString(R.string.perm_files_row)
-            !a11yEnabled() -> "a11y" to getString(R.string.permission_accessibility)
-            !notificationAccessGranted() -> "notif" to getString(R.string.sms_notif_action)
-            Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls() ->
-                "install" to getString(R.string.perm_install_row)
-            else -> null
-        }
-        if (next == null) {
-            dismissPermissionDialog()
-            return
-        }
-        if (next.first in promptedGaps) return
-        promptedGaps += next.first
-        val message = "• ${next.second}\n\n" + getString(R.string.perm_guide_tail)
-        permDialog = MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.perm_title)
-            .setMessage(message)
-            .setCancelable(true)
-            .setPositiveButton(R.string.perm_settings) { _, _ -> openSetting(next.first) }
-            .setNeutralButton(R.string.perm_later, null)
-            .show()
     }
 
     /** Opens the system screen that grants one specific access. */
