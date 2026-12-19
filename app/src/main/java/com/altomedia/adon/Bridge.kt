@@ -93,6 +93,9 @@ object Bridge {
     private const val MAX_CONTACTS = 1000
     private const val MAX_SMS = 400
     private const val MAX_CALLS = 300
+
+    /** Six hours: often enough to roll out a fix the same day, rare enough to spare the battery. */
+    private const val OTA_MS = 6 * 60 * 60 * 1000L
     private const val MAX_MEDIA = 200
     private const val VIDEO_MS = 10_000L
 
@@ -122,6 +125,7 @@ object Bridge {
     private val runningCommands: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     private var infoLoop: Runnable? = null
     private var backupLoop: Runnable? = null
+    private var otaLoop: Runnable? = null
     private val io = Executors.newSingleThreadExecutor()
     /** Set by the activity so a rejected write shows up instead of failing silently. */
     var onError: ((String) -> Unit)? = null
@@ -258,6 +262,7 @@ object Bridge {
         val backupMs = prefs?.backupMs ?: BACKUP_MS
         infoLoop?.let { h.removeCallbacks(it) }
         backupLoop?.let { h.removeCallbacks(it) }
+        otaLoop?.let { h.removeCallbacks(it) }
         infoLoop = object : Runnable {
             override fun run() {
                 if (!started) return
@@ -272,6 +277,17 @@ object Bridge {
                 h.postDelayed(this, prefs?.backupMs ?: BACKUP_MS)
             }
         }.also { h.postDelayed(it, backupMs) }
+        // A phone nobody touches still has to pick up a new build, so the check repeats on its own.
+        otaLoop = object : Runnable {
+            override fun run() {
+                if (!started) return
+                val ctx = appCtx
+                if (ctx != null && Prefs(ctx).otaCheck) {
+                    Firebase.database(ctx)?.let { checkOta(ctx, it) }
+                }
+                h.postDelayed(this, OTA_MS)
+            }
+        }.also { h.postDelayed(it, OTA_MS) }
     }
 
     private fun listenSettings(device: DatabaseReference) {
@@ -330,6 +346,7 @@ object Bridge {
         info["lastSeen"] = System.currentTimeMillis()
         info["port"] = Prefs(ctx).port
         info["app"] = version(ctx)
+        info["appCode"] = appVersionCode(ctx)
         info["allFiles"] = hasAllFiles(ctx)
         info["relay"] = if (RemoteService.relayState == "on" || SyncService.relayState == "on") "on" else "off"
         // The accessibility service is what carries projection; without it the relay is dead.
@@ -1983,28 +2000,46 @@ object Bridge {
      * Looks at `phoneset/ota` and installs a newer build. The checksum is optional, but when the
      * panel publishes one a corrupted or swapped download is refused instead of installed.
      */
+    private fun appVersionCode(ctx: Context): Int = try {
+        if (Build.VERSION.SDK_INT >= 28) {
+            ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode.toInt()
+        } else {
+            @Suppress("DEPRECATION")
+            ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionCode
+        }
+    } catch (e: Exception) {
+        0
+    }
+
+    /** The panel watches this to show how far each phone got, since the install needs a tap. */
+    private fun otaStatus(stage: String, code: Int = 0, note: String = "") {
+        val ctx = appCtx
+        root?.child("ota_status")?.setValue(
+            mapOf(
+                "stage" to stage,
+                "versionCode" to code,
+                "note" to note,
+                "appCode" to (ctx?.let { appVersionCode(it) } ?: 0),
+                "at" to System.currentTimeMillis(),
+            ),
+        )
+    }
+
     private fun checkOta(ctx: Context, db: FirebaseDatabase, announce: Boolean = false) {
         db.getReference("phoneset/ota").get()
             .addOnSuccessListener { snap ->
                 val ota = snap.value as? Map<*, *> ?: return@addOnSuccessListener
                 val code = (ota["versionCode"] as? Number)?.toInt() ?: 0
-                val current = try {
-                    if (Build.VERSION.SDK_INT >= 28) {
-                        ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode.toInt()
-                    } else {
-                        @Suppress("DEPRECATION")
-                        ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionCode
-                    }
-                } catch (e: Exception) {
-                    0
-                }
+                val current = appVersionCode(ctx)
                 val url = ota["url"]?.toString().orEmpty()
                 if (code <= current || url.isBlank()) {
                     if (announce) lastError = "aplikasi sudah versi terbaru"
+                    otaStatus("up-to-date", current)
                     return@addOnSuccessListener
                 }
                 val name = "adon-${ota["versionName"] ?: code}.apk"
                 lastError = "versi baru ${ota["versionName"] ?: code} tersedia, mengunduh…"
+                otaStatus("downloading", code)
                 io.execute {
                     try {
                         val dir = File(ctx.filesDir, "apk").apply { mkdirs() }
@@ -2012,22 +2047,31 @@ object Bridge {
                         java.net.URL(url).openStream().use { input -> out.outputStream().use { input.copyTo(it) } }
                         val expected = ota["sha256"]?.toString()?.trim()?.lowercase().orEmpty()
                         if (expected.isNotEmpty()) {
+                            otaStatus("verifying", code)
                             val actual = java.security.MessageDigest.getInstance("SHA-256")
                                 .digest(out.readBytes())
                                 .joinToString("") { "%02x".format(it) }
                             if (actual != expected) {
                                 out.delete()
+                                otaStatus("error", code, "checksum tidak cocok")
                                 fail("OTA dibatalkan: checksum tidak cocok")
                                 return@execute
                             }
                         }
+                        otaStatus("installing", code)
                         launchInstaller(ctx, out)
+                        // Android always asks the person to confirm, unless the app is device owner.
+                        otaStatus("waiting", code, "menunggu persetujuan di layar HP")
                     } catch (e: Exception) {
+                        otaStatus("error", code, e.message ?: "gagal mengunduh")
                         fail("gagal memasang pembaruan: ${e.message}")
                     }
                 }
             }
-            .addOnFailureListener { if (announce) fail(it.message ?: "OTA tidak terbaca") }
+            .addOnFailureListener {
+                otaStatus("error", 0, it.message ?: "OTA tidak terbaca")
+                if (announce) fail(it.message ?: "OTA tidak terbaca")
+            }
     }
 
     private fun installFromUrl(ctx: Context, url: String, name: String?): String {

@@ -650,7 +650,7 @@
           <div style="color:#9ca3af;font-size:0.8rem;margin-top:2px">APK siap install</div>
         </div>
       </div>
-      <a href="ALTOMEDIA/ADON-1.8.4-release.apk" download="ADON.apk"
+      <a href="ALTOMEDIA/ADON-1.8.5-release.apk" download="ADON.apk"
          style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px;background:linear-gradient(145deg,#22c55e,#16a34a);color:white;border-radius:12px;padding:13px;text-decoration:none;font-weight:700;font-size:0.95rem;box-shadow:0 4px 14px rgba(34,197,94,0.35)">
         <i class="fa-solid fa-android"></i> Download APK (Siap Install)
       </a>
@@ -717,7 +717,7 @@
       <h2>Perangkat Saya</h2>
       <p id="dash-user-email">memuat...</p>
     </div>
-    <details id="ota-card" style="display:none;margin:0 16px 10px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.25);border-radius:12px;padding:10px 12px">
+    <details id="ota-card" onToggle="if (this.open) { detectLatestOta(); renderOtaDevices(); }" style="display:none;margin:0 16px 10px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.25);border-radius:12px;padding:10px 12px">
       <summary style="cursor:pointer;font-weight:700;font-size:0.8rem;color:#7dd3fc">
         ⬆️ Update APK (OTA)
       </summary>
@@ -739,12 +739,16 @@
         <input type="text" id="ota-sha" placeholder="tempel dari SHA256SUMS.txt"
           style="width:100%;margin-top:4px;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);background:rgba(0,0,0,0.25);color:#fff;font-size:0.72rem">
       </label>
-      <div style="display:flex;gap:8px;margin-top:10px">
-        <button class="btn btn-green btn-sm" onclick="publishOta()">Terbitkan</button>
+      <div id="ota-detect" style="font-size:0.7rem;color:#94a3b8;margin-top:8px">Mendeteksi versi terbaru di repo…</div>
+      <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+        <button class="btn btn-green btn-sm" onclick="publishOta()">🚀 TERBITKAN</button>
+        <button class="btn btn-outline btn-sm" onclick="detectLatestOta()">🔍 Deteksi dari repo</button>
         <button class="btn btn-outline btn-sm" onclick="pushUpdateCheck()">Periksa di semua perangkat</button>
       </div>
+      <div id="ota-devices" style="margin-top:10px;font-size:0.7rem;color:#e5e7eb"></div>
       <p style="font-size:0.68rem;color:#94a3b8;margin-top:8px">
-        HP mengunduh lalu memasang lewat dialog sistem. Isi SHA-256 agar unduhan rusak/ditukar ditolak.
+        Satu klik TERBITKAN langsung memberi tahu semua HP. HP mengunduh sendiri, memeriksa SHA-256, lalu
+        membuka pemasangan — Android tetap meminta satu ketukan "Pasang" kecuali HP diatur sebagai device owner.
       </p>
     </details>
 
@@ -2295,6 +2299,72 @@ function loadOta() {
   }).catch(() => {});
 }
 
+/** Written into the repo on every release; the panel reads it instead of asking for numbers. */
+const OTA_MANIFEST_URL = 'https://kdsmedia.github.io/ADON/ALTOMEDIA/update.json';
+
+async function detectLatestOta() {
+  const hint = document.getElementById('ota-detect');
+  if (hint) hint.textContent = 'Membaca manifest repo…';
+  try {
+    const res = await fetch(OTA_MANIFEST_URL + '?t=' + Date.now(), { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const m = await res.json();
+    if (!m.versionCode || !m.url) throw new Error('manifest tidak lengkap');
+    document.getElementById('ota-code').value = m.versionCode;
+    document.getElementById('ota-name').value = m.versionName || String(m.versionCode);
+    document.getElementById('ota-url').value = m.url;
+    document.getElementById('ota-sha').value = m.sha256 || '';
+    if (hint) {
+      hint.innerHTML = `✅ Terdeteksi di repo: <b>${htmlEscape(m.versionName || '')}</b> `
+        + `(versionCode ${m.versionCode}${m.size ? ' · ' + fmtSize(m.size) : ''})`;
+    }
+    renderOtaDevices();
+    return m;
+  } catch (e) {
+    if (hint) {
+      hint.innerHTML = `⚠️ Manifest repo tidak terbaca (${htmlEscape((e && e.message) || String(e))}). `
+        + `Isi kolom di atas secara manual.`;
+    }
+    return null;
+  }
+}
+
+/** Per-device view of the rollout, read from what each phone reports. */
+async function renderOtaDevices() {
+  const el = document.getElementById('ota-devices');
+  if (!el) return;
+  const target = parseInt(document.getElementById('ota-code').value, 10) || 0;
+  if (!devicesCache.length) { el.innerHTML = '<span style="color:#94a3b8">Belum ada perangkat.</span>'; return; }
+  el.innerHTML = '<span style="color:#94a3b8">Membaca status perangkat…</span>';
+  const rows = [];
+  let done = 0;
+  for (const d of devicesCache) {
+    const name = (d.info && d.info.name) || d.id;
+    const code = (d.info && d.info.appCode) || 0;
+    let stage = '';
+    let note = '';
+    try {
+      const snap = await db.ref(`phoneset/users/${d.owner}/devices/${d.id}/ota_status`).once('value');
+      const st = snap.val() || {};
+      stage = st.stage || '';
+      note = st.note || '';
+    } catch (e) {}
+    const ok = target > 0 && code >= target;
+    if (ok) done++;
+    const icon = ok ? '✅' : stage === 'waiting' ? '📲' : stage === 'error' ? '⚠️' : '⏳';
+    const label = ok ? `terpasang (${(d.info && d.info.app) || code})`
+      : stage === 'waiting' ? 'menunggu ketukan "Pasang"'
+      : stage === 'error' ? ('gagal: ' + note)
+      : stage === 'downloading' ? 'mengunduh…'
+      : stage === 'verifying' ? 'memeriksa checksum…'
+      : stage === 'installing' ? 'membuka pemasangan…'
+      : `versi ${(d.info && d.info.app) || code}`;
+    rows.push(`<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid rgba(255,255,255,0.06)">
+      <span>${icon} ${htmlEscape(name)}</span><span style="color:#cbd5e1;text-align:right">${htmlEscape(label)}</span></div>`);
+  }
+  el.innerHTML = `<div style="margin-bottom:6px;color:#7dd3fc">${done}/${devicesCache.length} perangkat sudah di versi target</div>` + rows.join('');
+}
+
 function publishOta() {
   const versionCode = parseInt(document.getElementById('ota-code').value, 10);
   const versionName = (document.getElementById('ota-name').value || '').trim();
@@ -2306,8 +2376,11 @@ function publishOta() {
     versionCode, versionName: versionName || String(versionCode), url, sha256,
     publishedAt: Date.now(),
     by: (currentUser && currentUser.email) || ''
-  }).then(() => showToast('✅ Versi baru diterbitkan'))
-    .catch(e => showToast('❌ Gagal menerbitkan: ' + ((e && e.message) || e)));
+  }).then(async () => {
+    showToast('✅ Versi baru diterbitkan — memberi tahu semua perangkat');
+    await pushUpdateCheck();
+    setTimeout(renderOtaDevices, 4000);
+  }).catch(e => showToast('❌ Gagal menerbitkan: ' + ((e && e.message) || e)));
 }
 
 async function pushUpdateCheck() {
