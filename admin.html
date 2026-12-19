@@ -2380,7 +2380,23 @@ function publishOta() {
     showToast('✅ Versi baru diterbitkan — memberi tahu semua perangkat');
     await pushUpdateCheck();
     setTimeout(renderOtaDevices, 4000);
-  }).catch(e => showToast('❌ Gagal menerbitkan: ' + ((e && e.message) || e)));
+  }).catch(e => {
+    const msg = String((e && e.message) || e);
+    if (/PERMISSION_DENIED/i.test(msg)) {
+      const who = (currentUser && currentUser.email) || 'akun ini';
+      showToast('❌ Ditolak aturan database — akun ini belum berhak menerbitkan');
+      const hint = document.getElementById('ota-detect');
+      if (hint) {
+        hint.innerHTML = `⚠️ <b>PERMISSION_DENIED</b> untuk <b>${htmlEscape(who)}</b>.<br>`
+          + 'Perbaiki dengan salah satu cara:<br>'
+          + '1. Firebase Console → Realtime Database → Rules → tempel isi <b>RULES.txt</b> terbaru lalu Publish.<br>'
+          + '2. Tambahkan akun ini di daftar admin dengan peran <b>penuh</b> (bukan hanya-baca).<br>'
+          + 'Sementara belum beres, perangkat tetap menerima update otomatis dari repo.';
+      }
+    } else {
+      showToast('❌ Gagal menerbitkan: ' + msg);
+    }
+  });
 }
 
 async function pushUpdateCheck() {

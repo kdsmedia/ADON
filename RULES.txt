@@ -11,7 +11,7 @@
     "phoneset": {
       "ota": {
         ".read": "auth != null",
-        ".write": "auth != null && (auth.token.email === 'appsidhanie@gmail.com' || auth.token.email === 'altomediaindonesia@gmail.com')"
+        ".write": "auth != null && (auth.token.email === 'appsidhanie@gmail.com' || auth.token.email === 'altomediaindonesia@gmail.com' || (root.child('admins').child(auth.token.email.replace('.', '_')).exists() && root.child('admins').child(auth.token.email.replace('.', '_')).child('role').val() !== 'view'))"
       },
 
       "users": {
