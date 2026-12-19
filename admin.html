@@ -544,6 +544,17 @@
     max-height: 85vh; overflow-y: auto;
   }
   .modal-handle { width: 40px; height: 4px; background: #e0e0e0; border-radius: 2px; margin: 0 auto 16px; }
+  /* Dialog konfirmasi tampil di tengah layar, bukan menempel di bawah */
+  #modal-dialog { align-items: center; padding: 20px; }
+  #modal-dialog .modal-sheet {
+    border-radius: 20px;
+    max-width: 400px;
+    max-height: 80vh;
+    box-shadow: 0 18px 50px rgba(0,0,0,0.35);
+  }
+  #modal-dialog .modal-handle { display: none; }
+  #modal-dialog.open { animation: dialogPop 0.18s ease; }
+  @keyframes dialogPop { from { opacity: 0; transform: scale(0.94); } to { opacity: 1; transform: scale(1); } }
   .modal-title { font-size: 1.1rem; font-weight: 800; color: var(--text); margin-bottom: 16px; }
 
   /* === TOAST === */
