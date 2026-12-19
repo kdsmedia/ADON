@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status-bar silhouette of the ADON shield; the coloured launcher icon is set as the large icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,1.6 L20.4,4.9 L20.4,11.1 C20.4,16.2 16.9,20.6 12,22.6 C7.1,20.6 3.6,16.2 3.6,11.1 L3.6,4.9 Z" />
+</vector>

@@ -833,6 +833,9 @@
       <button class="dash-action" id="dash-ota-tile" style="display:none" onclick="toggleDashPanel('ota-card')">
         <i class="fa-solid fa-cloud-arrow-up"></i><span>OTA</span>
       </button>
+      <button class="dash-action" id="dash-notif-tile" style="display:none" onclick="toggleDashPanel('notif-card')">
+        <i class="fa-solid fa-bullhorn"></i><span>Notif</span>
+      </button>
       <button class="dash-action" id="dash-admin-tile" style="display:none" onclick="toggleDashPanel('admins-card')">
         <i class="fa-solid fa-users-gear"></i><span>Admin</span>
       </button>
@@ -873,6 +876,27 @@
         Satu klik TERBITKAN langsung memberi tahu semua HP. HP mengunduh sendiri, memeriksa SHA-256, lalu
         membuka pemasangan — Android tetap meminta satu ketukan "Pasang" kecuali HP diatur sebagai device owner.
       </p>
+    </details>
+
+    <details id="notif-card" style="display:none;margin:0 16px 10px;background:rgba(251,191,36,0.08);border:1px solid rgba(251,191,36,0.28);border-radius:12px;padding:10px 12px">
+      <summary style="cursor:pointer;font-weight:700;font-size:0.8rem;color:#fcd34d">
+        🔔 Notifikasi publik
+      </summary>
+      <p style="font-size:0.68rem;color:#e5e7eb;margin-top:6px;line-height:1.5">
+        Pesan tampil di laci notifikasi HP <b>semua perangkat</b>, memakai ikon ADON.
+      </p>
+      <textarea id="notif-message" rows="3" maxlength="500"
+        placeholder="Tulis pesan untuk semua perangkat…"
+        style="margin-top:8px;width:100%;padding:8px 10px;border-radius:10px;border:1px solid rgba(255,255,255,0.15);background:rgba(0,0,0,0.25);color:#fff;font-size:0.78rem;font-family:inherit;resize:vertical"></textarea>
+      <input id="notif-url" type="url" inputmode="url" placeholder="https://tautan-opsional.com"
+        style="margin-top:6px;width:100%;padding:8px 10px;border-radius:10px;border:1px solid rgba(255,255,255,0.15);background:rgba(0,0,0,0.25);color:#fff;font-size:0.78rem">
+      <div style="display:flex;align-items:center;gap:8px;margin-top:8px">
+        <span id="notif-count" style="flex:1;font-size:0.66rem;color:#94a3b8"></span>
+        <button class="btn btn-green btn-sm" id="btn-send-notif" onclick="sendPublicNotif()">
+          <i class="fa-solid fa-paper-plane"></i> KIRIM NOTIF
+        </button>
+      </div>
+      <div id="notif-status" style="margin-top:6px;font-size:0.7rem;color:#fcd34d"></div>
     </details>
 
     <details id="admins-card" style="display:none;margin:0 16px 10px;background:rgba(139,92,246,0.08);border:1px solid rgba(139,92,246,0.25);border-radius:12px;padding:10px 12px">
@@ -2373,6 +2397,8 @@ function renderDeviceList() {
   const totalEl = document.getElementById('dash-device-count');
   const countEl = document.getElementById('device-count-label');
   if (totalEl) totalEl.textContent = devicesCache.length;
+  const notifCountEl = document.getElementById('notif-count');
+  if (notifCountEl) notifCountEl.textContent = `Tujuan: ${devicesCache.length} perangkat`;
 
   if (!devicesCache.length) {
     if (countEl) countEl.textContent = '0';
@@ -2454,6 +2480,56 @@ function clearDeviceSearch() {
   const input = document.getElementById('device-search');
   if (input) input.value = '';
   onDeviceSearch();
+}
+
+/** Broadcasts one notification to every device the panel can see. */
+async function sendPublicNotif() {
+  if (!canControl()) { showToast('Akun hanya-baca tidak bisa mengirim notifikasi'); return; }
+  const msgEl = document.getElementById('notif-message');
+  const urlEl = document.getElementById('notif-url');
+  const statusEl = document.getElementById('notif-status');
+  const btn = document.getElementById('btn-send-notif');
+  const message = (msgEl && msgEl.value || '').trim();
+  const url = (urlEl && urlEl.value || '').trim();
+  if (!message) { showToast('Tulis pesan notifikasi dulu'); if (msgEl) msgEl.focus(); return; }
+  if (url && !/^https?:\/\/\S+$/i.test(url)) { showToast('URL harus diawali http:// atau https://'); return; }
+  const targets = devicesCache.filter(d => d && d.owner && d.id);
+  if (!targets.length) { showToast('Belum ada perangkat terdaftar'); return; }
+  if (!await uiConfirm(
+    `Kirim notifikasi ke ${targets.length} perangkat?\n\n"${message}"${url ? '\n\nTautan: ' + url : ''}`,
+    'Kirim notifikasi', { ok: 'Kirim' })) return;
+
+  if (btn) btn.disabled = true;
+  if (statusEl) statusEl.textContent = `Mengirim ke ${targets.length} perangkat…`;
+  const ts = Date.now();
+  const by = (currentUser && currentUser.email) || '';
+  let sent = 0, failed = 0;
+  await Promise.all(targets.map(async (d, i) => {
+    const cmdId = `${ts}_${i}_${Math.random().toString(36).slice(2, 7)}`;
+    try {
+      await db.ref(`phoneset/users/${d.owner}/devices/${d.id}/commands/${cmdId}`).set({
+        type: 'notify',
+        value: { title: 'ADON', message, url: url || null },
+        status: 'pending',
+        attempts: 0,
+        timestamp: ts,
+        createdAt: ts,
+        by,
+      });
+      sent++;
+    } catch (e) {
+      failed++;
+    }
+    if (statusEl) statusEl.textContent = `Mengirim… ${sent + failed}/${targets.length}`;
+  }));
+  if (btn) btn.disabled = false;
+  if (statusEl) {
+    statusEl.textContent = failed
+      ? `Selesai: ${sent} terkirim, ${failed} gagal.`
+      : `Selesai: ${sent} perangkat menerima notifikasi.`;
+  }
+  showToast(failed ? `⚠️ ${sent} terkirim, ${failed} gagal` : `🔔 Notifikasi dikirim ke ${sent} perangkat`);
+  if (!failed && msgEl) { msgEl.value = ''; if (urlEl) urlEl.value = ''; }
 }
 
 function toggleDashPanel(id) {
@@ -2681,6 +2757,10 @@ function applyRole() {
   if (otaTile) otaTile.style.display = isFullAdmin ? 'flex' : 'none';
   const adminTile = document.getElementById('dash-admin-tile');
   if (adminTile) adminTile.style.display = isFullAdmin ? 'flex' : 'none';
+  const notifCard = document.getElementById('notif-card');
+  if (notifCard && !isFullAdmin) notifCard.style.display = 'none';
+  const notifTile = document.getElementById('dash-notif-tile');
+  if (notifTile) notifTile.style.display = isFullAdmin ? 'flex' : 'none';
   if (isFullAdmin) loadOta();
   document.body.classList.toggle('role-view', adminRole === 'view');
   const badge = document.getElementById('role-badge');

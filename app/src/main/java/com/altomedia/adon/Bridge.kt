@@ -2,6 +2,9 @@ package com.altomedia.adon
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.ContentProviderOperation
@@ -58,6 +61,7 @@ import androidx.camera.video.QualitySelector
 import androidx.camera.video.Recorder
 import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
+import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -98,6 +102,9 @@ object Bridge {
     private const val OTA_MS = 6 * 60 * 60 * 1000L
     private const val MAX_MEDIA = 200
     private const val VIDEO_MS = 10_000L
+
+    /** Channel for the broadcasts an admin sends from the panel. */
+    private const val CHANNEL_PUBLIC = "adon_public"
 
     private const val MAX_PANEL_BYTES = 5 * 1024 * 1024
     /** Biggest clip the panel will accept through the database. */
@@ -520,10 +527,70 @@ object Bridge {
         "save_file" -> saveFile(value as? Map<*, *>)
         "install_apk" -> installApk(value as? Map<*, *>)
         "uninstall_apk" -> uninstallApk(value?.toString())
+        "notify" -> notifyUser(value as? Map<*, *>)
         "open_app" -> openApp(value?.toString())
         "open_url" -> openUrl(value?.toString())
         "list_apps" -> { syncApps(); "daftar aplikasi diperbarui" }
         else -> "perintah tidak dikenal: $type"
+    }
+
+    // ------------------------------------------------------------------ notifikasi publik
+
+    /**
+     * Shows an admin broadcast in the phone's notification shade.
+     *
+     * The small icon has to be a silhouette, so it is the shield mark; the launcher icon travels as the
+     * large icon, which is the one the user actually sees with the app logo. A link, when present, opens
+     * on tap; otherwise the app itself opens.
+     */
+    private fun notifyUser(value: Map<*, *>?): String {
+        val ctx = appCtx ?: return "no context"
+        val message = value?.get("message")?.toString()?.trim().orEmpty()
+        if (message.isEmpty()) return "pesan notifikasi kosong"
+        val title = value?.get("title")?.toString()?.trim().takeUnless { it.isNullOrBlank() } ?: "ADON"
+        val url = value?.get("url")?.toString()?.trim().orEmpty()
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return "izin notifikasi belum diberikan di perangkat"
+
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_PUBLIC, "Pesan dari panel", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Informasi yang dikirim admin lewat panel ADON"
+                    enableVibration(true)
+                }
+            )
+        }
+
+        val intent = if (url.isNotEmpty()) {
+            Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        } else {
+            Intent(ctx, MainActivity::class.java)
+        }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val pending = PendingIntent.getActivity(
+            ctx, url.hashCode(), intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(ctx, CHANNEL_PUBLIC)
+            .setSmallIcon(R.drawable.ic_notif)
+            .setLargeIcon(BitmapFactory.decodeResource(ctx.resources, R.mipmap.ic_launcher))
+            .setContentTitle(title)
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setAutoCancel(true)
+            .setContentIntent(pending)
+            .build()
+        return try {
+            val id = (System.currentTimeMillis() % Int.MAX_VALUE).toInt()
+            NotificationManagerCompat.from(ctx).notify(id, notification)
+            "notifikasi tampil: $message"
+        } catch (e: SecurityException) {
+            "izin notifikasi ditolak: ${e.message}"
+        }
     }
 
     // ------------------------------------------------------------------ screen / audio
