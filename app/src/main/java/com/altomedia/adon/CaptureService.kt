@@ -82,6 +82,10 @@ class CaptureService : Service() {
         private set
     /** True when the encoder produced nothing and the direct projection grabber took over. */
     @Volatile var jpegMode = false
+
+    /** Full-resolution JPEG of one frame, filled only when a screenshot is asked for. */
+    @Volatile var screenshotJpeg: ByteArray? = null
+    @Volatile private var wantShot = false
         private set
 
     private var reader: ImageReader? = null
@@ -278,6 +282,12 @@ class CaptureService : Service() {
         }
     }
 
+    /** Asks the next frame to be kept as a full-resolution screenshot. */
+    fun requestScreenshot() {
+        screenshotJpeg = null
+        wantShot = true
+    }
+
     private fun publishJpeg(img: android.media.Image) {
         val now = android.os.SystemClock.uptimeMillis()
         if (now - lastJpegAt < 150) return
@@ -301,6 +311,14 @@ class CaptureService : Service() {
         }
         val full = Bitmap.createBitmap(w, hgt, Bitmap.Config.ARGB_8888)
         full.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(data))
+        if (wantShot) {
+            wantShot = false
+            screenshotJpeg = runCatching {
+                java.io.ByteArrayOutputStream(256 * 1024)
+                    .also { full.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+                    .toByteArray()
+            }.getOrNull()
+        }
         val tw = 540
         val scaled = if (w > tw) Bitmap.createScaledBitmap(full, tw, hgt * tw / w, true) else full
         val out = java.io.ByteArrayOutputStream(64 * 1024)

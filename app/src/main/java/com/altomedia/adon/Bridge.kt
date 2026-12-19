@@ -339,6 +339,11 @@ object Bridge {
             NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
         info["relayError"] = RemoteService.relayError ?: SyncService.relayError ?: ""
         info["storage"] = storageInfo(ctx)
+        info["screenOn"] = try {
+            (ctx.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
+        } catch (e: Exception) {
+            false
+        }
         info["ringer"] = try {
             when ((ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager).ringerMode) {
                 AudioManager.RINGER_MODE_SILENT -> "silent"
@@ -525,13 +530,19 @@ object Bridge {
         }
     }
 
+    /**
+     * Android 8 has no accessibility screenshot at all, Android 9-10 only offers the global action,
+     * and Android 11+ has a direct call. Each path reports what actually happened, and the older
+     * ones fall back to the projection the app already has.
+     */
     private fun screenshot(): String {
         val ctx = appCtx ?: return "no context"
         val svc = RemoteService.instance ?: return "aksesibilitas belum aktif"
+        if (Build.VERSION.SDK_INT < 28) return screenshotViaProjection(ctx)
         if (Build.VERSION.SDK_INT < 30) {
-            if (Build.VERSION.SDK_INT < 28) return "screenshot butuh Android 9+"
+            val since = System.currentTimeMillis()
             svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT)
-            h.postDelayed({ uploadLatestScreenshot(ctx) }, 1500)
+            h.postDelayed({ uploadLatestScreenshot(ctx, since) }, 1500)
             return "screenshot diambil lewat sistem"
         }
         val latch = java.util.concurrent.CountDownLatch(1)
@@ -545,13 +556,12 @@ object Bridge {
                     screenshot.hardwareBuffer.close()
                     val name = "shot_${System.currentTimeMillis()}.jpg"
                     publish(ctx, bytes.toByteArray(), "image/jpeg", name) { url ->
-                        if (url != null) {
-                            root?.child("screenshots/${System.currentTimeMillis()}")
-                                ?.setValue(mapOf("url" to url, "timestamp" to System.currentTimeMillis()))
-                            out = "screenshot dikirim"
-                        }
+                        if (url != null) recordScreenshot(url)
                     }
+                    // The upload continues in the background; the capture itself already worked.
+                    out = "screenshot diambil"
                 } catch (e: Exception) {
+                    out = "screenshot gagal: ${e.message}"
                     Log.w(TAG, "screenshot encode failed", e)
                 } finally {
                     latch.countDown()
@@ -567,17 +577,47 @@ object Bridge {
         return out
     }
 
+    /** Android 8 has no system screenshot, so a frame is taken from the running projection. */
+    private fun screenshotViaProjection(ctx: Context): String {
+        val cs = CaptureService.instance
+            ?: return "Screenshot di Android 8 butuh proyeksi aktif — buka menu Proyeksi sekali"
+        if (!cs.jpegMode) cs.startJpegFallback("screenshot")
+        cs.requestScreenshot()
+        h.postDelayed({
+            val bytes = cs.screenshotJpeg
+            if (bytes == null) {
+                lastError = "screenshot: layar belum menghasilkan gambar"
+            } else {
+                publish(ctx, bytes, "image/jpeg", "shot_${System.currentTimeMillis()}.jpg") { url ->
+                    if (url != null) recordScreenshot(url)
+                }
+            }
+        }, 1_500)
+        return "screenshot diambil lewat proyeksi"
+    }
+
+    private fun recordScreenshot(url: String) {
+        root?.child("screenshots/${System.currentTimeMillis()}")?.setValue(
+            mapOf("url" to url, "timestamp" to System.currentTimeMillis()),
+        )
+    }
+
     /** Android 9/10 cannot hand a bitmap to apps, so pick up the file the system just saved. */
-    private fun uploadLatestScreenshot(ctx: Context) {
+    private fun uploadLatestScreenshot(ctx: Context, since: Long) {
         io.execute {
             try {
                 val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
                 val projection = arrayOf(MediaStore.MediaColumns._ID)
+                // Only a file written after the request is the screenshot we asked for.
+                val from = (since - 5_000L) / 1000L
                 ctx.contentResolver.query(
-                    collection, projection, null, null,
+                    collection, projection, "${MediaStore.MediaColumns.DATE_ADDED} >= ?", arrayOf(from.toString()),
                     "${MediaStore.MediaColumns.DATE_ADDED} DESC",
                 )?.use { c ->
-                    if (!c.moveToNext()) return@use
+                    if (!c.moveToNext()) {
+                        lastError = "screenshot: berkas tidak ditemukan"
+                        return@use
+                    }
                     val item = ContentUris.withAppendedId(collection, c.getLong(0))
                     val bytes = ctx.contentResolver.openInputStream(item)?.use { it.readBytes() } ?: return@use
                     publish(ctx, bytes, "image/jpeg", "shot_${System.currentTimeMillis()}.jpg") { url ->
