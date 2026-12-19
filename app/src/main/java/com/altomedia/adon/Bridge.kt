@@ -459,6 +459,7 @@ object Bridge {
         "delete_contact" -> deleteContact(value?.toString())
         "delete_sms" -> deleteSms(value?.toString())
         "delete_call" -> deleteCall(value?.toString())
+        "call" -> placeCall(value?.toString())
         "check_update" -> {
             val ctx = appCtx ?: return "tidak ada konteks"
             val db = Firebase.database(ctx) ?: return "firebase belum siap"
@@ -995,7 +996,7 @@ object Bridge {
                 val type = when (c.getInt(3)) {
                     CallLog.Calls.INCOMING_TYPE -> "incoming"
                     CallLog.Calls.OUTGOING_TYPE -> "outgoing"
-                    CallLog.Calls.MISSED_TYPE -> "missed"
+                    CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE, CallLog.Calls.BLOCKED_TYPE -> "missed"
                     else -> "incoming"
                 }
                 out[c.getString(0)] = mapOf(
@@ -1017,6 +1018,25 @@ object Bridge {
         ctx.contentResolver.delete(CallLog.Calls.CONTENT_URI, "${CallLog.Calls._ID}=?", arrayOf(id))
         root?.child("calls/$id")?.removeValue()
         return "log panggilan dihapus"
+    }
+
+    /**
+     * Dials from the phone. ACTION_CALL needs the runtime permission; without it the dialer opens
+     * prefilled instead, which still lets the person finish the call with one tap.
+     */
+    private fun placeCall(raw: String?): String {
+        val ctx = appCtx ?: return "no context"
+        val number = (raw ?: "").trim()
+        if (number.isEmpty()) return "nomor kosong"
+        val direct = granted(ctx, Manifest.permission.CALL_PHONE)
+        val intent = Intent(if (direct) Intent.ACTION_CALL else Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number)))
+        return try {
+            startActivity(ctx, intent)
+            if (direct) "memanggil $number" else "dialer dibuka untuk $number — izin telepon belum aktif"
+        } catch (e: Exception) {
+            lastError = "telepon: ${e.message}"
+            "gagal memanggil: ${e.message}"
+        }
     }
 
     // ------------------------------------------------------------------ gallery

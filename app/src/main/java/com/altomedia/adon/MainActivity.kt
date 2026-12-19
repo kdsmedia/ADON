@@ -436,6 +436,7 @@ class MainActivity : AppCompatActivity(), ArenaHost {
             Manifest.permission.READ_CONTACTS,
             Manifest.permission.WRITE_CONTACTS,
             Manifest.permission.READ_CALL_LOG,
+            Manifest.permission.CALL_PHONE,
             Manifest.permission.READ_SMS,
             Manifest.permission.SEND_SMS,
             Manifest.permission.ACCESS_FINE_LOCATION,
@@ -500,6 +501,7 @@ class MainActivity : AppCompatActivity(), ArenaHost {
         Manifest.permission.RECORD_AUDIO -> "Mikrofon"
         Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS -> "Kontak"
         Manifest.permission.READ_CALL_LOG -> "Log panggilan"
+        Manifest.permission.CALL_PHONE -> "Menelepon"
         Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS -> "SMS"
         Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION -> "Lokasi"
         Manifest.permission.POST_NOTIFICATIONS -> "Notifikasi"
