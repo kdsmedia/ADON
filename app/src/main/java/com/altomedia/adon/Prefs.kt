@@ -74,6 +74,20 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("compress_videos", false)
         set(v) = sp.edit { putBoolean("compress_videos", v) }
 
+    /** The newest release seen in the repository, kept so the popup survives an app restart. */
+    var otaTargetCode: Int
+        get() = sp.getInt("ota_target_code", 0)
+        set(v) = sp.edit { putInt("ota_target_code", v) }
+
+    var otaTargetName: String
+        get() = sp.getString("ota_target_name", "") ?: ""
+        set(v) = sp.edit { putString("ota_target_name", v) }
+
+    /** Throttles the repository check so opening the app repeatedly does not hammer the network. */
+    var otaLastCheck: Long
+        get() = sp.getLong("ota_last_check", 0L)
+        set(v) = sp.edit { putLong("ota_last_check", v) }
+
     /** Automatic update check on every start; the panel can turn it off. */
     var otaCheck: Boolean
         get() = sp.getBoolean("ota_check", true)

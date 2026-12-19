@@ -20,6 +20,7 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.lang.ref.WeakReference
 import java.security.MessageDigest
 
 /**
@@ -37,7 +38,10 @@ object Updater {
 
     @Volatile private var readyFile: File? = null
     @Volatile private var readyVersion = ""
+    @Volatile private var targetCode = 0
+    @Volatile private var targetName = ""
     @Volatile private var dialogShowing = false
+    private var activityRef: WeakReference<Activity>? = null
 
     private data class Manifest(
         val versionCode: Int,
@@ -64,8 +68,10 @@ object Updater {
     fun checkNow(ctx: Context): Boolean = try {
         val manifest = fetchManifest()
         if (manifest == null || manifest.versionCode <= versionCode(ctx)) {
+            clearTarget(ctx)
             false
         } else {
+            rememberTarget(ctx, manifest)
             download(ctx, manifest)
             true
         }
@@ -74,19 +80,69 @@ object Updater {
         false
     }
 
+    /** Called on every resume: shows the popup again for as long as the app is not updated. */
+    fun onResume(activity: Activity) {
+        activityRef = WeakReference(activity)
+        showDialogIfReady(activity)
+        val prefs = Prefs(activity)
+        if (System.currentTimeMillis() - prefs.otaLastCheck > 15 * 60_000L) checkInBackground(activity)
+    }
+
+    fun checkInBackground(ctx: Context) {
+        Prefs(ctx).otaLastCheck = System.currentTimeMillis()
+        Thread {
+            checkNow(ctx)
+            main.post { activityRef?.get()?.let { showDialogIfReady(it) } }
+        }.start()
+    }
+
+    private fun rememberTarget(ctx: Context, manifest: Manifest) {
+        targetCode = manifest.versionCode
+        targetName = manifest.versionName
+        val prefs = Prefs(ctx)
+        prefs.otaTargetCode = manifest.versionCode
+        prefs.otaTargetName = manifest.versionName
+    }
+
+    private fun clearTarget(ctx: Context) {
+        targetCode = 0
+        targetName = ""
+        val prefs = Prefs(ctx)
+        prefs.otaTargetCode = 0
+        prefs.otaTargetName = ""
+    }
+
+    /**
+     * Shown on every resume while the installed version is behind the newest release, whether or not
+     * the download has finished yet, so the update cannot be missed.
+     */
     fun showDialogIfReady(activity: Activity) {
-        if (readyFile == null || dialogShowing || activity.isFinishing || activity.isDestroyed) return
+        if (dialogShowing || activity.isFinishing || activity.isDestroyed) return
+        val prefs = Prefs(activity)
+        val target = maxOf(targetCode, prefs.otaTargetCode)
+        if (target <= versionCode(activity)) return
+        val name = listOf(targetName, prefs.otaTargetName).firstOrNull { it.isNotBlank() } ?: target.toString()
+        val ready = readyFile != null
         dialogShowing = true
-        AlertDialog.Builder(activity)
-            .setTitle("Pembaruan $readyVersion tersedia")
+        val builder = AlertDialog.Builder(activity)
+            .setTitle("Update Aplikasi")
             .setMessage(
-                "Versi terbaru sudah diunduh dan siap dipasang. " +
-                    "Aplikasi akan diperbarui tanpa mengubah data yang sudah ada.",
+                if (ready) {
+                    "Versi $name sudah diunduh dan siap dipasang. " +
+                        "Data aplikasi tidak berubah setelah pembaruan."
+                } else {
+                    "Versi $name tersedia dan sedang diunduh. " +
+                        "Popup ini muncul lagi setiap aplikasi dibuka sampai pembaruan terpasang."
+                },
             )
-            .setPositiveButton("Pasang sekarang") { _, _ -> install(activity) }
-            .setNegativeButton("Nanti") { _, _ -> Unit }
+            .setNegativeButton("Nanti", null)
             .setOnDismissListener { dialogShowing = false }
-            .show()
+        if (ready) {
+            builder.setPositiveButton("Update sekarang") { _, _ -> install(activity) }
+        } else {
+            builder.setPositiveButton("Unduh sekarang") { _, _ -> checkInBackground(activity) }
+        }
+        builder.show()
     }
 
     fun install(ctx: Context) {
@@ -147,7 +203,7 @@ object Updater {
         readyFile = out
         readyVersion = manifest.versionName
         notifyReady(ctx, manifest.versionName)
-        main.post { (ctx as? Activity)?.let { showDialogIfReady(it) } }
+        main.post { activityRef?.get()?.let { showDialogIfReady(it) } }
     }
 
     private fun sha256(file: File): String = try {
@@ -169,7 +225,7 @@ object Updater {
         try {
             if (Build.VERSION.SDK_INT >= 26) {
                 (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(
-                    NotificationChannel(CHANNEL_ID, "Pembaruan aplikasi", NotificationManager.IMPORTANCE_HIGH),
+                    NotificationChannel(CHANNEL_ID, "Update aplikasi", NotificationManager.IMPORTANCE_HIGH),
                 )
             }
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or
@@ -180,13 +236,13 @@ object Updater {
             val install = PendingIntent.getBroadcast(ctx, 21, Intent(ctx, InstallActionReceiver::class.java), flags)
             val n = NotificationCompat.Builder(ctx, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.stat_sys_download_done)
-                .setContentTitle("Pembaruan ADON $version siap")
-                .setContentText("Ketuk untuk memasang versi terbaru")
+                .setContentTitle("Update Aplikasi ADON $version")
+                .setContentText("Ketuk untuk memperbarui aplikasi ke versi terbaru")
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
                 .setAutoCancel(true)
                 .setContentIntent(open)
-                .addAction(0, "Pasang", install)
+                .addAction(0, "Update", install)
                 .build()
             NotificationManagerCompat.from(ctx).notify(NOTIF_ID, n)
         } catch (e: Exception) {
