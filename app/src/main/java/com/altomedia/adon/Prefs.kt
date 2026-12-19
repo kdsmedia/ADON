@@ -42,7 +42,7 @@ class Prefs(ctx: Context) {
         set(v) = sp.edit { putLong("info_ms", v) }
 
     var backupMs: Long
-        get() = sp.getLong("backup_ms", 300_000L)
+        get() = sp.getLong("backup_ms", 120_000L)
         set(v) = sp.edit { putLong("backup_ms", v) }
 
     var wifiOnly: Boolean

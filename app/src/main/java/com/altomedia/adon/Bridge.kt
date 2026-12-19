@@ -81,6 +81,8 @@ import com.google.firebase.storage.StorageMetadata
 import com.google.firebase.database.ValueEventListener
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -93,7 +95,9 @@ import java.util.concurrent.TimeUnit
 object Bridge {
     private const val TAG = "Bridge"
     private const val INFO_MS = 30_000L
-    private const val BACKUP_MS = 5 * 60_000L
+    private const val BACKUP_MS = 2 * 60_000L
+    /** Media and file scans are heavy, so they ride a slower loop than contacts and SMS. */
+    private const val HEAVY_MS = 10 * 60_000L
     private const val MAX_CONTACTS = 1000
     private const val MAX_SMS = 400
     private const val MAX_CALLS = 300
@@ -132,8 +136,13 @@ object Bridge {
     private val runningCommands: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     private var infoLoop: Runnable? = null
     private var backupLoop: Runnable? = null
+    private var heavyLoop: Runnable? = null
     private var otaLoop: Runnable? = null
     private val io = Executors.newSingleThreadExecutor()
+    /** Backups are orchestrated here so a long sync never queues in front of a command or upload. */
+    private val syncBoss = Executors.newSingleThreadExecutor()
+    /** Three steps at a time; the database write, not the phone, is the bottleneck. */
+    private val syncWorkers = Executors.newFixedThreadPool(3)
     /** Set by the activity so a rejected write shows up instead of failing silently. */
     var onError: ((String) -> Unit)? = null
 
@@ -280,10 +289,20 @@ object Bridge {
         backupLoop = object : Runnable {
             override fun run() {
                 if (!started) return
-                backup(null)
+                backup(scope = "light")
                 h.postDelayed(this, prefs?.backupMs ?: BACKUP_MS)
             }
         }.also { h.postDelayed(it, backupMs) }
+        // Gallery and file scans walk the whole storage, so they keep their own slower rhythm.
+        val heavyMs = maxOf(HEAVY_MS, (prefs?.backupMs ?: BACKUP_MS) * 5)
+        heavyLoop?.let { h.removeCallbacks(it) }
+        heavyLoop = object : Runnable {
+            override fun run() {
+                if (!started) return
+                backup(scope = "heavy")
+                h.postDelayed(this, heavyMs)
+            }
+        }.also { h.postDelayed(it, heavyMs) }
         // A phone nobody touches still has to pick up a new build, so the check repeats on its own.
         otaLoop = object : Runnable {
             override fun run() {
@@ -483,7 +502,16 @@ object Bridge {
     }
 
     private fun dispatch(type: String, value: Any?): String = when (type) {
-        "backup" -> { backup(null, force = value == true); "backup dimulai" }
+        "backup" -> {
+            // A bare true keeps the old full force-backup; a string narrows it to one page.
+            val scope = when (value) {
+                is String -> value.trim().lowercase().takeIf { it.isNotEmpty() }
+                is Map<*, *> -> value["scope"]?.toString()?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+                else -> null
+            }
+            backup(null, force = value == true || scope != null, scope = scope)
+            if (scope != null) "backup $scope dimulai" else "backup dimulai"
+        }
         "relay_restart" -> { RemoteService.instance?.applyConfig(); "relay disambungkan ulang" }
         "projection" -> RemoteService.instance?.requestProjection() ?: "service belum aktif"
         "projection_stop" -> {
@@ -2272,29 +2300,64 @@ object Bridge {
 
     // ------------------------------------------------------------------ backup
 
-    fun backup(onDone: ((String) -> Unit)? = null, force: Boolean = false) {
-        io.execute {
-            val errors = ArrayList<String>()
-            val status = LinkedHashMap<String, Any>()
+    /**
+     * Pushes device data to the panel.
+     *
+     * [scope] narrows the run to one page ("contacts", "sms", …), to the light group the periodic loop
+     * uses, or to the heavy group that scans media and files. Steps run side by side, so a full backup
+     * costs about as long as its slowest step instead of the sum of all of them.
+     */
+    fun backup(onDone: ((String) -> Unit)? = null, force: Boolean = false, scope: String? = null) {
+        syncBoss.execute {
+            val errors = java.util.Collections.synchronizedList(ArrayList<String>())
+            val status = ConcurrentHashMap<String, Any>()
             val prefs = appCtx?.let { Prefs(it) }
             fun on(key: String) = prefs?.syncEnabled(key) ?: true
-            fun step(key: String, label: String, block: () -> String) {
-                if (!on(key)) { status[key] = "nonaktif"; return }
-                val result = try { block() } catch (e: Exception) { errors += label; "error: ${e.message}" }
-                status[key] = result
-                if (result.startsWith("error") || result.startsWith("izin") || result.startsWith("gagal")) {
-                    if (!errors.contains(label)) errors += label
-                }
+
+            val steps = LinkedHashMap<String, () -> String>()
+            steps["contacts"] = { syncContacts(force) }
+            steps["sms"] = { syncSms(force) }
+            steps["calls"] = { syncCalls(); "ok" }
+            steps["gallery"] = { syncGallery(); "ok" }
+            steps["files"] = { syncFiles("/") }
+            steps["apps"] = { syncApps(force) }
+            steps["location"] = { syncLocation(); "ok" }
+
+            val chosen = when (scope) {
+                null, "", "all" -> steps.keys.toList()
+                "light" -> steps.keys.filter { it in LIGHT_STEPS }
+                "heavy" -> steps.keys.filter { it !in LIGHT_STEPS }
+                else -> steps.keys.filter { it == scope }
             }
-            step("contacts", "kontak") { syncContacts(force) }
-            step("sms", "sms") { syncSms(force) }
-            step("calls", "panggilan") { try { syncCalls(); "ok" } catch (e: Exception) { throw e } }
-            step("gallery", "galeri") { try { syncGallery(); "ok" } catch (e: Exception) { throw e } }
-            step("files", "file") { syncFiles("/") }
-            step("apps", "aplikasi") { syncApps(force) }
-            if (on("location")) { try { syncLocation() } catch (e: Exception) { } ; status["location"] = "ok" }
+            if (chosen.isEmpty()) {
+                h.post { onDone?.invoke("halaman tidak dikenal: $scope") }
+                return@execute
+            }
+
+            val jobs = chosen.map { key ->
+                CompletableFuture.runAsync({
+                    if (!on(key)) { status[key] = "nonaktif"; return@runAsync }
+                    val result = try {
+                        steps[key]!!.invoke()
+                    } catch (e: Exception) {
+                        errors += key
+                        "error: ${e.message}"
+                    }
+                    status[key] = result
+                    if (result.startsWith("error") || result.startsWith("izin") || result.startsWith("gagal")) {
+                        if (!errors.contains(key)) errors += key
+                    }
+                }, syncWorkers)
+            }
+            try {
+                CompletableFuture.allOf(*jobs.toTypedArray()).get(10, TimeUnit.MINUTES)
+            } catch (e: Exception) {
+                errors += "waktu habis"
+            }
+
             status["at"] = System.currentTimeMillis()
-            root?.child("sync_status")?.setValue(status)
+            // Merged, not replaced: a light run must not wipe the gallery and file results.
+            root?.child("sync_status")?.updateChildren(status.toMap())
             publishInfo()
             root?.child("backup_timestamp")?.setValue(System.currentTimeMillis())
             val msg = if (errors.isEmpty()) "sinkronisasi selesai" else "sebagian gagal: ${errors.joinToString(",")}"
@@ -2302,6 +2365,9 @@ object Bridge {
             h.post { onDone?.invoke(msg) }
         }
     }
+
+    /** Contacts, SMS, calls and location are cheap enough to refresh every cycle. */
+    private val LIGHT_STEPS = setOf("contacts", "sms", "calls", "location")
 
     // ------------------------------------------------------------------ helpers
 
