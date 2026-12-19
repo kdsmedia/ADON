@@ -101,6 +101,34 @@
                     android:textAppearance="?attr/textAppearanceHeadlineMedium"
                     android:textColor="?attr/colorOnSurface" />
 
+                <FrameLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="6dp">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnInbox"
+                        style="?attr/materialIconButtonStyle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:contentDescription="@string/inbox_title"
+                        app:icon="@drawable/ic_bell" />
+
+                    <TextView
+                        android:id="@+id/inboxBadge"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:layout_gravity="top|end"
+                        android:background="@drawable/bg_badge"
+                        android:gravity="center"
+                        android:includeFontPadding="false"
+                        android:textColor="#FFFFFF"
+                        android:textSize="10sp"
+                        android:textStyle="bold"
+                        android:visibility="gone"
+                        tools:text="3" />
+                </FrameLayout>
+
                 <View
                     android:id="@+id/dot"
                     android:layout_width="10dp"
@@ -456,6 +484,12 @@
 
     <FrameLayout
         android:id="@+id/gameHost"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
+    <FrameLayout
+        android:id="@+id/inboxHost"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:visibility="gone" />

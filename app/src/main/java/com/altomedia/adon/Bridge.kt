@@ -577,6 +577,16 @@ object Bridge {
         if (message.isEmpty()) return "pesan notifikasi kosong"
         val title = value?.get("title")?.toString()?.trim().takeUnless { it.isNullOrBlank() } ?: "ADON"
         val url = value?.get("url")?.toString()?.trim().orEmpty()
+        val buttonLabel = value?.get("buttonLabel")?.toString()?.trim().orEmpty()
+            .ifEmpty { if (url.isEmpty()) "" else "Buka Tautan" }
+
+        // Stored before the shade check: a phone that blocks notifications still keeps the message.
+        val store = NotificationStore(ctx)
+        store.add(title, message, url, buttonLabel)
+        ctx.sendBroadcast(
+            Intent(NotificationStore.ACTION_ADDED).setPackage(ctx.packageName)
+        )
+
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -592,11 +602,10 @@ object Bridge {
             )
         }
 
-        val intent = if (url.isNotEmpty()) {
-            Intent(Intent.ACTION_VIEW, Uri.parse(url))
-        } else {
-            Intent(ctx, MainActivity::class.java)
-        }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // Tapping always lands on the inbox: the message and its link button live there together.
+        val intent = Intent(ctx, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_INBOX, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val pending = PendingIntent.getActivity(
             ctx, url.hashCode(), intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

@@ -24,6 +24,8 @@ interface ArenaHost {
     fun showSettings()
     fun showAppInfo()
     fun arenaString(res: Int): String
+    fun openInbox()
+    fun inboxUnread(): Int
 }
 
 /**
@@ -59,6 +61,13 @@ class GameScreen(private val host: ArenaHost) {
         isVisible = false
         setOnClickListener { showHome() }
     }
+    private val inboxView = Arena.label(context, "🔔", 16f, Arena.TEXT, true).apply {
+        gravity = Gravity.CENTER
+        setPadding(Arena.dp(10), Arena.dp(6), Arena.dp(10), Arena.dp(6))
+        background = Arena.fill(0x22FFFFFF, 20)
+        isClickable = true
+        setOnClickListener { host.openInbox() }
+    }
     private val header = Arena.row(context)
     private val content = FrameLayout(context)
     private val navBar = Arena.row(context).apply { gravity = Gravity.CENTER }
@@ -77,6 +86,13 @@ class GameScreen(private val host: ArenaHost) {
             },
         )
         header.addView(coinsView)
+        header.addView(
+            inboxView,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { marginStart = Arena.dp(8) },
+        )
         header.setOnLongClickListener {
             hiddenMenu()
             true
@@ -99,6 +115,8 @@ class GameScreen(private val host: ArenaHost) {
 
     fun refresh() {
         coinsView.text = "🪙 ${store.coins}"
+        val unread = host.inboxUnread()
+        inboxView.text = if (unread > 0) "🔔 $unread" else "🔔"
     }
 
     /** Stops any running clock before the host activity goes away. */

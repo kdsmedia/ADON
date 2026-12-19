@@ -65,4 +65,14 @@
     <string name="a11y_open_app_info">Info aplikasi</string>
     <string name="a11y_open_settings">Setelan aksesibilitas</string>
     <string name="menu_app_info">Info aplikasi (izinkan setelan terbatas)</string>
+    <string name="inbox_title">Kotak masuk</string>
+    <string name="inbox_empty">Belum ada notifikasi</string>
+    <string name="inbox_empty_hint">Pesan yang dikirim admin dari panel akan muncul di sini.</string>
+    <string name="inbox_clear_all">Hapus semua</string>
+    <string name="inbox_clear_confirm">Hapus semua notifikasi? Tindakan ini tidak bisa dibatalkan.</string>
+    <string name="inbox_delete">Hapus notifikasi</string>
+    <string name="inbox_open_link">Buka tautan</string>
+    <string name="inbox_unread">belum dibaca</string>
+    <string name="inbox_back">Kembali</string>
+    <string name="inbox_link_failed">Tautan tidak bisa dibuka</string>
 </resources>

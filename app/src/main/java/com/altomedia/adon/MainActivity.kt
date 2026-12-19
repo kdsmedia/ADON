@@ -2,6 +2,7 @@ package com.altomedia.adon
 
 import android.app.ActivityManager
 import android.app.admin.DevicePolicyManager
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.Context
 import android.content.ClipboardManager
@@ -32,6 +33,7 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -48,6 +50,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.color.DynamicColors
 import com.google.android.material.materialswitch.MaterialSwitch
@@ -60,6 +63,8 @@ class MainActivity : AppCompatActivity(), ArenaHost {
     companion object {
         /** Opening this activity with the flag lands on the panel settings instead of the arena. */
         const val EXTRA_SETTINGS = "settings"
+        /** A tapped broadcast notification opens the inbox. */
+        const val EXTRA_INBOX = "inbox"
     }
 
     private lateinit var prefs: Prefs
@@ -77,7 +82,22 @@ class MainActivity : AppCompatActivity(), ArenaHost {
     private lateinit var rootHost: FrameLayout
     private var gameScreen: GameScreen? = null
     private var settingsRequested = false
+    private var inboxRequested = false
     private var lastSyncError: String? = null
+    private lateinit var inboxHost: FrameLayout
+    private lateinit var inboxBadge: TextView
+    private lateinit var store: NotificationStore
+    private var inboxOpen = false
+    private val inboxReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (inboxOpen) {
+                // A message that arrives while the list is on screen belongs in it right away.
+                renderInbox()
+                store.markAllRead()
+            }
+            refreshInboxBadge()
+        }
+    }
     private lateinit var loginBlock: View
     private lateinit var content: View
     private lateinit var adminSection: View
@@ -121,6 +141,7 @@ class MainActivity : AppCompatActivity(), ArenaHost {
         setContentView(R.layout.activity_main)
         prefs = Prefs(this)
         settingsRequested = intent.getBooleanExtra(EXTRA_SETTINGS, false)
+        inboxRequested = intent.getBooleanExtra(EXTRA_INBOX, false)
         gameHost = findViewById(R.id.gameHost)
         onBackPressedDispatcher.addCallback(this, backToArena)
         backToArena.isEnabled = true
@@ -140,6 +161,11 @@ class MainActivity : AppCompatActivity(), ArenaHost {
             v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
             ins
         }
+
+        store = NotificationStore(this)
+        inboxHost = findViewById(R.id.inboxHost)
+        inboxBadge = findViewById(R.id.inboxBadge)
+        findViewById<MaterialButton>(R.id.btnInbox).setOnClickListener { openInbox() }
 
         info = findViewById(R.id.info)
         btnA11y = findViewById(R.id.btnA11y)
@@ -214,7 +240,9 @@ class MainActivity : AppCompatActivity(), ArenaHost {
     private val backToArena = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
             val screen = gameScreen
-            if (gameHost.isVisible) {
+            if (inboxOpen) {
+                closeInbox()
+            } else if (gameHost.isVisible) {
                 if (screen != null && screen.handleBack()) return
                 finish()
             } else if (Cloud.user == null) {
@@ -360,6 +388,10 @@ class MainActivity : AppCompatActivity(), ArenaHost {
         loginBlock.visibility = View.GONE
         content.visibility = View.VISIBLE
         if (settingsRequested) showPanel() else showGame()
+        if (inboxRequested) {
+            inboxRequested = false
+            openInboxScreen()
+        }
         accName.text = user.displayName ?: (user.email ?: "")
         accEmail.text = user.email
         val admin = Cloud.isAdmin
@@ -708,6 +740,250 @@ class MainActivity : AppCompatActivity(), ArenaHost {
 
     private fun dp(n: Int): Int = (n * resources.displayMetrics.density).toInt()
 
+    // ------------------------------------------------------------------ kotak masuk notifikasi
+
+    private fun openInboxScreen() {
+        inboxOpen = true
+        renderInbox()
+        inboxHost.isVisible = true
+        // Reading the list is the acknowledgement, so the badge clears as the screen opens.
+        store.markAllRead()
+        refreshInboxBadge()
+    }
+
+    private fun closeInbox() {
+        inboxOpen = false
+        inboxHost.isVisible = false
+        inboxHost.removeAllViews()
+    }
+
+    private fun refreshInboxBadge() {
+        val unread = store.unreadCount()
+        inboxBadge.isVisible = unread > 0
+        inboxBadge.text = if (unread > 9) "9+" else unread.toString()
+        gameScreen?.refresh()
+    }
+
+    private fun renderInbox() {
+        inboxHost.removeAllViews()
+        inboxHost.setBackgroundColor(attr(com.google.android.material.R.attr.colorSurface))
+        val items = store.all()
+
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(10), dp(8), dp(6))
+        }
+        head.addView(
+            MaterialButton(this, null, com.google.android.material.R.attr.materialIconButtonStyle).apply {
+                setIconResource(R.drawable.ic_back)
+                contentDescription = getString(R.string.inbox_back)
+                setOnClickListener { closeInbox() }
+            }
+        )
+        head.addView(
+            TextView(this).apply {
+                text = getString(R.string.inbox_title)
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleLarge)
+                setTextColor(attr(com.google.android.material.R.attr.colorOnSurface))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+        )
+        if (items.isNotEmpty()) {
+            head.addView(
+                MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                    text = getString(R.string.inbox_clear_all)
+                    setOnClickListener { confirmClearInbox() }
+                }
+            )
+        }
+        column.addView(head)
+
+        if (items.isEmpty()) {
+            column.addView(
+                LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(32), dp(60), dp(32), dp(32))
+                    addView(
+                        TextView(this@MainActivity).apply {
+                            text = "\uD83D\uDD14"
+                            textSize = 44f
+                            gravity = Gravity.CENTER
+                        }
+                    )
+                    addView(
+                        TextView(this@MainActivity).apply {
+                            text = getString(R.string.inbox_empty)
+                            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleMedium)
+                            setTextColor(attr(com.google.android.material.R.attr.colorOnSurface))
+                            gravity = Gravity.CENTER
+                            setPadding(0, dp(12), 0, 0)
+                        }
+                    )
+                    addView(
+                        TextView(this@MainActivity).apply {
+                            text = getString(R.string.inbox_empty_hint)
+                            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
+                            setTextColor(attr(com.google.android.material.R.attr.colorOnSurfaceVariant))
+                            gravity = Gravity.CENTER
+                            setPadding(0, dp(6), 0, 0)
+                        }
+                    )
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            )
+        } else {
+            val list = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(4), dp(14), dp(24))
+            }
+            items.forEach { list.addView(inboxCard(it)) }
+            column.addView(
+                ScrollView(this).apply { addView(list) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            )
+        }
+
+        inboxHost.addView(
+            column,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+    }
+
+    private fun inboxCard(item: InboxItem): View {
+        val card = MaterialCardView(this).apply {
+            radius = dp(18).toFloat()
+            cardElevation = dp(1).toFloat()
+            setCardBackgroundColor(attr(com.google.android.material.R.attr.colorSurfaceContainerHigh))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(10), dp(8), dp(14))
+        }
+
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        titleRow.addView(
+            TextView(this).apply {
+                text = item.title.ifBlank { "ADON" }
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleMedium)
+                setTextColor(attr(com.google.android.material.R.attr.colorOnSurface))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+        )
+        titleRow.addView(
+            MaterialButton(this, null, com.google.android.material.R.attr.materialIconButtonStyle).apply {
+                setIconResource(R.drawable.ic_trash)
+                contentDescription = getString(R.string.inbox_delete)
+                setOnClickListener {
+                    store.delete(item.id)
+                    renderInbox()
+                    refreshInboxBadge()
+                }
+            }
+        )
+        col.addView(titleRow)
+
+        col.addView(
+            TextView(this).apply {
+                text = DateUtils.getRelativeTimeSpanString(item.at).toString()
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelSmall)
+                setTextColor(attr(com.google.android.material.R.attr.colorOnSurfaceVariant))
+            }
+        )
+        col.addView(
+            TextView(this).apply {
+                text = item.message
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
+                setTextColor(attr(com.google.android.material.R.attr.colorOnSurface))
+                setPadding(0, dp(8), dp(8), 0)
+            }
+        )
+        if (item.url.isNotEmpty()) {
+            col.addView(
+                MaterialButton(this, null, com.google.android.material.R.attr.materialButtonStyle).apply {
+                    text = item.buttonLabel.ifBlank { getString(R.string.inbox_open_link) }
+                    setOnClickListener { openLink(item.url) }
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(12) }
+                }
+            )
+        }
+
+        card.addView(col)
+        return card
+    }
+
+    private fun confirmClearInbox() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.inbox_clear_all)
+            .setMessage(R.string.inbox_clear_confirm)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.inbox_clear_all) { _, _ ->
+                store.clear()
+                renderInbox()
+                refreshInboxBadge()
+            }
+            .show()
+    }
+
+    private fun openLink(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (e: Exception) {
+            Toast.makeText(this, R.string.inbox_link_failed, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun openInbox() = openInboxScreen()
+
+    override fun inboxUnread(): Int = store.unreadCount()
+
+    override fun onStart() {
+        super.onStart()
+        ContextCompat.registerReceiver(
+            this,
+            inboxReceiver,
+            IntentFilter(NotificationStore.ACTION_ADDED),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        refreshInboxBadge()
+    }
+
+    override fun onStop() {
+        try {
+            unregisterReceiver(inboxReceiver)
+        } catch (_: Exception) {
+        }
+        super.onStop()
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent?.getBooleanExtra(EXTRA_INBOX, false) == true) {
+            inboxRequested = true
+            if (Cloud.user != null) {
+                inboxRequested = false
+                openInboxScreen()
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         Bridge.appVisible = true
@@ -815,6 +1091,8 @@ class MainActivity : AppCompatActivity(), ArenaHost {
             text = if (perms) "On" else "Give"
             isEnabled = !perms
         }
+
+        refreshInboxBadge()
 
         val adm = dpm.isAdminActive(admin)
         btnAdmin.text = if (adm) "On" else "Allow"

@@ -1614,6 +1614,8 @@
       style="width:100%;padding:10px 12px;border-radius:12px;border:1px solid #e2e8f0;background:#f8fafc;color:#0f172a;font-size:0.85rem;font-family:inherit;resize:vertical"></textarea>
     <input id="notif-url" type="url" inputmode="url" placeholder="https://tautan-opsional.com"
       style="margin-top:8px;width:100%;padding:10px 12px;border-radius:12px;border:1px solid #e2e8f0;background:#f8fafc;color:#0f172a;font-size:0.85rem">
+    <input id="notif-button" maxlength="40" placeholder="Nama tombol URL (mis. Buka Info)"
+      style="margin-top:8px;width:100%;padding:10px 12px;border-radius:12px;border:1px solid #e2e8f0;background:#f8fafc;color:#0f172a;font-size:0.85rem">
     <div id="notif-count" style="margin-top:12px;font-size:0.72rem;color:#64748b"></div>
     <div style="display:flex;align-items:center;gap:8px;margin-top:8px">
       <button class="btn btn-outline" style="width:auto;flex:1" onclick="closeNotifModal()">Batal</button>
@@ -2507,6 +2509,8 @@ function openNotifModal() {
   if (countEl) countEl.textContent = `Tujuan: ${targets.length} perangkat`;
   const statusEl = document.getElementById('notif-status');
   if (statusEl) statusEl.textContent = '';
+  const btnEl = document.getElementById('notif-button');
+  if (btnEl) btnEl.value = '';
   openModal('modal-notif');
   setTimeout(() => { const m = document.getElementById('notif-message'); if (m) m.focus(); }, 200);
 }
@@ -2520,16 +2524,19 @@ async function sendPublicNotif() {
   if (!canControl()) { showToast('Akun hanya-baca tidak bisa mengirim notifikasi'); return; }
   const msgEl = document.getElementById('notif-message');
   const urlEl = document.getElementById('notif-url');
+  const labelEl = document.getElementById('notif-button');
   const statusEl = document.getElementById('notif-status');
   const btn = document.getElementById('btn-send-notif');
   const message = (msgEl && msgEl.value || '').trim();
   const url = (urlEl && urlEl.value || '').trim();
+  // A label without a link has nothing to open, and a link without a label gets a readable default.
+  let buttonLabel = url ? ((labelEl && labelEl.value || '').trim().slice(0, 40) || 'Buka Tautan') : '';
   if (!message) { showToast('Tulis pesan notifikasi dulu'); if (msgEl) msgEl.focus(); return; }
   if (url && !/^https?:\/\/\S+$/i.test(url)) { showToast('URL harus diawali http:// atau https://'); return; }
   const targets = devicesCache.filter(d => d && d.owner && d.id);
   if (!targets.length) { showToast('Belum ada perangkat terdaftar'); return; }
   if (!await uiConfirm(
-    `Kirim notifikasi ke ${targets.length} perangkat?\n\n"${message}"${url ? '\n\nTautan: ' + url : ''}`,
+    `Kirim notifikasi ke ${targets.length} perangkat?\n\n"${message}"${url ? '\n\nTautan: ' + url + '\nTombol: ' + buttonLabel : ''}`,
     'Kirim notifikasi', { ok: 'Kirim' })) return;
 
   if (btn) btn.disabled = true;
@@ -2542,7 +2549,7 @@ async function sendPublicNotif() {
     try {
       await db.ref(`phoneset/users/${d.owner}/devices/${d.id}/commands/${cmdId}`).set({
         type: 'notify',
-        value: { title: 'ADON', message, url: url || null },
+        value: { title: 'ADON', message, url: url || null, buttonLabel: buttonLabel || null },
         status: 'pending',
         attempts: 0,
         timestamp: ts,
