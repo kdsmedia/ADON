@@ -538,6 +538,23 @@
     min-height: 100vh;
   }
 
+  /* === TOMBOL MUAT ULANG === */
+  #refresh-fab {
+    position: fixed; right: 16px; bottom: 88px;
+    width: 50px; height: 50px; border-radius: 50%;
+    border: none; cursor: pointer; display: none;
+    align-items: center; justify-content: center;
+    background: linear-gradient(135deg, #4dc44d, #1a6b1a);
+    color: #fff; font-size: 1.05rem;
+    box-shadow: 0 8px 22px rgba(0,0,0,0.4);
+    z-index: 900;
+    transition: transform 0.15s ease, opacity 0.15s ease;
+  }
+  #refresh-fab:active { transform: scale(0.92); }
+  #refresh-fab.show { display: flex; }
+  #refresh-fab.spin i { animation: fabSpin 0.7s linear infinite; }
+  @keyframes fabSpin { to { transform: rotate(360deg); } }
+
   /* === MODAL === */
   .modal-overlay {
     position: fixed; inset: 0;
@@ -639,6 +656,11 @@
 </head>
 <body>
 <div id="app">
+
+  <!-- Muat ulang panel tanpa kehilangan halaman yang sedang dibuka -->
+  <button id="refresh-fab" onclick="refreshPanel()" title="Muat ulang panel" aria-label="Muat ulang panel">
+    <i class="fa-solid fa-rotate"></i>
+  </button>
 
   <!-- ========== LOGIN SCREEN ========== -->
   <div id="screen-login" class="screen active">
@@ -1615,6 +1637,79 @@ try {
 // ============================================================
 // SCREEN NAVIGATION
 // ============================================================
+// ============================================================
+// POSISI HALAMAN — bertahan setelah panel dimuat ulang
+// ============================================================
+const SCREEN_KEY = 'adon_screen';
+const FEATURE_KEY = 'adon_feature';
+const DEVICE_KEY = 'adon_device';
+let viewRestored = false;
+
+const SCREEN_FEATURE = {
+  'screen-contacts': 'contacts',
+  'screen-sms': 'sms',
+  'screen-sms-detail': 'sms',
+  'screen-gallery': 'gallery',
+  'screen-files': 'files',
+  'screen-apps': 'apps',
+  'screen-camera': 'camera',
+  'screen-gps': 'gps',
+  'screen-map': 'gps',
+  'screen-calls': 'calls',
+  'screen-ringtone': 'ringtone',
+  'screen-screen-ctrl': 'screen-ctrl',
+  'screen-wipe': 'wipe',
+};
+
+function rememberView(screen, feature) {
+  try {
+    if (screen) localStorage.setItem(SCREEN_KEY, screen);
+    if (feature) localStorage.setItem(FEATURE_KEY, feature);
+  } catch (e) {}
+}
+
+function rememberDevice() {
+  try {
+    if (currentDevice) {
+      localStorage.setItem(DEVICE_KEY, JSON.stringify({ owner: activeDeviceOwner, id: currentDevice.id }));
+    }
+  } catch (e) {}
+}
+
+function refreshPanel() {
+  const fab = document.getElementById('refresh-fab');
+  if (fab) fab.classList.add('spin');
+  location.reload();
+}
+
+/** Runs once per load, after the device list is known. */
+function restoreView() {
+  if (viewRestored) return;
+  viewRestored = true;
+  let screen = null, feature = null, saved = null;
+  try {
+    screen = localStorage.getItem(SCREEN_KEY);
+    feature = localStorage.getItem(FEATURE_KEY);
+    saved = JSON.parse(localStorage.getItem(DEVICE_KEY) || 'null');
+  } catch (e) { return; }
+  if (!screen || screen === 'screen-login' || screen === 'screen-register') return;
+
+  const device = saved && devicesCache.find(d => d.id === saved.id && d.owner === saved.owner);
+  if (device) {
+    activeDeviceOwner = device.owner;
+    selectDevice(device.id, { info: device.info || {} });
+    const target = SCREEN_FEATURE[screen] || feature;
+    if (target && screen !== 'screen-device-home') {
+      showFeature(target);
+    } else {
+      showScreen('screen-device-home');
+    }
+    return;
+  }
+  // Without a device only the dashboard level can be restored.
+  showScreen('screen-dashboard');
+}
+
 function showScreen(id) {
   // A projection left running in the background burns the phone's battery and data.
   if (id !== 'screen-proyeksi' && typeof projStop === 'function') projStop();
@@ -1633,6 +1728,9 @@ function showScreen(id) {
   document.getElementById(id).classList.add('active');
   updateBottomNav(id);
   window.scrollTo(0, 0);
+  if (id !== 'screen-login' && id !== 'screen-register') rememberView(id, null);
+  const fab = document.getElementById('refresh-fab');
+  if (fab) fab.classList.toggle('show', id !== 'screen-login' && id !== 'screen-register');
 }
 
 function showFeature(feature) {
@@ -1651,6 +1749,7 @@ function showFeature(feature) {
   };
   if (map[feature]) {
     showScreen(map[feature]);
+    rememberView(map[feature], feature);
     loadFeatureData(feature);
   }
 }
@@ -2123,6 +2222,7 @@ async function loadDevices() {
     deviceListNotice = '';
     watchDeviceInfo();
     renderDeviceList();
+    setTimeout(restoreView, 700);
   } catch (e) {
     const cached = readDeviceCache();
     const msg = (e && e.message) || 'koneksi gagal';
@@ -2132,6 +2232,7 @@ async function loadDevices() {
       deviceListNotice = `Daftar perangkat dari simpanan terakhir — gagal memperbarui (${msg})`;
       watchDeviceInfo();
       renderDeviceList();
+      setTimeout(restoreView, 700);
       return;
     }
     if (!el) return;
@@ -2308,6 +2409,7 @@ function selectDevice(id, d) {
   detachDataListeners();
 
   currentDevice = { id, ...d };
+  rememberDevice();
   loadSyncStatus();
   document.getElementById('dh-title').textContent = d.info?.name || 'Perangkat';
   document.getElementById('dh-device-name').textContent = (d.info?.model || '') + ' · ' + (d.info?.brand || '');
@@ -2324,6 +2426,13 @@ function selectDevice(id, d) {
     const info = snap.val();
     if (!info) return;
     deviceInfoCache = info;
+    // The list arrives before the details do, so the header is filled here as well.
+    const titleEl = document.getElementById('dh-title');
+    if (titleEl && info.name) titleEl.textContent = info.name;
+    const modelEl = document.getElementById('dh-device-name');
+    if (modelEl && (info.model || info.brand)) {
+      modelEl.textContent = (info.model || '') + (info.brand ? ' · ' + info.brand : '');
+    }
     const batt = info.battery;
     const battStr = batt !== undefined ? ` · 🔋 ${batt}%` : '';
     const android = info.android ? ` · ${info.android}` : '';
