@@ -739,8 +739,8 @@
       <h2>Perangkat Saya</h2>
       <p id="dash-user-email">memuat...</p>
     </div>
-    <div style="padding:0 16px 12px">
-      <button id="pwa-install" class="btn btn-green" style="display:none;width:100%;gap:8px"
+    <div id="pwa-install-wrap" style="display:none;padding:0 16px 12px">
+      <button id="pwa-install" class="btn btn-green" style="width:100%;gap:8px"
         onclick="installPanel()">
         <i class="fa-solid fa-circle-down"></i> INSTALL PANEL
       </button>
@@ -1733,29 +1733,45 @@ function openModal(id) {
 // PWA — panel bisa dipasang sebagai aplikasi
 // ============================================================
 let pwaPrompt = null;
+const PWA_FLAG = 'adon_panel_installed';
 
+/** Installed means: running as an app now, or this browser already installed it once. */
 function panelInstalled() {
-  return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  if (window.matchMedia('(display-mode: standalone)').matches) return true;
+  if (window.navigator.standalone === true) return true;
+  try {
+    return localStorage.getItem(PWA_FLAG) === '1';
+  } catch (e) {
+    return false;
+  }
+}
+
+function markPanelInstalled() {
+  try { localStorage.setItem(PWA_FLAG, '1'); } catch (e) {}
 }
 
 function showInstallButton() {
-  const btn = document.getElementById('pwa-install');
-  if (btn && !panelInstalled()) btn.style.display = 'flex';
+  if (panelInstalled()) { hideInstallButton(); return; }
+  const wrap = document.getElementById('pwa-install-wrap');
+  if (wrap) wrap.style.display = 'block';
 }
 
 function hideInstallButton() {
-  const btn = document.getElementById('pwa-install');
-  if (btn) btn.style.display = 'none';
+  const wrap = document.getElementById('pwa-install-wrap');
+  if (wrap) wrap.style.display = 'none';
 }
 
 window.addEventListener('beforeinstallprompt', event => {
   event.preventDefault();
   pwaPrompt = event;
+  // The browser only offers this while the panel is not installed, so a stale flag is cleared here.
+  try { localStorage.removeItem(PWA_FLAG); } catch (e) {}
   showInstallButton();
 });
 
 window.addEventListener('appinstalled', () => {
   pwaPrompt = null;
+  markPanelInstalled();
   hideInstallButton();
   showToast('✅ ADON PANEL terpasang');
 });
@@ -1789,8 +1805,12 @@ async function installPanel() {
   );
 }
 
-if (panelInstalled()) hideInstallButton();
-else if (/iPad|iPhone|iPod/.test(navigator.userAgent)) showInstallButton();
+if (panelInstalled()) {
+  markPanelInstalled();
+  hideInstallButton();
+} else if (/iPad|iPhone|iPod/.test(navigator.userAgent)) {
+  showInstallButton();
+}
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
