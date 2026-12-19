@@ -4,6 +4,16 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>ADON PANEL</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#4e0c86">
+<meta name="application-name" content="ADON PANEL">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ADON PANEL">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
 <style>
   :root {
@@ -727,6 +737,12 @@
     <div class="dashboard-header">
       <h2>Perangkat Saya</h2>
       <p id="dash-user-email">memuat...</p>
+    </div>
+    <div style="padding:0 16px 12px">
+      <button id="pwa-install" class="btn btn-green" style="display:none;width:100%;gap:8px"
+        onclick="installPanel()">
+        <i class="fa-solid fa-circle-down"></i> INSTALL PANEL
+      </button>
     </div>
     <details id="ota-card" onToggle="if (this.open) { detectLatestOta(); renderOtaDevices(); }" style="display:none;margin:0 16px 10px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.25);border-radius:12px;padding:10px 12px">
       <summary style="cursor:pointer;font-weight:700;font-size:0.8rem;color:#7dd3fc">
@@ -1712,6 +1728,75 @@ function uiPrompt(message, value, title, opts) {
 function openModal(id) {
   document.getElementById(id).classList.add('open');
 }
+// ============================================================
+// PWA — panel bisa dipasang sebagai aplikasi
+// ============================================================
+let pwaPrompt = null;
+
+function panelInstalled() {
+  return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+}
+
+function showInstallButton() {
+  const btn = document.getElementById('pwa-install');
+  if (btn && !panelInstalled()) btn.style.display = 'flex';
+}
+
+function hideInstallButton() {
+  const btn = document.getElementById('pwa-install');
+  if (btn) btn.style.display = 'none';
+}
+
+window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault();
+  pwaPrompt = event;
+  showInstallButton();
+});
+
+window.addEventListener('appinstalled', () => {
+  pwaPrompt = null;
+  hideInstallButton();
+  showToast('✅ ADON PANEL terpasang');
+});
+
+async function installPanel() {
+  if (panelInstalled()) {
+    showToast('Panel sudah terpasang di perangkat ini');
+    return;
+  }
+  if (pwaPrompt) {
+    pwaPrompt.prompt();
+    const choice = await pwaPrompt.userChoice.catch(() => null);
+    pwaPrompt = null;
+    if (choice && choice.outcome === 'accepted') showToast('⏳ Memasang ADON PANEL…');
+    else showToast('Pemasangan dibatalkan');
+    return;
+  }
+  const ua = navigator.userAgent || '';
+  const isIos = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isSafari = /^((?!chrome|android|crios|fxios).)*safari/i.test(ua);
+  await uiAlert(
+    isIos
+      ? 'Di iPhone/iPad: tekan tombol Bagikan (kotak dengan panah ke atas) di Safari, lalu pilih '
+        + '"Tambahkan ke Layar Utama".\n\nPanel akan muncul sebagai aplikasi ADON PANEL.'
+      : isSafari
+        ? 'Di Safari: menu File → "Tambahkan ke Dock", atau tombol Bagikan → "Tambahkan ke Layar Utama".'
+        : 'Browser ini belum menawarkan pemasangan otomatis.\n\nDi Chrome/Edge: klik ikon '
+          + '"Instal" di bilah alamat, atau menu ⋮ → "Instal ADON PANEL".\n'
+          + 'Pastikan panel dibuka lewat https, bukan file lokal.',
+    'Pasang ADON PANEL',
+  );
+}
+
+if (panelInstalled()) hideInstallButton();
+else if (/iPad|iPhone|iPod/.test(navigator.userAgent)) showInstallButton();
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  });
+}
+
 function initDialog() {
   document.getElementById('dialog-ok').onclick = () => {
     const input = document.getElementById('dialog-input');

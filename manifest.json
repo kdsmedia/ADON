@@ -1,0 +1,24 @@
+{
+  "name": "ADON PANEL",
+  "short_name": "ADON PANEL",
+  "description": "Panel kendali perangkat ADON: panggilan, lokasi, layar, berkas, kamera, dan pembaruan aplikasi.",
+  "id": "/ADON/admin.html",
+  "start_url": "./admin.html",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "background_color": "#12001f",
+  "theme_color": "#4e0c86",
+  "lang": "id",
+  "dir": "ltr",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Perangkat Saya", "url": "./admin.html" },
+    { "name": "File Manager", "url": "./admin.html#files" }
+  ]
+}
