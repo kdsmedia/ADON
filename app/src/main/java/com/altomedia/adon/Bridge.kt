@@ -512,7 +512,10 @@ object Bridge {
             backup(null, force = value == true || scope != null, scope = scope)
             if (scope != null) "backup $scope dimulai" else "backup dimulai"
         }
-        "relay_restart" -> { RemoteService.instance?.applyConfig(); "relay disambungkan ulang" }
+        "relay_restart" -> {
+            RemoteService.instance?.restartRelay() ?: SyncService.instance?.restartRelay()
+            "relay disambungkan ulang"
+        }
         "projection" -> RemoteService.instance?.requestProjection() ?: "service belum aktif"
         "projection_stop" -> {
             RemoteService.instance?.stopProjection()

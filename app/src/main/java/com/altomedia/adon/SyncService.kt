@@ -67,6 +67,18 @@ class SyncService : Service(), RelayHost, VideoSink {
         relayState = "off"
     }
 
+    /** The accessibility service owns the relay while it runs; only heal here when it is absent. */
+    fun restartRelay() {
+        if (RemoteService.instance != null) return
+        stopRelay()
+        startRelay()
+    }
+
+    fun ensureRelay() {
+        if (RemoteService.instance != null) return
+        if (relay == null) startRelay()
+    }
+
     fun relayViewer(): Viewer? = relay
 
     override fun onRelayOpen(c: Viewer) {

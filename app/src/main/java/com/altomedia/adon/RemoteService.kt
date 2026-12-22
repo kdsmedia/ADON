@@ -102,6 +102,8 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
     /** Start/stop/restart the server according to the current settings. */
     fun applyConfig(attempt: Int = 0) {
         main.removeCallbacksAndMessages(null)
+        // The clear above also drops the heartbeat and the relay retry, so both are re-armed.
+        heartbeat()
         server?.stop()
         server = null
         if (Cloud.blocked) {
@@ -110,7 +112,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
         }
         // The relay only ever forwards to admins, and the worker enforces that. The device itself
         // may be any signed-in account, otherwise a monitored phone could never be projected.
-        if (Cloud.user != null && relay == null) startRelay()
+        relayWhenSignedIn()
         // The local panel stays admin-only.
         if (!Cloud.isAdmin) return
         if (!prefs.enabled) return
@@ -166,7 +168,36 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
 
     private fun heartbeat() {
         Cloud.touch(serving = running)
-        main.postDelayed(::heartbeat, 60_000)
+        main.removeCallbacks(heartbeatTick)
+        main.postDelayed(heartbeatTick, 60_000)
+    }
+
+    private val heartbeatTick = Runnable { heartbeat() }
+
+    /**
+     * Firebase restores the saved session a moment after boot, after the accessibility service is
+     * already connected. Without this retry the relay stayed down until the owner opened the app.
+     */
+    private fun relayWhenSignedIn() {
+        if (Cloud.user != null) {
+            if (relay == null) startRelay()
+            return
+        }
+        main.removeCallbacks(relayRetryTick)
+        main.postDelayed(relayRetryTick, 5_000)
+    }
+
+    private val relayRetryTick = Runnable { relayWhenSignedIn() }
+
+    /** Force a new relay socket; the panel asks for this when the worker reports the phone gone. */
+    fun restartRelay() {
+        stopRelay()
+        if (Cloud.user != null) startRelay() else relayWhenSignedIn()
+    }
+
+    /** Start the relay only if it is missing; used when Firebase restores the session. */
+    fun ensureRelay() {
+        if (Cloud.user == null) relayWhenSignedIn() else if (relay == null) startRelay()
     }
 
     // ================= WebSocket =================
