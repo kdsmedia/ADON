@@ -447,18 +447,17 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
     fun requestProjection(): String {
         mirror = relayState != "on"
         if (CaptureService.instance == null) {
-            // Projection must never open a consent dialog: the accessibility screenshots need no
-            // grant at all, so the picture starts now and the video path stays optional.
-            cap.post { capture() }
-            // Below Android 11 there is no screenshot API at all, so the only picture source is a
-            // MediaProjection session. The grant was never given, so offering it is not a nag.
-            val needGrant = Build.VERSION.SDK_INT < 30
-            offerCapture(force = needGrant)
-            return when {
-                needGrant -> "HP ini butuh izin siaran sekali: ketuk notifikasi Main & Belajar"
-                mirror -> "mode gambar aktif (tanpa izin siaran layar)"
-                else -> "siaran layar siap"
+            if (Build.VERSION.SDK_INT < 30) {
+                // Android 10 and older have no screenshot API, so the video session is the only
+                // picture source there. It was never granted, so this is the moment to ask once.
+                if (prefs.screenDenied) return "izin siaran ditolak di HP — aktifkan Capture di aplikasi"
+                main.post { promptGrant() }
+                return "menunggu persetujuan siaran layar di HP"
             }
+            // Android 11+ shows the screen through accessibility screenshots, so no dialog here.
+            cap.post { capture() }
+            offerCapture()
+            return if (mirror) "mode gambar aktif (tanpa izin siaran layar)" else "siaran layar siap"
         }
         return "siaran layar siap, HP standby"
     }
@@ -491,6 +490,9 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
                 // No MediaProjection session: the accessibility screenshots need no grant at all,
                 // so a viewer always gets a picture without any dialog.
                 cap.post { capture() }
+            } else if (!prefs.screenDenied) {
+                // Old phones have no screenshot fallback, so a viewer needs the video grant.
+                main.post { promptGrant() }
             }
             return
         }
@@ -537,6 +539,36 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
      * projection action may ever open a dialog. The owner is told once, by notification, and only
      * they decide when to grant the system consent (tap the notification or the Capture switch).
      */
+    @Volatile private var lastPromptAt = 0L
+
+    /**
+     * Opens the system consent dialog. Only used where no screenshot API exists (Android 10 and
+     * older) and only while the grant was never given: once a session is live nothing asks again
+     * until the process ends, so this is a one-time request, not a nag.
+     */
+    private fun promptGrant(force: Boolean = false) {
+        if (prefs.screenDenied) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastPromptAt < if (force) 5_000 else 15_000) return
+        lastPromptAt = now
+        notifyAll("ok", "Setujui dialog siaran layar di HP untuk mengaktifkan gambar")
+        try {
+            startActivity(
+                Intent(this, ProjectionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        } catch (e: Exception) {
+            // Android 10 blocks a background activity start; the notification is the way in.
+            Log.w("AdonCapture", "consent start blocked", e)
+            offerCapture(force = true)
+        }
+    }
+
+    /** The panel's own button: the owner asked for the grant, so ask right away. */
+    fun requestGrant() {
+        if (prefs.screenDenied) return
+        if (Build.VERSION.SDK_INT >= 30) offerCapture(force = true) else promptGrant(force = true)
+    }
+
     fun offerCapture(force: Boolean = false) {
         if (prefs.screenDenied) return
         if (force) {

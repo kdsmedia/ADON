@@ -32,7 +32,7 @@ function projDiag() {
 /** The phone has no picture source at all: ask it for the one-time grant, on purpose. */
 function projGrant() {
   sendCommand('capture_grant', true);
-  projStatus('Minta izin sekali di HP — ketuk notifikasi "Main & Belajar Sekarang".');
+  projStatus('Minta izin sekali di HP — setujui dialog (atau ketuk notifikasi "Main & Belajar Sekarang").');
 }
 
 function projSend(msg) {
@@ -188,8 +188,10 @@ function projText(raw) {
     projDiag();
     if (proj.playing) {
       if (msg.video) projStatus(`Siaran layar aktif${msg.encMs ? ' · ' + msg.encMs + ' ms' : ''}`);
-      else if (msg.shots && msg.shots !== 'ok') {
-        projStatus(`HP belum bisa mengambil gambar: ${msg.shots}. Ketuk sekali notifikasi "Main & Belajar" di HP untuk siaran penuh.`);
+      else if (msg.shots === 'butuh Android 11') {
+        projStatus('HP ini memakai siaran layar. Setujui dialog sekali di HP — tombol video di bar bawah memunculkannya lagi.');
+      } else if (msg.shots && msg.shots !== 'ok') {
+        projStatus(`HP belum bisa mengambil gambar: ${msg.shots}. Coba tombol video untuk izin sekali.`);
       } else projStatus('Mode gambar aktif — proyeksi jalan tanpa izin. Video halus opsional: notifikasi "Main & Belajar" di HP, sekali saja.');
     }
   } else if (msg.t === 'ok') {

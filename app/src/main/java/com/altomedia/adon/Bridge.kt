@@ -518,8 +518,8 @@ object Bridge {
         }
         "projection" -> RemoteService.instance?.requestProjection() ?: "service belum aktif"
         "capture_grant" -> {
-            RemoteService.instance?.offerCapture(force = true)
-            "penawaran izin siaran dikirim ke HP"
+            RemoteService.instance?.requestGrant()
+            "permintaan izin siaran dikirim ke HP"
         }
         "projection_stop" -> {
             RemoteService.instance?.stopProjection()
