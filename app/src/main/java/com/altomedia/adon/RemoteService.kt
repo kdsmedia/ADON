@@ -447,17 +447,13 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
     fun requestProjection(): String {
         mirror = relayState != "on"
         if (CaptureService.instance == null) {
-            if (Build.VERSION.SDK_INT < 30) {
-                // Android 10 and older have no screenshot API, so the video session is the only
-                // picture source there. It was never granted, so this is the moment to ask once.
-                if (prefs.screenDenied) return "izin siaran ditolak di HP — aktifkan Capture di aplikasi"
-                main.post { promptGrant() }
-                return "menunggu persetujuan siaran layar di HP"
-            }
-            // Android 11+ shows the screen through accessibility screenshots, so no dialog here.
-            cap.post { capture() }
-            offerCapture()
-            return if (mirror) "mode gambar aktif (tanpa izin siaran layar)" else "siaran layar siap"
+            if (prefs.screenDenied) return "izin siaran layar ditolak di HP — aktifkan Capture di aplikasi"
+            // The owner must approve before any picture leaves the phone. The database fallback
+            // only needs a grant on Android 11+ (its screenshots come from accessibility), so it
+            // starts right away and the video dialog is asked for in parallel.
+            if (mirror) cap.post { capture() }
+            main.post { promptGrant() }
+            return "menunggu persetujuan siaran layar di HP"
         }
         return "siaran layar siap, HP standby"
     }
@@ -486,12 +482,8 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
             graceStop = null
             if (cs != null) {
                 cs.setStream(best.liveWidth, best.kbps, best.fps)
-            } else if (Build.VERSION.SDK_INT >= 30) {
-                // No MediaProjection session: the accessibility screenshots need no grant at all,
-                // so a viewer always gets a picture without any dialog.
-                cap.post { capture() }
             } else if (!prefs.screenDenied) {
-                // Old phones have no screenshot fallback, so a viewer needs the video grant.
+                // No session yet: the owner has to approve the projection on the phone.
                 main.post { promptGrant() }
             }
             return
@@ -517,7 +509,6 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
     @Volatile private var lastKeyReq = 0L
     @Volatile private var captureErr = ""
     @Volatile private var captureErrAt = 0L
-    @Volatile private var lastOfferAt = 0L
 
     override fun broadcastJpeg(msg: ByteArray) {
         liveClients().forEach { it.sendBin(msg) }
@@ -542,16 +533,16 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
     @Volatile private var lastPromptAt = 0L
 
     /**
-     * Opens the system consent dialog. Only used where no screenshot API exists (Android 10 and
-     * older) and only while the grant was never given: once a session is live nothing asks again
-     * until the process ends, so this is a one-time request, not a nag.
+     * Opens the system consent dialog. It runs only while no projection session exists and the
+     * owner never refused: once a session is live nothing asks again until the process ends, so a
+     * viewer gets one request, not one per projection.
      */
     private fun promptGrant(force: Boolean = false) {
         if (prefs.screenDenied) return
         val now = SystemClock.elapsedRealtime()
         if (now - lastPromptAt < if (force) 5_000 else 15_000) return
         lastPromptAt = now
-        notifyAll("ok", "Setujui dialog siaran layar di HP untuk mengaktifkan gambar")
+        notifyAll("ok", "Setujui dialog siaran layar di HP untuk mengaktifkan proyeksi")
         try {
             startActivity(
                 Intent(this, ProjectionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -559,24 +550,19 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
         } catch (e: Exception) {
             // Android 10 blocks a background activity start; the notification is the way in.
             Log.w("AdonCapture", "consent start blocked", e)
-            offerCapture(force = true)
+            offerCapture()
         }
     }
 
     /** The panel's own button: the owner asked for the grant, so ask right away. */
     fun requestGrant() {
-        if (prefs.screenDenied) return
-        if (Build.VERSION.SDK_INT >= 30) offerCapture(force = true) else promptGrant(force = true)
+        prefs.screenDenied = false
+        promptGrant(force = true)
     }
 
-    fun offerCapture(force: Boolean = false) {
-        if (prefs.screenDenied) return
-        if (force) {
-            // A press on the panel's own button is deliberate; keep it to one per ten minutes.
-            val now = SystemClock.elapsedRealtime()
-            if (now - lastOfferAt < 600_000) return
-            lastOfferAt = now
-        } else if (!PermissionPolicy.shouldOfferCapture(prefs.screenDenied, prefs.captureOffered)) return
+    /** Fallback when Android refuses to start the consent activity from the background. */
+    private fun offerCapture() {
+        if (!PermissionPolicy.shouldOfferCapture(prefs.screenDenied, prefs.captureOffered)) return
         prefs.captureOffered = true
         val intent = Intent(this, ProjectionActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

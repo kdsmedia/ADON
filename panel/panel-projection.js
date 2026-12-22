@@ -25,14 +25,13 @@ function projDiag() {
   parts.push('frame ' + (proj.frames || 0));
   el.textContent = parts.join(' · ');
   const grant = document.getElementById('proj-grant');
-  const stuck = inf.shots !== undefined && inf.shots !== 'ok' && !inf.video;
-  if (grant) grant.style.display = stuck ? '' : 'none';
+  if (grant) grant.style.display = inf.video ? 'none' : '';
 }
 
 /** The phone has no picture source at all: ask it for the one-time grant, on purpose. */
 function projGrant() {
   sendCommand('capture_grant', true);
-  projStatus('Minta izin sekali di HP — setujui dialog (atau ketuk notifikasi "Main & Belajar Sekarang").');
+  projStatus('Minta izin di HP — setujui dialog siaran layar yang muncul.');
 }
 
 function projSend(msg) {
@@ -188,11 +187,7 @@ function projText(raw) {
     projDiag();
     if (proj.playing) {
       if (msg.video) projStatus(`Siaran layar aktif${msg.encMs ? ' · ' + msg.encMs + ' ms' : ''}`);
-      else if (msg.shots === 'butuh Android 11') {
-        projStatus('HP ini memakai siaran layar. Setujui dialog sekali di HP — tombol video di bar bawah memunculkannya lagi.');
-      } else if (msg.shots && msg.shots !== 'ok') {
-        projStatus(`HP belum bisa mengambil gambar: ${msg.shots}. Coba tombol video untuk izin sekali.`);
-      } else projStatus('Mode gambar aktif — proyeksi jalan tanpa izin. Video halus opsional: notifikasi "Main & Belajar" di HP, sekali saja.');
+      else projStatus('Menunggu izin siaran di HP — setujui dialog yang muncul di layar HP.');
     }
   } else if (msg.t === 'ok') {
     if (msg.m) projStatus(msg.m);
@@ -369,10 +364,9 @@ function projToggleStream() {
   proj.waitTimer = setTimeout(() => {
     if (!proj.playing || proj.frames) return;
     const m = proj.mirrorFrames || 0;
-    const why = proj.info && proj.info.shots && proj.info.shots !== 'ok' ? ` (${proj.info.shots})` : '';
     projStatus(m
       ? `Video belum jalan (0 frame). Cadangan database: ${m} frame — HP mengirim gambar, jalur video yang bermasalah.`
-      : `HP tidak mengirim gambar${why}. Periksa koneksi HP dan pastikan aksesibilitas ADON aktif.`);
+      : 'HP tidak mengirim gambar. Periksa izin siaran di HP dan koneksi relay.');
   }, 12000);
 }
 
