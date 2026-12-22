@@ -405,9 +405,13 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
         }
     }
 
-    /** Called from the panel's "projection" command: it must work without the relay. */
+    /**
+     * Called from the panel's "projection" command. The database fallback only runs while the
+     * relay is not connected: publishing screenshots next to a live relay stream doubles the
+     * capture work (which made touch feel laggy) and the panel would paint a second picture.
+     */
     fun requestProjection(): String {
-        mirror = true
+        mirror = relayState != "on"
         if (CaptureService.instance == null) {
             main.post { promptConsent() }
             cap.post { capture() }

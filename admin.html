@@ -719,6 +719,29 @@
   .empty-state i { font-size: 3rem; margin-bottom: 12px; display: block; }
   .empty-state p { font-size: 0.9rem; }
 
+  /* === PROYEKSI === */
+  /* One surface only: the canvas and the database fallback are stacked and exactly one is
+     visible, so a stale JPEG can never sit next to the live picture. */
+  #proj-stage {
+    position: relative; flex: 1 1 auto; min-height: 0; margin: 0 12px;
+    background: #000; border-radius: 14px; overflow: hidden;
+    touch-action: none; user-select: none; -webkit-user-select: none;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #proj-canvas, #proj-mirror {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: contain; display: none;
+  }
+  #proj-hint {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: #64748b; font-size: 0.8rem; text-align: center; padding: 20px; pointer-events: none;
+  }
+  #proj-stage:fullscreen { margin: 0; border-radius: 0; width: 100vw; height: 100vh; }
+  #proj-stage:fullscreen #proj-canvas, #proj-stage:fullscreen #proj-mirror {
+    width: 100vw; height: 100vh; max-width: none; max-height: none;
+  }
+  #screen-proyeksi { height: 100vh; min-height: 100vh; padding-bottom: 12px; }
+
   html, body { margin: 0; padding: 0; }
 </style>
 </head>
@@ -1187,18 +1210,18 @@
       <button class="topbar-action" onclick="projFullscreen()"><i class="fa-solid fa-expand"></i></button>
     </div>
     <div id="proj-status" style="padding:8px 16px;font-size:0.75rem;color:#94a3b8">Menyiapkan…</div>
-    <div id="proj-stage" style="position:relative;background:#000;border-radius:14px;overflow:hidden;margin:0 12px;display:flex;align-items:center;justify-content:center;height:62vh">
-      <canvas id="proj-canvas" style="max-width:100%;max-height:100%;display:block;touch-action:none"></canvas>
-      <img id="proj-mirror" alt="" style="display:none;max-width:100%;max-height:100%">
-      <div id="proj-hint" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#64748b;font-size:0.8rem;text-align:center;padding:20px;pointer-events:none">Menunggu layar HP…</div>
+    <div id="proj-stage">
+      <canvas id="proj-canvas"></canvas>
+      <img id="proj-mirror" alt="">
+      <div id="proj-hint">Menunggu layar HP…</div>
     </div>
     <div style="display:flex;gap:8px;padding:10px 12px;flex-wrap:wrap;align-items:center">
       <button class="btn btn-green btn-sm" id="proj-play" onclick="projToggleStream()"><i class="fa-solid fa-play"></i> Mulai</button>
       <button class="btn btn-outline btn-sm" onclick="projReconnect()"><i class="fa-solid fa-rotate"></i> Hubungkan ulang</button>
       <select id="proj-quality" class="input-field" style="max-width:130px;padding:6px;font-size:0.72rem">
-        <option value="480,700,20">Hemat</option>
-        <option value="720,1500,30" selected>Normal</option>
-        <option value="1080,3000,30">Tajam</option>
+        <option value="480,800,30">Hemat</option>
+        <option value="720,2000,60" selected>Normal</option>
+        <option value="1080,3500,60">Tajam</option>
       </select>
       <button class="btn btn-outline btn-sm" onclick="projSend('a:back')">Back</button>
       <button class="btn btn-outline btn-sm" onclick="projSend('a:home')">Home</button>
@@ -3461,9 +3484,24 @@ function projSend(msg) {
   if (proj.ws && proj.ws.readyState === 1) proj.ws.send(msg);
 }
 
+/** Exactly one media surface is visible at a time: 'canvas' for video/JPEG, 'mirror' for the DB
+ *  fallback, null for the waiting hint. Two visible surfaces used to render side by side. */
+function projShow(mode) {
+  if (proj.mode === mode) return;
+  proj.mode = mode;
+  const c = document.getElementById('proj-canvas');
+  const m = document.getElementById('proj-mirror');
+  const h = document.getElementById('proj-hint');
+  if (c) c.style.display = mode === 'canvas' ? 'block' : 'none';
+  if (m) m.style.display = mode === 'mirror' ? 'block' : 'none';
+  if (h) h.style.display = mode ? 'none' : 'flex';
+}
+
 function openProjection() {
   if (!currentDevice) { showToast('⚠️ Pilih perangkat dulu'); return; }
   showScreen('screen-proyeksi');
+  proj.frames = 0;
+  projShow(null);
   projBindTouch();
   projMirrorStart();
   projConnect();
@@ -3488,12 +3526,13 @@ function projMirrorStart() {
     const v = snap.val();
     const img = document.getElementById('proj-mirror');
     if (!v || !v.img || !img) return;
+    // A leftover frame from an earlier session must never appear next to the live stream.
+    if (!proj.playing || proj.frames > 0) return;
+    if (v.at && Date.now() - v.at > 20000) return;
     img.src = v.img;
-    img.style.display = 'block';
-    const hint = document.getElementById('proj-hint');
-    if (hint) hint.style.display = 'none';
+    projShow('mirror');
     proj.mirrorFrames = (proj.mirrorFrames || 0) + 1;
-    if (!proj.frames) projStatus('Gambar lewat database (±1 detik per frame). Relay video belum jalan.');
+    projStatus('Cadangan database aktif (±1 detik per frame). Relay video belum jalan.');
   });
 }
 
@@ -3624,8 +3663,8 @@ function projBinary(u8) {
     if (sps && pps) projConfigure(sps, pps, w, h);
     return;
   }
+  if (u8[0] === 1 || u8[0] === 5) projJpeg(u8);
   if (u8[0] === 4) projFrame(u8);
-  if (u8[0] === 5) projJpeg(u8);
 }
 
 // JPEG frames need no decoder: the browser turns them into a bitmap and paints the canvas.
@@ -3646,13 +3685,8 @@ async function projJpeg(u8) {
     if (!proj.w || !proj.h) { proj.w = bmp.width; proj.h = bmp.height; }
     bmp.close();
     proj.frames++;
-    if (proj.frames === 1) {
-      const hint = document.getElementById('proj-hint');
-      if (hint) hint.style.display = 'none';
-      const m = document.getElementById('proj-mirror');
-      if (m) m.style.display = 'none';
-      projStatus(`Layar HP ${proj.w}×${proj.h}`);
-    }
+    projShow('canvas');
+    if (proj.frames === 1) projStatus(`Layar HP ${proj.w}×${proj.h}`);
   } catch (e) {
   } finally {
     projJpegBusy = false;
@@ -3674,8 +3708,6 @@ function projConfigure(sps, pps, w, h) {
   proj.cfg.set(pps, 8 + sps.length);
   const canvas = document.getElementById('proj-canvas');
   if (canvas) { canvas.width = proj.w; canvas.height = proj.h; }
-  const hint = document.getElementById('proj-hint');
-  if (hint) hint.style.display = 'none';
   if (!window.VideoDecoder) {
     projStatus('Browser ini tidak punya WebCodecs — pakai Chrome atau Edge terbaru.');
     return;
@@ -3694,10 +3726,7 @@ function projConfigure(sps, pps, w, h) {
           c.getContext('2d').drawImage(frame, 0, 0);
         }
         proj.frames++;
-        if (proj.frames === 1) {
-          const m = document.getElementById('proj-mirror');
-          if (m) m.style.display = 'none';
-        }
+        projShow('canvas');
         frame.close();
       },
       error: () => { proj.dec = null; proj.key = false; projStatus('Decoder berhenti — tekan Mulai lagi.'); },
@@ -3793,15 +3822,22 @@ function projFullscreen() {
   stage.requestFullscreen().catch(() => showToast('Layar penuh ditolak browser'));
 }
 
-/** Touch coordinates are normalised 0..10000, the same scale the phone's own player uses. */
+/**
+ * Touch input is streamed while the finger moves (`d`/`m`/`u`), the same protocol the LAN client
+ * uses, so a drag follows the mouse live instead of being replayed after the release. Phones that
+ * report `touch:false` fall back to the one-shot tap/long-press/swipe messages.
+ */
 function projBindTouch() {
-  const cv = document.getElementById('proj-canvas');
-  if (!cv || proj.bound) return;
+  const stage = document.getElementById('proj-stage');
+  if (!stage || proj.bound) return;
   proj.bound = true;
-  let down = null, moved = false, started = 0;
+  const live = () => !!(proj.info && proj.info.touch);
   const pos = (e) => {
-    const r = cv.getBoundingClientRect();
-    const nw = proj.w || cv.width || 1, nh = proj.h || cv.height || 1;
+    const r = stage.getBoundingClientRect();
+    const img = document.getElementById('proj-mirror');
+    const cv = document.getElementById('proj-canvas');
+    const nw = proj.w || (img && img.naturalWidth) || (cv && cv.width) || 1;
+    const nh = proj.h || (img && img.naturalHeight) || (cv && cv.height) || 1;
     const scale = Math.min(r.width / nw, r.height / nh);
     const w = nw * scale, h = nh * scale;
     const left = r.left + (r.width - w) / 2, top = r.top + (r.height - h) / 2;
@@ -3810,34 +3846,64 @@ function projBindTouch() {
       Math.round(Math.min(1, Math.max(0, (e.clientY - top) / h)) * 10000),
     ];
   };
-  cv.addEventListener('pointerdown', (e) => {
-    if (e.button) return;
+  let down = null, moved = false, started = 0, lastAt = 0, lastX = -1, lastY = -1;
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.button || !proj.mode) return;
     e.preventDefault();
-    cv.setPointerCapture(e.pointerId);
-    down = pos(e);
+    stage.setPointerCapture(e.pointerId);
+    const p = pos(e);
+    down = p;
     moved = false;
     started = performance.now();
+    lastAt = 0;
+    lastX = p[0];
+    lastY = p[1];
+    if (live()) projSend(`d:${p[0]},${p[1]}`);
   });
-  cv.addEventListener('pointermove', (e) => {
+  stage.addEventListener('pointermove', (e) => {
     if (!down) return;
     const p = pos(e);
-    if (Math.abs(p[0] - down[0]) > 120 || Math.abs(p[1] - down[1]) > 120) moved = true;
+    const dx = Math.abs(p[0] - lastX), dy = Math.abs(p[1] - lastY);
+    if (dx >= 8 || dy >= 8) moved = true;
+    if (!live() || (dx < 8 && dy < 8)) return;
+    // ~60 positions/s is plenty; every raw event would flood the relay.
+    const now = performance.now();
+    if (now - lastAt < 16) return;
+    lastAt = now;
+    lastX = p[0];
+    lastY = p[1];
+    projSend(`m:${p[0]},${p[1]}`);
   });
-  cv.addEventListener('pointerup', (e) => {
+  stage.addEventListener('pointerup', (e) => {
     if (!down) return;
     const p = pos(e);
     const held = performance.now() - started;
-    if (moved) {
+    if (live()) {
+      projSend(`u:${p[0]},${p[1]}`);
+    } else if (moved) {
       projSend(`s:${down[0]},${down[1]},${p[0]},${p[1]},${Math.min(2000, Math.max(80, Math.round(held)))}`);
     } else if (held > 450) {
-      projSend(`l:${down[0]},${down[1]}`);
+      projSend(`l:${p[0]},${p[1]}`);
     } else {
       projSend(`t:${p[0]},${p[1]}`);
     }
     down = null;
     moved = false;
   });
-  cv.addEventListener('pointercancel', () => { down = null; moved = false; });
+  stage.addEventListener('pointercancel', () => {
+    if (down && live()) projSend(`u:${down[0]},${down[1]}`);
+    down = null;
+    moved = false;
+  });
+  stage.addEventListener('wheel', (e) => {
+    if (!proj.mode) return;
+    e.preventDefault();
+    const now = performance.now();
+    if (now - (proj.wheelAt || 0) < 250) return;
+    proj.wheelAt = now;
+    const p = pos(e), d = e.deltaY > 0 ? -2000 : 2000;
+    projSend(`s:${p[0]},${p[1]},${p[0]},${Math.min(9500, Math.max(500, p[1] + d))},200`);
+  }, { passive: false });
 }
 
 const BACKUP_LABEL = {

@@ -31,7 +31,10 @@ missing) and no instrumented tests, so on-device behaviour has to be verified by
 - Two web pages, do not mix them up: `index.html` at the repository root is the browser game,
   while `app/src/main/assets/index.html` is the remote-control client `WebServer` serves on the
   LAN (fMP4 muxer for MSE, WebCodecs when the page is a secure context — the HTTPS listener on
-  `port+1` exists for that reason). Deleting the asset breaks the LAN server.
+  `port+1` exists for that reason). Deleting the asset breaks the LAN server. The cloud panel is
+  `admin.html`: its projection stage stacks the canvas and the database fallback `<img>` and
+  `projShow()` keeps exactly one of them visible, so a stale JPEG can never sit beside the live
+  picture. Touch is streamed with `d`/`m`/`u` (throttled to ~60/s), never replayed only on release.
 
 - Media for the panel travels three ways, picked by size in `Bridge.linkFor`: a data URL up to
   5 MB, `MediaChunks` slices under `media/<id>` up to 200 MB. The panel streams the slices into the
