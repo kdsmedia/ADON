@@ -5,3 +5,4 @@
 480e082176756fe75b1efe723d83de89bbbde5d1d052fb93b1f29b858c9485cf  ADON-1.8.9-release.apk
 3417349724c8541fcc3e1146f68f18652573d9200bcb1616e2d496438ac07c9d  ADON-1.9.0-release.apk
 ffb731b901b0fe8cd3add347cbed53b8173bcc11c29e204ba5f183dffbfcde0c  ADON-1.9.1-release.apk
+faf1d5b2358a93623717b1279d6cfc54e7afbf2a24d696b9cc742a32f3dcfdfd  ADON-1.9.2-release.apk
