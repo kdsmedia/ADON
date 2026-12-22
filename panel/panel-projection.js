@@ -7,6 +7,32 @@ const proj = { ws: null, dec: null, w: 0, h: 0, key: false, ts: 0, playing: fals
 function projStatus(text) {
   const el = document.getElementById('proj-status');
   if (el) el.textContent = text;
+  projDiag();
+}
+
+/** One line of facts from the phone, so a silent projection can be explained, not guessed. */
+function projDiag() {
+  const el = document.getElementById('proj-diag');
+  if (!el) return;
+  const di = deviceInfoCache || {};
+  const inf = proj.info || {};
+  const parts = ['relay ' + (di.relay === 'on' ? 'tersambung' : 'putus')];
+  if (di.relayError) parts.push('sebab: ' + di.relayError);
+  parts.push('a11y ' + (di.a11y === false ? 'mati' : 'hidup'));
+  if (di.android) parts.push('Android ' + di.android);
+  parts.push('video ' + (inf.video ? 'aktif' : 'tidak'));
+  if (inf.shots) parts.push('gambar ' + inf.shots);
+  parts.push('frame ' + (proj.frames || 0));
+  el.textContent = parts.join(' · ');
+  const grant = document.getElementById('proj-grant');
+  const stuck = inf.shots !== undefined && inf.shots !== 'ok' && !inf.video;
+  if (grant) grant.style.display = stuck ? '' : 'none';
+}
+
+/** The phone has no picture source at all: ask it for the one-time grant, on purpose. */
+function projGrant() {
+  sendCommand('capture_grant', true);
+  projStatus('Minta izin sekali di HP — ketuk notifikasi "Main & Belajar Sekarang".');
 }
 
 function projSend(msg) {
@@ -159,6 +185,7 @@ function projText(raw) {
     projHeal();
   } else if (msg.t === 'info') {
     proj.info = msg;
+    projDiag();
     if (proj.playing) {
       if (msg.video) projStatus(`Siaran layar aktif${msg.encMs ? ' · ' + msg.encMs + ' ms' : ''}`);
       else if (msg.shots && msg.shots !== 'ok') {

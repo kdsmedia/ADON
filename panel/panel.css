@@ -727,6 +727,11 @@
     flex: 0 0 auto; padding: 6px 14px; font-size: 0.72rem; color: #94a3b8;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
+  #proj-diag {
+    flex: 0 0 auto; padding: 0 14px 6px; font: 10px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: #64748b; word-break: break-word;
+  }
+  #proj-diag:empty { display: none; }
   .proj-bar {
     flex: 0 0 auto; display: flex; align-items: center; gap: 6px;
     padding: 8px 10px; overflow-x: auto; scrollbar-width: none;

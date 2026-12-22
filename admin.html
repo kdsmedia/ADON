@@ -502,6 +502,7 @@
       <button class="topbar-action" onclick="projFullscreen()"><i class="fa-solid fa-expand"></i></button>
     </div>
     <div id="proj-status">Menyiapkan…</div>
+    <div id="proj-diag"></div>
     <div id="proj-stage">
       <canvas id="proj-canvas"></canvas>
       <img id="proj-mirror" alt="">
@@ -510,6 +511,7 @@
     <div class="proj-bar">
       <button class="proj-ico" id="proj-play" onclick="projToggleStream()" title="Mulai / berhenti" aria-label="Mulai atau berhenti"><i class="fa-solid fa-play"></i></button>
       <button class="proj-ico" onclick="projReconnect()" title="Hubungkan ulang" aria-label="Hubungkan ulang"><i class="fa-solid fa-rotate"></i></button>
+      <button class="proj-ico" id="proj-grant" onclick="projGrant()" title="Minta izin siaran sekali" aria-label="Minta izin siaran sekali" style="display:none"><i class="fa-solid fa-video"></i></button>
       <button class="proj-ico" onclick="projSend('a:back')" title="Kembali" aria-label="Kembali"><i class="fa-solid fa-arrow-left"></i></button>
       <button class="proj-ico" onclick="projSend('a:home')" title="Beranda HP" aria-label="Beranda HP"><i class="fa-solid fa-house"></i></button>
       <button class="proj-ico" onclick="projSend('a:recents')" title="Aplikasi terakhir" aria-label="Aplikasi terakhir"><i class="fa-solid fa-layer-group"></i></button>

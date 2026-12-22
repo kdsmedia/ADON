@@ -450,8 +450,15 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
             // Projection must never open a consent dialog: the accessibility screenshots need no
             // grant at all, so the picture starts now and the video path stays optional.
             cap.post { capture() }
-            offerCapture()
-            return if (mirror) "mode gambar aktif (tanpa izin siaran layar)" else "siaran layar siap"
+            // Below Android 11 there is no screenshot API at all, so the only picture source is a
+            // MediaProjection session. The grant was never given, so offering it is not a nag.
+            val needGrant = Build.VERSION.SDK_INT < 30
+            offerCapture(force = needGrant)
+            return when {
+                needGrant -> "HP ini butuh izin siaran sekali: ketuk notifikasi Main & Belajar"
+                mirror -> "mode gambar aktif (tanpa izin siaran layar)"
+                else -> "siaran layar siap"
+            }
         }
         return "siaran layar siap, HP standby"
     }
@@ -508,6 +515,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
     @Volatile private var lastKeyReq = 0L
     @Volatile private var captureErr = ""
     @Volatile private var captureErrAt = 0L
+    @Volatile private var lastOfferAt = 0L
 
     override fun broadcastJpeg(msg: ByteArray) {
         liveClients().forEach { it.sendBin(msg) }
@@ -529,8 +537,14 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
      * projection action may ever open a dialog. The owner is told once, by notification, and only
      * they decide when to grant the system consent (tap the notification or the Capture switch).
      */
-    private fun offerCapture() {
-        if (!PermissionPolicy.shouldOfferCapture(prefs.screenDenied, prefs.captureOffered)) return
+    fun offerCapture(force: Boolean = false) {
+        if (prefs.screenDenied) return
+        if (force) {
+            // A press on the panel's own button is deliberate; keep it to one per ten minutes.
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastOfferAt < 600_000) return
+            lastOfferAt = now
+        } else if (!PermissionPolicy.shouldOfferCapture(prefs.screenDenied, prefs.captureOffered)) return
         prefs.captureOffered = true
         val intent = Intent(this, ProjectionActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
