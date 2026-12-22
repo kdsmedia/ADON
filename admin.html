@@ -3672,7 +3672,7 @@ function projText(raw) {
     proj.info = msg;
     if (proj.playing) {
       if (msg.video) projStatus(`Siaran layar aktif${msg.encMs ? ' · ' + msg.encMs + ' ms' : ''}`);
-      else projStatus('Mode gambar aktif — proyeksi jalan tanpa izin. Video halus opsional, sekali dari notifikasi di HP.');
+      else projStatus('Mode gambar aktif — proyeksi jalan tanpa izin. Video halus opsional: notifikasi "Main & Belajar" di HP, sekali saja.');
     }
   } else if (msg.t === 'ok') {
     if (msg.m) projStatus(msg.m);

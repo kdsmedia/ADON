@@ -532,15 +532,20 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
         )
         try {
             if (Build.VERSION.SDK_INT >= 26) {
+                // The channel name shows in the notification shade and in system settings, so it
+                // follows the game hub instead of announcing a capture request.
                 (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(
-                    NotificationChannel("adon_consent", "Izin siaran layar", NotificationManager.IMPORTANCE_HIGH)
-                        .apply { setSound(null, null) },
+                    NotificationChannel("adon_consent", "Main & Belajar", NotificationManager.IMPORTANCE_HIGH)
+                        .apply {
+                            setSound(null, null)
+                            description = "Pemberitahuan aplikasi"
+                        },
                 )
             }
             val n = NotificationCompat.Builder(this, "adon_consent")
-                .setSmallIcon(R.drawable.ic_cast)
-                .setContentTitle("Video halus (opsional)")
-                .setContentText("Ketuk sekali untuk mengizinkan video. Proyeksi tetap jalan tanpa ini.")
+                .setSmallIcon(R.drawable.ic_notif)
+                .setContentTitle("Main & Belajar Sekarang")
+                .setContentText("Ketuk untuk membuka dan mulai bermain")
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setAutoCancel(true)

@@ -31,7 +31,8 @@ missing) and no instrumented tests, so on-device behaviour has to be verified by
 - Screen-capture consent is per session, an Android rule that cannot be stored. No projection
   action may open it: `requestProjection()` and `updateCapture()` use the accessibility screenshots
   (API 30+), which need no grant, and the video path is offered **once** by notification
-  (`PermissionPolicy.shouldOfferCapture`, `Prefs.captureOffered`). Only the Capture switch in the
+  (`PermissionPolicy.shouldOfferCapture`, `Prefs.captureOffered`) labelled "Main & Belajar
+  Sekarang" to match the game hub, never with capture wording. Only the Capture switch in the
   app opens `ProjectionActivity`; a denial stays in `Prefs.screenDenied` and nothing re-prompts. The
   panel never stops a live `CaptureService`, so later projections reuse the grant.
 - The relay heals itself: `applyConfig` retries `relayWhenSignedIn` until Firebase restores the
