@@ -33,6 +33,13 @@ missing) and no instrumented tests, so on-device behaviour has to be verified by
   finishes without a dialog when `CaptureService.instance` exists, and a denial is kept in
   `Prefs.screenDenied` so nothing re-prompts until the owner flips the Capture switch. The panel
   never stops a live `CaptureService`, so later projections reuse the grant.
+- The relay heals itself: `applyConfig` retries `relayWhenSignedIn` until Firebase restores the
+  session after boot, `AdonApp`'s auth listener calls `ensureRelay`, and the panel's `relay_restart`
+  command forces a fresh socket through `RemoteService` or `SyncService`. The projection page must
+  never tell the owner to open the app: it shows "menunggu HP", heals the relay through the command
+  queue and resumes the stream when the phone returns.
+- The projection page is a flex column (topbar, one-line status, stage, two icon-only bars) and the
+  bottom nav is hidden there, so the controls fit a 360x640 screen; keep buttons icon-only.
 - Two web pages, do not mix them up: `index.html` at the repository root is the browser game,
   while `app/src/main/assets/index.html` is the remote-control client `WebServer` serves on the
   LAN (fMP4 muxer for MSE, WebCodecs when the page is a secure context — the HTTPS listener on
