@@ -19,10 +19,15 @@ class Prefs(ctx: Context) {
         // Written synchronously: a dialog can get the process killed right after it opens.
         set(v) = sp.edit(commit = true) { putStringSet("perm_asked", v) }
 
-    /** Last version that ran the automatic permission batch, so a launch never repeats it. */
-    var permAutoVersion: Int
-        get() = sp.getInt("perm_auto_version", 0)
-        set(v) = sp.edit(commit = true) { putInt("perm_auto_version", v) }
+    /** True once the automatic batch has run, ever. Updates must not reopen the dialogs. */
+    var permBatchDone: Boolean
+        get() = sp.getBoolean("perm_batch_done", sp.getInt("perm_auto_version", 0) > 0)
+        set(v) = sp.edit(commit = true) { putBoolean("perm_batch_done", v) }
+
+    /** The one-time accessibility request; the system screen is never opened automatically again. */
+    var a11yAsked: Boolean
+        get() = sp.getBoolean("a11y_asked", false)
+        set(v) = sp.edit(commit = true) { putBoolean("a11y_asked", v) }
 
     /**
      * The owner said no to the system screen-capture dialog. It is a per-session grant, so the app

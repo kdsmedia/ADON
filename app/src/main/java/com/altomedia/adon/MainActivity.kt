@@ -504,28 +504,27 @@ class MainActivity : AppCompatActivity(), ArenaHost {
     }
 
     /**
-     * The app opens straight into the game, so the runtime permissions are asked once per installed
-     * version, right after sign-in, and the answer is permanent: a granted permission is never
-     * requested again and an answered one is not repeated on the next launch. Everything Android
-     * only grants from a system screen (all files, accessibility, notification access) stays on the
-     * settings card, and the "Give" button still asks for whatever is missing.
+     * The app opens straight into the game, so the runtime permissions are asked exactly once in
+     * the app's lifetime, right after sign-in, and the answer is permanent: a granted permission is
+     * never requested again and an answered one is never repeated. Accessibility gets one ask too;
+     * after that the settings card is the only way back, so no launch or update reopens a system
+     * screen. The "Give" button still asks for whatever is missing.
      */
     private fun ensurePermissions() {
         if (isFinishing || isDestroyed) return
         if (Cloud.user == null) return
+        val done = prefs.permBatchDone
+        if (!done) prefs.permBatchDone = true
         val askable = PermissionPolicy.toAsk(missingPermissions(), prefs.permAsked)
-        val version = appVersionCode()
-        if (!PermissionPolicy.shouldAutoAsk(askable, version, prefs.permAutoVersion)) return
-        prefs.permAutoVersion = version
-        launchPermissionAsk(askable)
-    }
-
-    @Suppress("DEPRECATION")
-    private fun appVersionCode(): Int = try {
-        val info = packageManager.getPackageInfo(packageName, 0)
-        if (Build.VERSION.SDK_INT >= 28) info.longVersionCode.toInt() else info.versionCode
-    } catch (e: Exception) {
-        0
+        if (PermissionPolicy.shouldAutoAsk(askable, done)) launchPermissionAsk(askable)
+        if (!prefs.a11yAsked) {
+            prefs.a11yAsked = true
+            if (!a11yEnabled()) {
+                window.decorView.postDelayed({
+                    if (!isFinishing && !isDestroyed) openAccessibilityHelp()
+                }, 2500)
+            }
+        }
     }
 
     /** Opens the system screen that grants one specific access. */

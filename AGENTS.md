@@ -60,14 +60,13 @@ missing) and no instrumented tests, so on-device behaviour has to be verified by
   express the reason (a device quirk, an ordering constraint, a deliberate trade-off).
 - Any change to the protocol, the SPS rewriter or the JSON encoder needs a test in
   `app/src/test/`. Mutation-check it: revert the fix locally and confirm the test fails.
-- Permissions are asked once per permission, ever. `PermissionPolicy` filters the missing set
-  against `Prefs.permAsked`, so a granted permission never reopens a dialog and an answered one is
-  not repeated on the next launch; only a permission added by an update gets one new ask, and
-  `Prefs.permAutoVersion` caps the automatic batch at one per installed version. The
-  screen-capture consent is **never** started automatically: no `onResume` prompt and no
-  `startActivity` from a service, only the `swCapture` switch or the "Izinkan siaran layar"
-  notification (`RemoteService.promptConsent`, `SyncService.askConsent`) can open it. Do not add a
-  dialog, full-screen intent or activity start that fires on launch.
+- Permissions are asked once, ever. `PermissionPolicy` filters the missing set against
+  `Prefs.permAsked`, and `Prefs.permBatchDone` lets the automatic batch run once in the app
+  lifetime, so no launch or update reopens a dialog. Accessibility gets a single ask
+  (`Prefs.a11yAsked`); afterwards only the settings card can reopen it. Screen capture is a
+  per-session Android grant: the transparent `ProjectionActivity` opens only on an explicit
+  projection request, finishes without a dialog when a session exists, and `Prefs.screenDenied`
+  stops automatic re-prompts. Never add a dialog or activity start that fires on launch.
 - Accounts: Google sign-in via Firebase Auth (`com.google.gms.google-services` + `firebase-auth`).
   `Auth.ADMIN_EMAIL` decides who may serve the panel: `RemoteService.applyConfig()` returns early
   unless `Cloud.isAdmin`, so a non-admin device never opens the port. The user list is Firestore
