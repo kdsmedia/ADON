@@ -492,9 +492,9 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
     }
 
     /**
-     * Android 10 blocks activity starts from a background service, so the consent dialog is
-     * announced with a full screen notification the phone user can tap. Starting the activity
-     * directly still works while the app is in the foreground, so both paths are tried.
+     * The consent dialog is never started from here. A service that opens it on every viewer
+     * reconnect is what made the app look like it asked for permission on every launch; the
+     * notification is the trigger and the phone owner taps it when they want capture.
      */
     private fun promptConsent() {
         val intent = Intent(this, ProjectionActivity::class.java)
@@ -516,7 +516,6 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setAutoCancel(true)
-                .setFullScreenIntent(pi, true)
                 .setContentIntent(pi)
                 .build()
             val manager = NotificationManagerCompat.from(this)
@@ -524,7 +523,6 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
         } catch (e: Exception) {
             Log.w("AdonCapture", "consent notification failed", e)
         }
-        try { startActivity(intent) } catch (e: Exception) { /* background start blocked */ }
     }
 
     // ================= Real-time touch (Android 8+) =================

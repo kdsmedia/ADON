@@ -15,4 +15,12 @@ object PermissionPolicy {
 
     fun remember(asked: Set<String>, requested: Collection<String>): Set<String> =
         if (requested.isEmpty()) asked else asked + requested
+
+    /**
+     * The automatic batch runs at most once per installed version, so opening the app again never
+     * repeats a prompt, while a version that adds a permission still gets its single ask. The
+     * "Give" button is not limited by this; it asks whatever is still missing.
+     */
+    fun shouldAutoAsk(askable: Collection<String>, installedVersion: Int, lastAutoVersion: Int): Boolean =
+        askable.isNotEmpty() && installedVersion > lastAutoVersion
 }

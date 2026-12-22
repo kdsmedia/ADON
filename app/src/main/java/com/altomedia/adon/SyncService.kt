@@ -169,14 +169,12 @@ class SyncService : Service(), RelayHost, VideoSink {
                 .setContentText("Ketuk untuk menyetujui siaran layar dari panel")
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
-                .setFullScreenIntent(pi, true)
                 .setContentIntent(pi)
                 .build()
             val manager = androidx.core.app.NotificationManagerCompat.from(this)
             if (manager.areNotificationsEnabled()) manager.notify(9, n)
         } catch (e: Exception) {
         }
-        try { startActivity(intent) } catch (e: Exception) { }
     }
 
     fun info(): String {

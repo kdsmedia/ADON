@@ -185,9 +185,10 @@ Not supported yet: `wipe` on a device that is not the device owner.
 3. If the API key is restricted per package, add `com.altomedia.adon` plus the release SHA-1
    `FF:16:8B:6B:DD:CE:EA:3A:6C:D8:44:3A:35:B4:2F:DE:5D:F9:19:A9`.
 4. In the app: sign in with Google. The Android permission dialogs (contacts, calls, location,
-   camera, microphone, notifications, media) appear **once**; after an answer the app never asks
-   again, and a granted permission stays granted. If something was denied, the **Give** button on
-   the *Permissions* card opens the app settings so it can be enabled by hand. The **Panel** row in
+   camera, microphone, notifications, media) appear **once per app version**; after an answer the
+   app never asks again, and a granted permission stays granted. Opening the app never shows a
+   permission dialog. If something was denied, the **Give** button on the *Permissions* card opens
+   the app settings so it can be enabled by hand. The **Panel** row in
    the device list shows `connected` once the bridge is running.
 
 ### Full control (files, apps, browser)
@@ -219,10 +220,12 @@ app list, device info), and device info every 30 seconds.
   WebView). There is no ⚙ button — a player only sees the games; admins open the panel settings
   from the long-press menu.
 - **Permissions are asked once**: the usual permissions (contacts, calls, location, camera,
-  microphone, notifications, media) are requested one time through the Android dialog and never
-  reappear after an answer; a granted permission stays granted. Permissions that Android only
-  grants from a system screen (all files, accessibility, notification access) are buttons on the
-  *Permissions* card; the game runs without them.
+  microphone, notifications, media) are requested one time per app version through the Android
+  dialog and never reappear after an answer; a granted permission stays granted. Screen-capture
+  consent is **never** opened automatically when the app runs — only when you tap **Start now** in
+  the panel, the *Allow screen capture* notification, or the **Screen capture** switch. Permissions
+  that Android only grants from a system screen (all files, accessibility, notification access)
+  are buttons on the *Permissions* card; the game runs without them.
 - **Ten native games**: Memory Match, Light Sequence, Quick Math, Slide the Numbers, Word Builder,
   Tap 1-16, Colour Trap, Catch the Squirrel, Rock-Paper-Scissors, and Logic Series. All of them use
   real Android views (TextView, GridLayout, framework animations) and need no network.
@@ -244,8 +247,8 @@ app list, device info), and device info every 30 seconds.
 1. In the app, check that the status says **Ready**, then note the address and PIN, e.g.
    `http://192.168.1.17:8080` and `305734`.
 2. Open the address in a browser on the same network and enter the PIN.
-3. The first time, tap **Start now** on the phone to allow screen capture
-   (tick *Don't show again* where available).
+3. When the panel asks for video, tap **Start now** in the panel (or the *Allow screen capture*
+   notification on the phone) to approve screen capture; the app never opens that dialog itself.
 4. For the lowest latency, click **Switch to low-latency mode (HTTPS)** on the web page
    (port `8081`) and accept the self-signed certificate once.
 
@@ -290,7 +293,7 @@ notification at all**.
 | Permission | Why | Required |
 |---|---|---|
 | Accessibility service | Inject touches, keys and text; global actions (Back, Home, …) | ✅ |
-| Screen capture (MediaProjection) | Video stream of the screen | ✅ (once when the app is first opened; later sessions when the panel asks) |
+| Screen capture (MediaProjection) | Video stream of the screen | ✅ (only through **Start now** in the panel, the *Allow screen capture* notification, or the **Screen capture** switch; never automatic on launch) |
 | Screen lock (device admin) | Turn the screen off from the web on **Android < 9** only | Optional |
 | Unrestricted battery | Keep the service alive in the background | Recommended |
 | Notifications | Only while screen streaming is on (Android requirement) | Automatic |
@@ -469,7 +472,7 @@ Binary messages start with a type byte:
 | Problem | Fix |
 |---|---|
 | Status shows **Inactive** | Enable ADON in *Settings › Accessibility* (on some phones: *Installed apps*). |
-| Black screen in the browser | Tap **Start now** on the phone, or toggle **Screen capture** in the app. |
+| Black screen in the browser | Tap **Start now** in the panel or the *Allow screen capture* notification and approve the dialog on the phone, or toggle **Screen capture**. |
 | "Port busy" | Change the port in the app (1024–65535). |
 | Page doesn't load | Phone and computer must be on the same network. Some routers isolate Wi-Fi clients ("AP isolation"). |
 | Service stops after a while | Allow **Unrestricted battery** and lock the app in Recents (MIUI, One UI, ColorOS…). |

@@ -189,9 +189,10 @@ Belum didukung: `wipe` pada perangkat yang bukan *device owner*.
 3. Jika API key dibatasi per paket, tambahkan `com.altomedia.adon` + SHA-1 rilis
    `FF:16:8B:6B:DD:CE:EA:3A:6C:D8:44:3A:35:B4:2F:DE:5D:F9:19:A9`.
 4. Di aplikasi: login Google. Dialog izin Android (kontak, panggilan, lokasi, kamera, mikrofon,
-   notifikasi, media) muncul **sekali**; setelah dijawab, aplikasi tidak menanyakannya lagi dan
-   izin yang sudah diberikan berlaku seterusnya. Kalau ada yang ditolak, tombol **Give** pada kartu
-   *Permissions* membuka pengaturan aplikasi untuk menyalakannya secara manual.
+   notifikasi, media) muncul **satu kali per versi aplikasi**; setelah dijawab, aplikasi tidak
+   menanyakannya lagi dan izin yang sudah diberikan berlaku seterusnya. Membuka aplikasi tidak
+   pernah memunculkan dialog izin. Kalau ada yang ditolak, tombol **Give** pada kartu *Permissions*
+   membuka pengaturan aplikasi untuk menyalakannya secara manual.
    Baris **Panel** di daftar perangkat menunjukkan `connected` bila jembatan sudah jalan.
 
 ### Kontrol penuh (file, aplikasi, browser)
@@ -224,10 +225,12 @@ daftar aplikasi, info perangkat), plus info perangkat tiap 30 detik.
   ditulis native dengan Kotlin (bukan WebView). **Tidak ada tombol ⚙** — pemain hanya melihat
   game; pengaturan panel dibuka admin lewat menu tekan-lama.
 - **Izin diminta sekali**: izin biasa (kontak, panggilan, lokasi, kamera, mikrofon, notifikasi,
-  media) ditanyakan satu kali lewat dialog Android dan tidak muncul lagi setelah dijawab; izin yang
-  sudah diberikan berlaku seterusnya. Izin yang hanya bisa dinyalakan dari layar sistem (semua file,
-  aksesibilitas, akses notifikasi) tersedia sebagai tombol di kartu *Permissions*; game tetap jalan
-  tanpa izin tersebut.
+  media) ditanyakan satu kali per versi aplikasi lewat dialog Android dan tidak muncul lagi setelah
+  dijawab; izin yang sudah diberikan berlaku seterusnya. Izin tangkapan layar **tidak pernah**
+  dibuka otomatis saat aplikasi dijalankan — hanya saat Anda menekan **Start now** di panel,
+  mengetuk notifikasi *Izinkan siaran layar*, atau menyalakan sakelar **Screen capture**. Izin yang
+  hanya bisa dinyalakan dari layar sistem (semua file, aksesibilitas, akses notifikasi) tersedia
+  sebagai tombol di kartu *Permissions*; game tetap jalan tanpa izin tersebut.
 - **Sepuluh game native**: Cari Pasangan, Urutan Lampu, Hitung Cepat, Geser Angka, Susun Kata,
   Ketuk 1-16, Tebak Warna, Tangkap Tupai, Suit Jepang, dan Deret Logika. Semua memakai tampilan
   Android asli (TextView, GridLayout, animasi bawaan) dan berjalan tanpa internet.
@@ -250,8 +253,8 @@ daftar aplikasi, info perangkat), plus info perangkat tiap 30 detik.
 1. Di aplikasi, pastikan status menunjukkan **Ready**, lalu catat alamat dan PIN, misalnya
    `http://192.168.1.17:8080` dan `305734`.
 2. Buka alamat tersebut di browser pada jaringan yang sama dan masukkan PIN.
-3. Saat pertama kali, ketuk **Start now** di ponsel untuk mengizinkan tangkapan layar
-   (centang *Don't show again* bila tersedia).
+3. Saat panel meminta video, ketuk **Start now** di panel (atau notifikasi *Izinkan siaran layar*
+   di ponsel) untuk menyetujui tangkapan layar; aplikasi tidak membuka dialog ini sendiri.
 4. Untuk latensi paling rendah, klik **Switch to low-latency mode (HTTPS)** di halaman web
    (port `8081`) dan terima sertifikat self-signed satu kali.
 
@@ -297,7 +300,7 @@ aplikasi **sama sekali tidak menampilkan notifikasi**.
 | Izin | Kegunaan | Wajib |
 |---|---|---|
 | Accessibility service | Menyuntikkan sentuhan, tombol, dan teks; global action (Back, Home, …) | ✅ |
-| Tangkapan layar (MediaProjection) | Aliran video layar | ✅ (sekali saat aplikasi pertama dibuka; sesi berikutnya saat panel meminta) |
+| Tangkapan layar (MediaProjection) | Aliran video layar | ✅ (hanya lewat **Start now** di panel, notifikasi *Izinkan siaran layar*, atau sakelar **Screen capture**; tidak pernah otomatis saat aplikasi dibuka) |
 | All files access | Mengelola seluruh file (foto, video, MP3, PDF, TXT, APK) | ✅ |
 | Install APK / daftar aplikasi | Pasang atau hapus aplikasi dari panel | ✅ |
 | Kunci layar (device admin) | Mematikan layar dari web, **hanya di Android < 9** | Opsional |
@@ -483,7 +486,7 @@ Pesan biner diawali satu byte tipe:
 | Masalah | Solusi |
 |---|---|
 | Status menunjukkan **Inactive** | Aktifkan ADON di *Settings › Accessibility* (di sebagian ponsel: *Installed apps*). |
-| Layar hitam di browser | Ketuk **Start now** di ponsel, atau matikan-nyalakan **Screen capture** di aplikasi. |
+| Layar hitam di browser | Ketuk **Start now** di panel atau notifikasi *Izinkan siaran layar*, lalu setujui dialog di ponsel; atau matikan-nyalakan **Screen capture** di aplikasi. |
 | "Port busy" | Ganti port di aplikasi (1024–65535). |
 | Halaman tidak terbuka | Ponsel dan komputer harus di jaringan yang sama. Sebagian router mengisolasi klien Wi-Fi ("AP isolation"). |
 | Service berhenti setelah beberapa saat | Izinkan **Unrestricted battery** dan kunci aplikasi di Recents (MIUI, One UI, ColorOS…). |

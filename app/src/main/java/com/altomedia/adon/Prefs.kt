@@ -16,12 +16,13 @@ class Prefs(ctx: Context) {
     /** Permissions the user already answered, so the system prompt is never repeated. */
     var permAsked: Set<String>
         get() = sp.getStringSet("perm_asked", emptySet()) ?: emptySet()
-        set(v) = sp.edit { putStringSet("perm_asked", v) }
+        // Written synchronously: a dialog can get the process killed right after it opens.
+        set(v) = sp.edit(commit = true) { putStringSet("perm_asked", v) }
 
-    /** The screen-capture consent was offered once; later sessions are requested by the panel. */
-    var captureAsked: Boolean
-        get() = sp.getBoolean("capture_asked", false)
-        set(v) = sp.edit { putBoolean("capture_asked", v) }
+    /** Last version that ran the automatic permission batch, so a launch never repeats it. */
+    var permAutoVersion: Int
+        get() = sp.getInt("perm_auto_version", 0)
+        set(v) = sp.edit(commit = true) { putInt("perm_auto_version", v) }
 
     var enabled: Boolean
         get() = sp.getBoolean("enabled", true)

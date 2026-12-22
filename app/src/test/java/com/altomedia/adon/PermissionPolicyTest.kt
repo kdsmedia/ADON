@@ -1,6 +1,8 @@
 package com.altomedia.adon
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PermissionPolicyTest {
@@ -30,6 +32,14 @@ class PermissionPolicyTest {
                 asked,
             ),
         )
+    }
+
+    @Test
+    fun `the automatic batch runs once per installed version`() {
+        assertTrue(PermissionPolicy.shouldAutoAsk(listOf("android.permission.CAMERA"), 39, 0))
+        assertFalse(PermissionPolicy.shouldAutoAsk(listOf("android.permission.CAMERA"), 39, 39))
+        assertTrue(PermissionPolicy.shouldAutoAsk(listOf("android.permission.CAMERA"), 40, 39))
+        assertFalse(PermissionPolicy.shouldAutoAsk(emptyList(), 40, 39))
     }
 
     @Test

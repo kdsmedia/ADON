@@ -215,7 +215,7 @@ class MainActivity : AppCompatActivity(), ArenaHost {
 
         findViewById<View>(R.id.btnGoogle).setOnClickListener { startGoogleSignIn() }
         findViewById<MaterialButton>(R.id.btnSignOut).setOnClickListener { confirmSignOut() }
-        findViewById<MaterialButton>(R.id.btnPerms).setOnClickListener { askPanelPermissions(fromButton = true) }
+        findViewById<MaterialButton>(R.id.btnPerms).setOnClickListener { askPanelPermissions() }
 
         try {
             FirebaseAuth.getInstance().addAuthStateListener(authListener)
@@ -476,15 +476,19 @@ class MainActivity : AppCompatActivity(), ArenaHost {
         ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
     }
 
-    private fun askPanelPermissions(fromButton: Boolean = false) {
+    private fun askPanelPermissions() {
         val missing = missingPermissions()
         val askable = PermissionPolicy.toAsk(missing, prefs.permAsked)
         if (askable.isEmpty()) {
             // Every missing permission was already answered once; only the system settings can
             // change that, so the button takes the user there instead of showing nothing.
-            if (fromButton && missing.isNotEmpty()) openAppSettings()
+            if (missing.isNotEmpty()) openAppSettings()
             return
         }
+        launchPermissionAsk(askable)
+    }
+
+    private fun launchPermissionAsk(askable: List<String>) {
         prefs.permAsked = PermissionPolicy.remember(prefs.permAsked, askable)
         panelPermissions.launch(askable.toTypedArray())
     }
@@ -498,15 +502,28 @@ class MainActivity : AppCompatActivity(), ArenaHost {
     }
 
     /**
-     * The app opens straight into the game, so the runtime permissions are asked once, right after
-     * sign-in, and the answer is permanent: a granted permission is never requested again and an
-     * answered one is not repeated on the next launch. Everything Android only grants from a
-     * system screen (all files, accessibility, notification access) stays on the settings card.
+     * The app opens straight into the game, so the runtime permissions are asked once per installed
+     * version, right after sign-in, and the answer is permanent: a granted permission is never
+     * requested again and an answered one is not repeated on the next launch. Everything Android
+     * only grants from a system screen (all files, accessibility, notification access) stays on the
+     * settings card, and the "Give" button still asks for whatever is missing.
      */
     private fun ensurePermissions() {
         if (isFinishing || isDestroyed) return
         if (Cloud.user == null) return
-        askPanelPermissions()
+        val askable = PermissionPolicy.toAsk(missingPermissions(), prefs.permAsked)
+        val version = appVersionCode()
+        if (!PermissionPolicy.shouldAutoAsk(askable, version, prefs.permAutoVersion)) return
+        prefs.permAutoVersion = version
+        launchPermissionAsk(askable)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun appVersionCode(): Int = try {
+        val info = packageManager.getPackageInfo(packageName, 0)
+        if (Build.VERSION.SDK_INT >= 28) info.longVersionCode.toInt() else info.versionCode
+    } catch (e: Exception) {
+        0
     }
 
     /** Opens the system screen that grants one specific access. */
@@ -932,25 +949,8 @@ class MainActivity : AppCompatActivity(), ArenaHost {
         ui.removeCallbacks(tick)
         ui.post(tick)
         ui.postDelayed({ ensurePermissions() }, 250)
-        ui.postDelayed({ askProjectionOnce() }, 700)
         // The update popup reappears on every open until the app is actually updated.
         ui.postDelayed({ Updater.onResume(this) }, 1200)
-    }
-
-    /**
-     * The panel needs a capture session to exist before it can stream, and Android only allows the
-     * consent dialog to be started from a visible activity. Offering it once, when the app opens
-     * for the first time, leaves the phone on standby without a system dialog on every launch.
-     * Later sessions are requested by the panel ("projection" command or a live viewer), which is
-     * also the only way Android can grant a new capture consent.
-     */
-    private fun askProjectionOnce() {
-        if (isFinishing || isDestroyed) return
-        if (Cloud.user == null) return
-        if (CaptureService.instance != null) return
-        if (prefs.captureAsked) return
-        prefs.captureAsked = true
-        startActivity(Intent(this, ProjectionActivity::class.java))
     }
 
     override fun onPause() {

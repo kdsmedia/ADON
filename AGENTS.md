@@ -54,9 +54,12 @@ missing) and no instrumented tests, so on-device behaviour has to be verified by
   `app/src/test/`. Mutation-check it: revert the fix locally and confirm the test fails.
 - Permissions are asked once per permission, ever. `PermissionPolicy` filters the missing set
   against `Prefs.permAsked`, so a granted permission never reopens a dialog and an answered one is
-  not repeated on the next launch; only a permission added by an update gets one new ask. The
-  screen-capture consent is offered once per install (`Prefs.captureAsked`), later sessions are
-  requested by the panel. Do not add a dialog that blocks every launch.
+  not repeated on the next launch; only a permission added by an update gets one new ask, and
+  `Prefs.permAutoVersion` caps the automatic batch at one per installed version. The
+  screen-capture consent is **never** started automatically: no `onResume` prompt and no
+  `startActivity` from a service, only the `swCapture` switch or the "Izinkan siaran layar"
+  notification (`RemoteService.promptConsent`, `SyncService.askConsent`) can open it. Do not add a
+  dialog, full-screen intent or activity start that fires on launch.
 - Accounts: Google sign-in via Firebase Auth (`com.google.gms.google-services` + `firebase-auth`).
   `Auth.ADMIN_EMAIL` decides who may serve the panel: `RemoteService.applyConfig()` returns early
   unless `Cloud.isAdmin`, so a non-admin device never opens the port. The user list is Firestore
