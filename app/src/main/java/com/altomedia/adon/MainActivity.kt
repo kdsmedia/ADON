@@ -176,8 +176,10 @@ class MainActivity : AppCompatActivity(), ArenaHost {
 
         swCapture = findViewById(R.id.swCapture)
         swCapture.setOnClickListener {
-            if (swCapture.isChecked) startActivity(Intent(this, ProjectionActivity::class.java))
-            else CaptureService.stop(this)
+            if (swCapture.isChecked) {
+                prefs.screenDenied = false
+                startActivity(Intent(this, ProjectionActivity::class.java))
+            } else CaptureService.stop(this)
         }
 
         findViewById<MaterialSwitch>(R.id.swServer).apply {

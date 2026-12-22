@@ -413,6 +413,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
     fun requestProjection(): String {
         mirror = relayState != "on"
         if (CaptureService.instance == null) {
+            if (prefs.screenDenied) return "izin siaran layar ditolak di HP — aktifkan Capture di aplikasi"
             main.post { promptConsent() }
             cap.post { capture() }
             return "menunggu persetujuan siaran layar di HP"
@@ -488,6 +489,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
 
     /** Opens the system screen-capture dialog on the phone (once per 15 s at most). */
     private fun askConsent() {
+        if (prefs.screenDenied) return
         val now = SystemClock.elapsedRealtime()
         if (now - lastConsentAsk < 15000) return
         lastConsentAsk = now
@@ -496,9 +498,9 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
     }
 
     /**
-     * The consent dialog is never started from here. A service that opens it on every viewer
-     * reconnect is what made the app look like it asked for permission on every launch; the
-     * notification is the trigger and the phone owner taps it when they want capture.
+     * Only an explicit projection request reaches this: the panel's Mulai button, the Capture
+     * switch or a viewer that asks for video. A live session never gets here, so the dialog appears
+     * once, and never on app launch (that was the old behaviour and it felt like a nag).
      */
     private fun promptConsent() {
         val intent = Intent(this, ProjectionActivity::class.java)
@@ -520,6 +522,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setAutoCancel(true)
+                .setFullScreenIntent(pi, true)
                 .setContentIntent(pi)
                 .build()
             val manager = NotificationManagerCompat.from(this)
@@ -527,6 +530,9 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
         } catch (e: Exception) {
             Log.w("AdonCapture", "consent notification failed", e)
         }
+        // ProjectionActivity is transparent, so this shows the system dialog over whatever is on
+        // screen. Android 10+ may refuse a background start; the notification above is the fallback.
+        try { startActivity(intent) } catch (e: Exception) { Log.w("AdonCapture", "consent start blocked", e) }
     }
 
     // ================= Real-time touch (Android 8+) =================

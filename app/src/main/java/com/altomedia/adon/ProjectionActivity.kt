@@ -10,10 +10,13 @@ class ProjectionActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) {
+        // A live session already covers every viewer; a second consent would replace it.
+        if (savedInstanceState == null && CaptureService.instance == null) {
             val mpm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             @Suppress("DEPRECATION")
             startActivityForResult(mpm.createScreenCaptureIntent(), 1)
+        } else {
+            finish()
         }
     }
 
@@ -21,8 +24,14 @@ class ProjectionActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
-        if (resultCode == RESULT_OK && data != null) CaptureService.start(this, resultCode, data)
-        else RemoteService.instance?.notifyAll("err", "Screen capture was denied on the phone")
+        val prefs = Prefs(this)
+        if (resultCode == RESULT_OK && data != null) {
+            prefs.screenDenied = false
+            CaptureService.start(this, resultCode, data)
+        } else {
+            prefs.screenDenied = true
+            RemoteService.instance?.notifyAll("err", "Screen capture was denied on the phone")
+        }
         finish()
     }
 }

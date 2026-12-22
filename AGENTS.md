@@ -28,6 +28,11 @@ missing) and no instrumented tests, so on-device behaviour has to be verified by
 - `CaptureService.kt` (MediaProjection + hardware H.264) is the video path; `RemoteService.kt`
   (AccessibilityService) is the fallback JPEG path plus every command. `updateCapture()` picks
   the backend from the viewers' requested widths.
+- Screen-capture consent is per session, an Android rule that cannot be stored. `ProjectionActivity`
+  is transparent and opens only on an explicit request (panel `projection`, Capture switch); it
+  finishes without a dialog when `CaptureService.instance` exists, and a denial is kept in
+  `Prefs.screenDenied` so nothing re-prompts until the owner flips the Capture switch. The panel
+  never stops a live `CaptureService`, so later projections reuse the grant.
 - Two web pages, do not mix them up: `index.html` at the repository root is the browser game,
   while `app/src/main/assets/index.html` is the remote-control client `WebServer` serves on the
   LAN (fMP4 muxer for MSE, WebCodecs when the page is a secure context — the HTTPS listener on

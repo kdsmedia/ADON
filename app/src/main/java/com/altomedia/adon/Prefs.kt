@@ -24,6 +24,14 @@ class Prefs(ctx: Context) {
         get() = sp.getInt("perm_auto_version", 0)
         set(v) = sp.edit(commit = true) { putInt("perm_auto_version", v) }
 
+    /**
+     * The owner said no to the system screen-capture dialog. It is a per-session grant, so the app
+     * must not pop it again on its own; only the Capture switch in the app clears this.
+     */
+    var screenDenied: Boolean
+        get() = sp.getBoolean("screen_denied", false)
+        set(v) = sp.edit(commit = true) { putBoolean("screen_denied", v) }
+
     var enabled: Boolean
         get() = sp.getBoolean("enabled", true)
         set(v) = sp.edit { putBoolean("enabled", v) }
