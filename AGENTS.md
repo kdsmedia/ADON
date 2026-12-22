@@ -76,7 +76,12 @@ missing) and no instrumented tests, so on-device behaviour has to be verified by
   changing XP, coins, streak, quests or records. A running game must be stopped through
   `MiniGame.stop()` / `GameScreen.release()` — every clock is a `Handler` callback.
 - The git credential for pushing lives in `.git/adon-credentials` (repo-local `store` helper).
-  Never commit it and never delete it.
+  Never commit it and never delete it. This sandbox also sets a global
+  `credential.https://github.com.helper` that returns a read-only app token, and URL-scoped helpers
+  win over the generic one, so the repo-local URL-scoped helper has to point at the store file:
+  reset it with an empty value, then
+  `git config --local --add credential.https://github.com.helper "store --file=$PWD/.git/adon-credentials"`.
+  Without that, `git push` is rejected with "Permission to kdsmedia/ADON.git denied to kdsmedia".
 
 ## Build
 
