@@ -31,9 +31,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      # A writable SDK keeps tools/build.sh in charge of the exact platform 37 toolchain.
-      ANDROID_HOME: ${{ runner.temp }}/android-sdk
-      ANDROID_SDK_ROOT: ${{ runner.temp }}/android-sdk
       JAVA_HOME: /usr/lib/jvm/java-21-openjdk-amd64
     steps:
       - uses: actions/checkout@v4
@@ -46,6 +43,10 @@ jobs:
           echo "code=$(sed -n 's/^versionCode=//p' version.properties)" >> "$GITHUB_OUTPUT"
 
       - name: Test and build release APK
+        env:
+          # A writable SDK keeps tools/build.sh in charge of the exact platform 37 toolchain.
+          ANDROID_HOME: ${{ runner.temp }}/android-sdk
+          ANDROID_SDK_ROOT: ${{ runner.temp }}/android-sdk
         run: bash tools/build.sh testDebugUnitTest lintDebug assembleRelease
 
       - name: Publish manifest
@@ -56,7 +57,7 @@ jobs:
 
       - name: Verify signing key
         run: |
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs \
+          "$RUNNER_TEMP/android-sdk/build-tools/37.0.0/apksigner" verify --print-certs \
             "ALTOMEDIA/ADON-${{ steps.version.outputs.name }}-release.apk" | grep -q 'CN=ALTOMEDIA'
 
       - name: Commit release
