@@ -740,7 +740,28 @@
   #proj-stage:fullscreen #proj-canvas, #proj-stage:fullscreen #proj-mirror {
     width: 100vw; height: 100vh; max-width: none; max-height: none;
   }
-  #screen-proyeksi { height: 100vh; min-height: 100vh; padding-bottom: 12px; }
+  #screen-proyeksi { height: 100vh; min-height: 0; padding-bottom: 0; overflow: hidden; }
+  #proj-status {
+    flex: 0 0 auto; padding: 6px 14px; font-size: 0.72rem; color: #94a3b8;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .proj-bar {
+    flex: 0 0 auto; display: flex; align-items: center; gap: 6px;
+    padding: 8px 10px; overflow-x: auto; scrollbar-width: none;
+  }
+  .proj-bar-text { padding-top: 0; padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+  .proj-ico {
+    flex: 0 0 auto; width: 40px; height: 40px; border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(255,255,255,0.09); color: #e5e7eb; font-size: 0.95rem;
+  }
+  .proj-ico.on { background: var(--green); color: #04210f; }
+  .proj-ico:active { transform: scale(0.94); }
+  .proj-select {
+    flex: 0 0 auto; height: 40px; border: 0; border-radius: 12px;
+    background: rgba(255,255,255,0.09); color: #e5e7eb; padding: 0 8px; font-size: 0.72rem;
+  }
+  #proj-text { flex: 1 1 auto; min-width: 0; height: 40px; }
 
   html, body { margin: 0; padding: 0; }
 </style>
@@ -1209,29 +1230,29 @@
       <h2><i class="fa-solid fa-display" style="color:#38bdf8;margin-right:6px"></i> PROYEKSI</h2>
       <button class="topbar-action" onclick="projFullscreen()"><i class="fa-solid fa-expand"></i></button>
     </div>
-    <div id="proj-status" style="padding:8px 16px;font-size:0.75rem;color:#94a3b8">Menyiapkan…</div>
+    <div id="proj-status">Menyiapkan…</div>
     <div id="proj-stage">
       <canvas id="proj-canvas"></canvas>
       <img id="proj-mirror" alt="">
       <div id="proj-hint">Menunggu layar HP…</div>
     </div>
-    <div style="display:flex;gap:8px;padding:10px 12px;flex-wrap:wrap;align-items:center">
-      <button class="btn btn-green btn-sm" id="proj-play" onclick="projToggleStream()"><i class="fa-solid fa-play"></i> Mulai</button>
-      <button class="btn btn-outline btn-sm" onclick="projReconnect()"><i class="fa-solid fa-rotate"></i> Hubungkan ulang</button>
-      <select id="proj-quality" class="input-field" style="max-width:130px;padding:6px;font-size:0.72rem">
+    <div class="proj-bar">
+      <button class="proj-ico" id="proj-play" onclick="projToggleStream()" title="Mulai / berhenti" aria-label="Mulai atau berhenti"><i class="fa-solid fa-play"></i></button>
+      <button class="proj-ico" onclick="projReconnect()" title="Hubungkan ulang" aria-label="Hubungkan ulang"><i class="fa-solid fa-rotate"></i></button>
+      <button class="proj-ico" onclick="projSend('a:back')" title="Kembali" aria-label="Kembali"><i class="fa-solid fa-arrow-left"></i></button>
+      <button class="proj-ico" onclick="projSend('a:home')" title="Beranda HP" aria-label="Beranda HP"><i class="fa-solid fa-house"></i></button>
+      <button class="proj-ico" onclick="projSend('a:recents')" title="Aplikasi terakhir" aria-label="Aplikasi terakhir"><i class="fa-solid fa-layer-group"></i></button>
+      <select id="proj-quality" class="proj-select" title="Kualitas video" aria-label="Kualitas video">
         <option value="480,800,30">Hemat</option>
         <option value="720,2000,60" selected>Normal</option>
         <option value="1080,3500,60">Tajam</option>
       </select>
-      <button class="btn btn-outline btn-sm" onclick="projSend('a:back')">Back</button>
-      <button class="btn btn-outline btn-sm" onclick="projSend('a:home')">Home</button>
-      <button class="btn btn-outline btn-sm" onclick="projSend('a:recents')">Recents</button>
     </div>
-    <div style="display:flex;gap:8px;padding:0 12px 16px;align-items:center">
+    <div class="proj-bar proj-bar-text">
       <input id="proj-text" class="input-field" placeholder="Ketik untuk HP…" onkeydown="if(event.key==='Enter')projSendText()">
-      <button class="btn btn-green btn-sm" onclick="projSendText()"><i class="fa-solid fa-paper-plane"></i></button>
-      <button class="btn btn-outline btn-sm" onclick="projSend('b:')"><i class="fa-solid fa-delete-left"></i></button>
-      <button class="btn btn-outline btn-sm" onclick="projSend('e:')"><i class="fa-solid fa-arrow-turn-down"></i></button>
+      <button class="proj-ico" onclick="projSendText()" title="Kirim teks" aria-label="Kirim teks"><i class="fa-solid fa-paper-plane"></i></button>
+      <button class="proj-ico" onclick="projSend('b:')" title="Hapus" aria-label="Hapus"><i class="fa-solid fa-delete-left"></i></button>
+      <button class="proj-ico" onclick="projSend('e:')" title="Enter" aria-label="Enter"><i class="fa-solid fa-arrow-turn-down"></i></button>
     </div>
   </div>
 
@@ -3555,6 +3576,17 @@ function projMirrorStart() {
   });
 }
 
+/**
+ * Restarts the phone's relay through the command queue. Opening the panel must never require the
+ * owner to unlock the phone and open the app, so the projection page heals the relay by itself.
+ */
+function projHeal() {
+  const now = Date.now();
+  if (proj.healedAt && now - proj.healedAt < 15000) return;
+  proj.healedAt = now;
+  sendCommand('relay_restart', true);
+}
+
 function projReconnect() {
   sendCommand('relay_restart', true);
   projStatus('Menyambungkan ulang relay di HP… tunggu ±5 detik.');
@@ -3568,9 +3600,10 @@ async function projConnect() {
   const di = deviceInfoCache || {};
   if (di.relay !== 'on') {
     if (di.a11y === false) {
-      projStatus('Aksesibilitas ADON belum aktif di HP — tanpa itu proyeksi tidak bisa jalan. Aktifkan di HP, lalu tekan Hubungkan ulang.');
+      projStatus('Aksesibilitas ADON belum aktif di HP — aktifkan sekali di pengaturan HP.');
     } else {
-      projStatus('Relay HP mati' + (di.relayError ? ` (${di.relayError})` : '') + ' — tekan Hubungkan ulang.');
+      projStatus('Menunggu HP menyambung… relay dicoba ulang otomatis.');
+      projHeal();
     }
   } else if (di.video === true) {
     projStatus('HP standby dan siap diproyeksikan — tekan Mulai.');
@@ -3596,14 +3629,8 @@ async function projConnect() {
     }
   };
   ws.onerror = () => {
-    const i = deviceInfoCache || {};
-    if (i.relayError && i.relay !== 'on') {
-      projStatus('Gagal menyambung. HP melaporkan: ' + i.relayError);
-    } else if (i.relay !== 'on') {
-      projStatus('Gagal menyambung. HP belum tersambung ke relay — buka aplikasi ADON di HP.');
-    } else {
-      projStatus('Gagal menyambung ke relay. Periksa jaringan dan URL worker.');
-    }
+    projStatus('Menyambung ulang ke relay…');
+    projHeal();
   };
   ws.onclose = () => {
     // Keep the intent to watch: a dropped socket reconnects and resumes on its own, so the user
@@ -3629,13 +3656,18 @@ function projText(raw) {
   try { msg = JSON.parse(raw); } catch (e) { return; }
   if (msg.t === 'device-online') {
     proj.online = true;
-    projStatus('HP siap. Tekan Mulai.');
+    if (proj.playing) {
+      const q = (document.getElementById('proj-quality') || {}).value || '720,2000,60';
+      projSend('V:' + q);
+      projStatus('HP tersambung — melanjutkan siaran…');
+    } else {
+      projStatus('HP siap. Tekan Mulai.');
+    }
   } else if (msg.t === 'device-offline') {
     proj.online = false;
-    proj.playing = false;
-    projSyncPlayButton();
-    const why = deviceInfoCache && deviceInfoCache.relayError;
-    projStatus('HP belum tersambung. Buka aplikasi ADON di HP.' + (why ? ` (${why})` : ''));
+    // Keep the intent to watch: the stream resumes on its own once the phone reconnects.
+    projStatus('Menunggu HP menyambung… relay dicoba ulang otomatis.');
+    projHeal();
   } else if (msg.t === 'info') {
     proj.info = msg;
     if (proj.playing) {
@@ -3788,8 +3820,10 @@ function projSyncPlayButton() {
   const btn = document.getElementById('proj-play');
   if (!btn) return;
   btn.innerHTML = proj.playing
-    ? '<i class="fa-solid fa-stop"></i> Stop'
-    : '<i class="fa-solid fa-play"></i> Mulai';
+    ? '<i class="fa-solid fa-stop"></i>'
+    : '<i class="fa-solid fa-play"></i>';
+  btn.classList.toggle('on', !!proj.playing);
+  btn.title = proj.playing ? 'Berhenti' : 'Mulai';
 }
 
 function projToggleStream() {
@@ -4965,7 +4999,7 @@ function navGo(screen) {
 function updateBottomNav(id) {
   const nav = document.getElementById('bottom-nav');
   if (!nav) return;
-  const hidden = ['screen-login', 'screen-register', 'screen-sms-detail'];
+  const hidden = ['screen-login', 'screen-register', 'screen-sms-detail', 'screen-proyeksi'];
   nav.classList.toggle('show', !!currentUser && !hidden.includes(id));
   nav.querySelectorAll('button[data-screen]').forEach(b => {
     b.classList.toggle('active', b.dataset.screen === id);
