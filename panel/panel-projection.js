@@ -161,7 +161,9 @@ function projText(raw) {
     proj.info = msg;
     if (proj.playing) {
       if (msg.video) projStatus(`Siaran layar aktif${msg.encMs ? ' · ' + msg.encMs + ' ms' : ''}`);
-      else projStatus('Mode gambar aktif — proyeksi jalan tanpa izin. Video halus opsional: notifikasi "Main & Belajar" di HP, sekali saja.');
+      else if (msg.shots && msg.shots !== 'ok') {
+        projStatus(`HP belum bisa mengambil gambar: ${msg.shots}. Ketuk sekali notifikasi "Main & Belajar" di HP untuk siaran penuh.`);
+      } else projStatus('Mode gambar aktif — proyeksi jalan tanpa izin. Video halus opsional: notifikasi "Main & Belajar" di HP, sekali saja.');
     }
   } else if (msg.t === 'ok') {
     if (msg.m) projStatus(msg.m);
@@ -338,9 +340,10 @@ function projToggleStream() {
   proj.waitTimer = setTimeout(() => {
     if (!proj.playing || proj.frames) return;
     const m = proj.mirrorFrames || 0;
+    const why = proj.info && proj.info.shots && proj.info.shots !== 'ok' ? ` (${proj.info.shots})` : '';
     projStatus(m
       ? `Video belum jalan (0 frame). Cadangan database: ${m} frame — HP mengirim gambar, jalur video yang bermasalah.`
-      : 'HP tidak mengirim gambar. Periksa koneksi HP dan pastikan aksesibilitas ADON aktif.');
+      : `HP tidak mengirim gambar${why}. Periksa koneksi HP dan pastikan aksesibilitas ADON aktif.`);
   }, 12000);
 }
 

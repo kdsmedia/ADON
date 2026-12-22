@@ -312,6 +312,11 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
                 "encMs" to (CaptureService.instance?.encMs?.toInt() ?: 0),
                 "sent" to (CaptureService.instance?.framesSent ?: 0L),
                 "jpeg" to (CaptureService.instance?.jpegMode ?: false),
+                "shots" to when {
+                    Build.VERSION.SDK_INT < 30 -> "butuh Android 11"
+                    captureErr.isNotEmpty() -> captureErr
+                    else -> "ok"
+                },
                 "touch" to (Build.VERSION.SDK_INT >= 26),
                 "w" to sz.x, "h" to sz.y,
                 "ver" to (try { packageManager.getPackageInfo(packageName, 0).versionName } catch (_: Exception) { "" })
@@ -501,6 +506,8 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
     }
 
     @Volatile private var lastKeyReq = 0L
+    @Volatile private var captureErr = ""
+    @Volatile private var captureErrAt = 0L
 
     override fun broadcastJpeg(msg: ByteArray) {
         liveClients().forEach { it.sendBin(msg) }
@@ -641,24 +648,45 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
         if (capturing || Build.VERSION.SDK_INT < 30) return
         if (fullWaiters.isEmpty() && !jpegLive()) return
         capturing = true
-        takeScreenshot(Display.DEFAULT_DISPLAY, { cap.post(it) }, object : TakeScreenshotCallback {
-            override fun onSuccess(res: ScreenshotResult) {
-                try { processShot(res) } catch (_: Throwable) {}
-                capturing = false
-                if (jpegLive() || fullWaiters.isNotEmpty()) cap.postDelayed({ capture() }, 340)
-            }
+        try {
+            takeScreenshot(Display.DEFAULT_DISPLAY, { cap.post(it) }, object : TakeScreenshotCallback {
+                override fun onSuccess(res: ScreenshotResult) {
+                    try { processShot(res) } catch (_: Throwable) {}
+                    capturing = false
+                    if (jpegLive() || fullWaiters.isNotEmpty()) cap.postDelayed({ capture() }, 340)
+                }
 
-            override fun onFailure(code: Int) {
-                capturing = false
-                if (code == ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) {
-                    cap.postDelayed({ capture() }, 150)
-                } else {
+                override fun onFailure(code: Int) {
+                    capturing = false
+                    if (code == ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) {
+                        cap.postDelayed({ capture() }, 150)
+                        return
+                    }
+                    // Some builds refuse the API outright; without this note the panel only ever
+                    // sees "no picture" and cannot tell the owner what the phone is doing.
+                    noteCaptureError("tangkapan layar ditolak (kode $code)")
                     fullWaiters.forEach { err(it, "Screenshot failed (code $code), the app may block capture") }
                     fullWaiters.clear()
                     if (jpegLive()) cap.postDelayed({ capture() }, 1000)
                 }
-            }
-        })
+            })
+        } catch (e: Throwable) {
+            // takeScreenshot throws when the service lost its connection; leaving `capturing` set
+            // would stop every later frame, so reset it and keep retrying in the background.
+            capturing = false
+            noteCaptureError("tangkapan layar gagal: ${e.message ?: e.javaClass.simpleName}")
+            if (jpegLive()) cap.postDelayed({ capture() }, 2000)
+        }
+    }
+
+    /** Keeps the last screenshot failure for `info` and tells the viewers at most every 30 s. */
+    private fun noteCaptureError(msg: String) {
+        captureErr = msg
+        val now = SystemClock.uptimeMillis()
+        if (now - captureErrAt < 30_000) return
+        captureErrAt = now
+        Log.w("AdonCapture", msg)
+        notifyAll("err", "HP: $msg")
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
