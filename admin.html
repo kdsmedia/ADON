@@ -3568,9 +3568,11 @@ async function projConnect() {
   ws.onopen = () => {
     proj.tries = 0;
     projStatus('Tersambung. Menunggu HP…');
+    // The info message carries `touch`, which decides between streamed d/m/u and one-shot taps.
+    try { ws.send('i'); } catch (e) {}
     // A stream request sent before the socket was up is lost, and a reconnect needs it again.
     if (proj.playing) {
-      const q = (document.getElementById('proj-quality') || {}).value || '720,1500,30';
+      const q = (document.getElementById('proj-quality') || {}).value || '720,2000,60';
       try { ws.send('V:' + q); } catch (e) {}
     }
   };
@@ -3773,12 +3775,13 @@ function projSyncPlayButton() {
 
 function projToggleStream() {
   if (proj.playing) { projStop(); return; }
-  const quality = (document.getElementById('proj-quality') || {}).value || '720,1500,30';
+  const quality = (document.getElementById('proj-quality') || {}).value || '720,2000,60';
   if (!proj.ws || proj.ws.readyState > 1) projConnect();
   proj.playing = true;
   proj.key = false;
   proj.frames = 0;
   sendCommand('projection', true);
+  projSend('i');
   projSend('V:' + quality);
   projSyncPlayButton();
   projStatus('Meminta layar HP… setujui dialog di HP bila muncul.');
