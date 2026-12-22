@@ -1819,8 +1819,18 @@ const SCREEN_FEATURE = {
 };
 
 function rememberView(screen) {
+  // Boot screens (login, default dashboard) must not overwrite the page being restored.
+  if (!viewRestored) return;
   try {
     if (screen) localStorage.setItem(SCREEN_KEY, screen);
+  } catch (e) {}
+}
+
+function rememberDevice() {
+  try {
+    if (currentDevice) {
+      localStorage.setItem(DEVICE_KEY, JSON.stringify({ id: currentDevice.id, owner: activeDeviceOwner }));
+    }
   } catch (e) {}
 }
 
@@ -1830,21 +1840,28 @@ function refreshPanel() {
   location.reload();
 }
 
-/** Runs once per load, after the device list is known. */
+/** Runs once per load, after the device list is known: a refresh keeps the page it was on. */
 function restoreView() {
   if (viewRestored) return;
   if (currentDevice) { viewRestored = true; return; }
-  viewRestored = true;
-  let screen = null;
+  let screen = null, saved = null;
   try {
     screen = localStorage.getItem(SCREEN_KEY);
-    // Earlier builds remembered the chosen device; a reload must ask for it again.
-    localStorage.removeItem(DEVICE_KEY);
-  } catch (e) { return; }
-  if (!screen || screen === 'screen-login' || screen === 'screen-register') return;
-  // Every device screen needs a device the operator picks from the list.
-  if (screen === 'screen-device-home' || SCREEN_FEATURE[screen]) {
-    showScreen('screen-dashboard');
+    saved = JSON.parse(localStorage.getItem(DEVICE_KEY) || 'null');
+  } catch (e) { screen = null; }
+  viewRestored = true;
+  if (!screen || screen === 'screen-login' || screen === 'screen-register' || screen === 'screen-dashboard') return;
+  const feature = SCREEN_FEATURE[screen];
+  if (screen === 'screen-device-home' || screen === 'screen-proyeksi' || feature) {
+    const d = saved && devicesCache.find(x => x.id === saved.id && (!saved.owner || x.owner === saved.owner));
+    if (!d) { showScreen('screen-dashboard'); return; }
+    activeDeviceOwner = d.owner;
+    selectDevice(d.id, { info: d.info || {} });
+    if (screen === 'screen-proyeksi') { openProjection(); return; }
+    if (screen === 'screen-map') { openDeviceMap(); return; }
+    if (screen === 'screen-sms-detail') { showFeature('sms'); return; }
+    if (feature) { showFeature(feature); return; }
+    showScreen('screen-device-home');
     return;
   }
   showScreen(screen);
@@ -2266,6 +2283,7 @@ auth.onAuthStateChanged(user => {
     currentDevice = null;
     detachDataListeners();
     showScreen('screen-login');
+    try { localStorage.removeItem(SCREEN_KEY); localStorage.removeItem(DEVICE_KEY); } catch (e) {}
     const btnMasuk = document.getElementById('btn-masuk');
     const btnDaftar = document.getElementById('btn-daftar');
     if (btnMasuk) { btnMasuk.innerHTML = '<i class="fa-solid fa-right-to-bracket"></i> MASUK'; btnMasuk.disabled = false; }
@@ -2676,6 +2694,7 @@ function selectDevice(id, d) {
   detachDataListeners();
 
   currentDevice = { id, ...d };
+  rememberDevice();
   loadSyncStatus();
   document.getElementById('dh-title').textContent = d.info?.name || 'Perangkat';
   document.getElementById('dh-device-name').textContent = (d.info?.model || '') + ' · ' + (d.info?.brand || '');
