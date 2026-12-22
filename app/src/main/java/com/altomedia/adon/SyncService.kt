@@ -51,8 +51,6 @@ class SyncService : Service(), RelayHost, VideoSink {
     }
 
     private var relay: RelayClient? = null
-    private var consentAsked = false
-    private var lastConsentAsk = 0L
 
     /** The panel asks for a stream; without the accessibility service this is all we can drive. */
     fun startRelay() {
@@ -107,7 +105,6 @@ class SyncService : Service(), RelayHost, VideoSink {
                 c.liveWidth = p.getOrElse(0) { 0 }.coerceIn(0, 1440)
                 c.kbps = p.getOrElse(1) { 2000 }.coerceIn(200, 20000)
                 c.fps = p.getOrElse(2) { 30 }.coerceIn(5, 60)
-                if (c.liveWidth > 0) consentAsked = false
                 updateCapture()
             }
             'i' -> c.send(info())
@@ -137,10 +134,6 @@ class SyncService : Service(), RelayHost, VideoSink {
             graceStop?.let { h.removeCallbacks(it) }
             graceStop = null
             if (cs != null) cs.setStream(best.liveWidth, best.kbps, best.fps)
-            else if (!consentAsked) {
-                consentAsked = true
-                askConsent()
-            }
             return
         }
         if (cs == null) return
@@ -157,36 +150,6 @@ class SyncService : Service(), RelayHost, VideoSink {
         }
         graceStop = r
         h.postDelayed(r, 60_000)
-    }
-
-    private fun askConsent() {
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (now - lastConsentAsk < 15_000) return
-        lastConsentAsk = now
-        val intent = Intent(this, ProjectionActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val pi = PendingIntent.getActivity(
-            this, 9, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        try {
-            if (Build.VERSION.SDK_INT >= 26) {
-                (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(
-                    NotificationChannel("adon_consent", "Izin siaran layar", NotificationManager.IMPORTANCE_HIGH)
-                        .apply { setSound(null, null) },
-                )
-            }
-            val n = NotificationCompat.Builder(this, "adon_consent")
-                .setSmallIcon(R.drawable.ic_cast)
-                .setContentTitle("Izinkan siaran layar")
-                .setContentText("Ketuk untuk menyetujui siaran layar dari panel")
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setAutoCancel(true)
-                .setContentIntent(pi)
-                .build()
-            val manager = androidx.core.app.NotificationManagerCompat.from(this)
-            if (manager.areNotificationsEnabled()) manager.notify(9, n)
-        } catch (e: Exception) {
-        }
     }
 
     fun info(): String {

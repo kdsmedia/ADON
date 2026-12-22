@@ -29,6 +29,10 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("a11y_asked", false)
         set(v) = sp.edit(commit = true) { putBoolean("a11y_asked", v) }
 
+    var captureOffered: Boolean
+        get() = sp.getBoolean("capture_offered", false)
+        set(v) = sp.edit(commit = true) { putBoolean("capture_offered", v) }
+
     /**
      * The owner said no to the system screen-capture dialog. It is a per-session grant, so the app
      * must not pop it again on its own; only the Capture switch in the app clears this.

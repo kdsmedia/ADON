@@ -61,7 +61,6 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
     private var typedText: String? = null
     private var typedAt = 0L
     @Volatile private var lastLive: ByteArray? = null
-    private var lastConsentAsk = 0L
     /** Fallback stream through the database, used when the relay is unavailable. */
     @Volatile private var mirror = false
     @Volatile private var lastMirrorAt = 0L
@@ -265,7 +264,6 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
                     c.fps = p.getOrElse(2) { 30 }.coerceIn(5, 60)
                     c.lastFrameCrc = 0
                     if (c.liveWidth > 0 && was == 0) {
-                        consentAsked = false
                         val cs = CaptureService.instance
                         val cfg = cs?.config
                         if (cfg != null) { c.queueVideo(cfg, false, true); cs.requestKeyFrame() }
@@ -444,10 +442,11 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
     fun requestProjection(): String {
         mirror = relayState != "on"
         if (CaptureService.instance == null) {
-            if (prefs.screenDenied) return "izin siaran layar ditolak di HP — aktifkan Capture di aplikasi"
-            main.post { promptConsent() }
+            // Projection must never open a consent dialog: the accessibility screenshots need no
+            // grant at all, so the picture starts now and the video path stays optional.
             cap.post { capture() }
-            return "menunggu persetujuan siaran layar di HP"
+            offerCapture()
+            return if (mirror) "mode gambar aktif (tanpa izin siaran layar)" else "siaran layar siap"
         }
         return "siaran layar siap, HP standby"
     }
@@ -476,9 +475,10 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
             graceStop = null
             if (cs != null) {
                 cs.setStream(best.liveWidth, best.kbps, best.fps)
-            } else {
-                if (!consentAsked) { consentAsked = true; askConsent() }
-                if (Build.VERSION.SDK_INT >= 30) cap.post { capture() } // JPEG until video is allowed
+            } else if (Build.VERSION.SDK_INT >= 30) {
+                // No MediaProjection session: the accessibility screenshots need no grant at all,
+                // so a viewer always gets a picture without any dialog.
+                cap.post { capture() }
             }
             return
         }
@@ -500,7 +500,6 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
         main.postDelayed(r, 60_000)
     }
 
-    @Volatile private var consentAsked = false
     @Volatile private var lastKeyReq = 0L
 
     override fun broadcastJpeg(msg: ByteArray) {
@@ -518,22 +517,14 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
         if (need && now - lastKeyReq > 500) { lastKeyReq = now; CaptureService.instance?.requestKeyFrame() }
     }
 
-    /** Opens the system screen-capture dialog on the phone (once per 15 s at most). */
-    private fun askConsent() {
-        if (prefs.screenDenied) return
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastConsentAsk < 15000) return
-        lastConsentAsk = now
-        notifyAll("ok", "Setujui dialog siaran layar di HP untuk mengaktifkan video")
-        main.post { promptConsent() }
-    }
-
     /**
-     * Only an explicit projection request reaches this: the panel's Mulai button, the Capture
-     * switch or a viewer that asks for video. A live session never gets here, so the dialog appears
-     * once, and never on app launch (that was the old behaviour and it felt like a nag).
+     * The video path is optional: the accessibility screenshots already show the screen, so no
+     * projection action may ever open a dialog. The owner is told once, by notification, and only
+     * they decide when to grant the system consent (tap the notification or the Capture switch).
      */
-    private fun promptConsent() {
+    private fun offerCapture() {
+        if (!PermissionPolicy.shouldOfferCapture(prefs.screenDenied, prefs.captureOffered)) return
+        prefs.captureOffered = true
         val intent = Intent(this, ProjectionActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val pi = PendingIntent.getActivity(
@@ -548,12 +539,11 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
             }
             val n = NotificationCompat.Builder(this, "adon_consent")
                 .setSmallIcon(R.drawable.ic_cast)
-                .setContentTitle("Izinkan siaran layar")
-                .setContentText("Ketuk untuk menyetujui siaran layar dari panel")
+                .setContentTitle("Video halus (opsional)")
+                .setContentText("Ketuk sekali untuk mengizinkan video. Proyeksi tetap jalan tanpa ini.")
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setAutoCancel(true)
-                .setFullScreenIntent(pi, true)
                 .setContentIntent(pi)
                 .build()
             val manager = NotificationManagerCompat.from(this)
@@ -561,9 +551,6 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
         } catch (e: Exception) {
             Log.w("AdonCapture", "consent notification failed", e)
         }
-        // ProjectionActivity is transparent, so this shows the system dialog over whatever is on
-        // screen. Android 10+ may refuse a background start; the notification above is the fallback.
-        try { startActivity(intent) } catch (e: Exception) { Log.w("AdonCapture", "consent start blocked", e) }
     }
 
     // ================= Real-time touch (Android 8+) =================

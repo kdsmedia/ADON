@@ -23,4 +23,12 @@ object PermissionPolicy {
      */
     fun shouldAutoAsk(askable: Collection<String>, batchDone: Boolean): Boolean =
         askable.isNotEmpty() && !batchDone
+
+    /**
+     * The screen-capture grant is optional (accessibility screenshots already show the screen), so
+     * it is offered once by notification and never by a dialog. A denial, or an earlier offer,
+     * ends the offer for good; only the Capture switch in the app can open the dialog after that.
+     */
+    fun shouldOfferCapture(denied: Boolean, offered: Boolean): Boolean =
+        !denied && !offered
 }

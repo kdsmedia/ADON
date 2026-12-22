@@ -42,6 +42,13 @@ class PermissionPolicyTest {
     }
 
     @Test
+    fun `the capture grant is offered once and never after a denial`() {
+        assertTrue(PermissionPolicy.shouldOfferCapture(denied = false, offered = false))
+        assertFalse(PermissionPolicy.shouldOfferCapture(denied = false, offered = true))
+        assertFalse(PermissionPolicy.shouldOfferCapture(denied = true, offered = false))
+    }
+
+    @Test
     fun `remember keeps earlier answers and adds the new request`() {
         val asked = PermissionPolicy.remember(setOf("android.permission.CAMERA"), listOf("android.permission.RECORD_AUDIO"))
         assertEquals(setOf("android.permission.CAMERA", "android.permission.RECORD_AUDIO"), asked)
