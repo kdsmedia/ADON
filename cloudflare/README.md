@@ -59,7 +59,7 @@ export R2_SECRET_ACCESS_KEY=...
 bash scripts/deploy.sh                 # bucket + CORS + secret + deploy
 ```
 
-Account ID dibaca dari `wrangler.toml` dan `FIREBASE_API_KEY` diambil otomatis dari `admin.html`
+Account ID dibaca dari `wrangler.toml` dan `FIREBASE_API_KEY` diambil otomatis dari `panel/panel-core.js`
 (keduanya bukan rahasia).
 
 **Cukup satu token.** Menurut dokumentasi Cloudflare, token API juga berfungsi sebagai kredensial

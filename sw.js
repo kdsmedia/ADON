@@ -1,9 +1,13 @@
 /* Service worker for ADON PANEL.
    The panel itself is always fetched from the network first, so a new build shows up immediately;
    the cache only covers the offline case. */
-const CACHE = 'adon-panel-v1';
+const CACHE = 'adon-panel-v2';
 const SHELL = [
   './admin.html',
+  './panel/panel.css',
+  './panel/panel-core.js',
+  './panel/panel-projection.js',
+  './panel/panel-features.js',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',

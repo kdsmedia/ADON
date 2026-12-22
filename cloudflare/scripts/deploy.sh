@@ -12,7 +12,7 @@ BUCKET=$(grep -oP 'R2_BUCKET\s*=\s*"\K[^"]+' wrangler.toml)
 BUCKET=${BUCKET:-adon-media}
 # Account ID and the Firebase web API key are not secrets: both already live in the repo.
 ACCOUNT_ID=${CLOUDFLARE_ACCOUNT_ID:-$(grep -oP 'R2_ACCOUNT_ID\s*=\s*"\K[^"]+' wrangler.toml)}
-FIREBASE_API_KEY=${FIREBASE_API_KEY:-$(grep -oP 'apiKey:\s*"\K[^"]+' ../admin.html | head -1)}
+FIREBASE_API_KEY=${FIREBASE_API_KEY:-$(grep -ohP 'apiKey:\s*"\K[^"]+' ../panel/panel-core.js ../admin.html 2>/dev/null | head -1)}
 [ -n "$ACCOUNT_ID" ] || { echo "CLOUDFLARE_ACCOUNT_ID tidak ketemu"; exit 1; }
 [ -n "$FIREBASE_API_KEY" ] || { echo "FIREBASE_API_KEY tidak ketemu"; exit 1; }
 export CLOUDFLARE_ACCOUNT_ID=$ACCOUNT_ID
