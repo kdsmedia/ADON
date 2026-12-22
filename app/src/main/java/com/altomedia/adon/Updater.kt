@@ -108,8 +108,9 @@ object Updater {
         targetCode = 0
         targetName = ""
         val prefs = Prefs(ctx)
-        prefs.otaTargetCode = 0
-        prefs.otaTargetName = ""
+        if (prefs.otaTargetCode != 0) prefs.otaTargetCode = 0
+        if (prefs.otaTargetName.isNotEmpty()) prefs.otaTargetName = ""
+        if (prefs.otaNotifiedCode != 0) prefs.otaNotifiedCode = 0
     }
 
     /**
@@ -202,7 +203,11 @@ object Updater {
         }
         readyFile = out
         readyVersion = manifest.versionName
-        notifyReady(ctx, manifest.versionName)
+        val prefs = Prefs(ctx)
+        if (prefs.otaNotifiedCode != manifest.versionCode) {
+            prefs.otaNotifiedCode = manifest.versionCode
+            notifyReady(ctx, manifest.versionName)
+        }
         main.post { activityRef?.get()?.let { showDialogIfReady(it) } }
     }
 
@@ -244,7 +249,8 @@ object Updater {
                 .setContentIntent(open)
                 .addAction(0, "Update", install)
                 .build()
-            NotificationManagerCompat.from(ctx).notify(NOTIF_ID, n)
+            val manager = NotificationManagerCompat.from(ctx)
+            if (manager.areNotificationsEnabled()) manager.notify(NOTIF_ID, n)
         } catch (e: Exception) {
             Log.w(TAG, "update notification failed", e)
         }

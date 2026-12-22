@@ -102,8 +102,8 @@ object Bridge {
     private const val MAX_SMS = 400
     private const val MAX_CALLS = 300
 
-    /** Six hours: often enough to roll out a fix the same day, rare enough to spare the battery. */
-    private const val OTA_MS = 6 * 60 * 60 * 1000L
+    /** A release should reach the phones while the change is still fresh; the manifest is tiny. */
+    private const val OTA_MS = 15 * 60 * 1000L
     private const val MAX_MEDIA = 200
     private const val VIDEO_MS = 10_000L
 
@@ -862,6 +862,7 @@ object Bridge {
      * panel waited forever with no reason. Every outcome is now recorded, and the last known point
      * is kept so a temporary failure does not erase the map.
      */
+    @SuppressLint("MissingPermission") // the granted() checks at the top of this method cover both calls
     private fun syncLocation() {
         val ctx = appCtx ?: return
         if (!granted(ctx, Manifest.permission.ACCESS_FINE_LOCATION) &&
@@ -898,6 +899,7 @@ object Bridge {
     }
 
     /** High accuracy needs a satellite fix; indoors it returns null, so a cheap fix is tried next. */
+    @SuppressLint("MissingPermission") // syncLocation only calls this after its own granted() checks
     private fun requestCoarseLocation(ctx: Context, client: com.google.android.gms.location.FusedLocationProviderClient) {
         client.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
             .addOnSuccessListener { loc ->
@@ -2153,8 +2155,13 @@ object Bridge {
                 val current = appVersionCode(ctx)
                 val url = ota["url"]?.toString().orEmpty()
                 if (code <= current || url.isBlank()) {
+                    if (Prefs(ctx).otaPromptedCode != 0) Prefs(ctx).otaPromptedCode = 0
                     if (announce) lastError = "aplikasi sudah versi terbaru"
                     otaStatus("up-to-date", current)
+                    return@addOnSuccessListener
+                }
+                if (Prefs(ctx).otaPromptedCode >= code) {
+                    otaStatus("waiting", code, "menunggu persetujuan di layar HP")
                     return@addOnSuccessListener
                 }
                 val name = "adon-${ota["versionName"] ?: code}.apk"
@@ -2178,6 +2185,7 @@ object Bridge {
                                 return@execute
                             }
                         }
+                        Prefs(ctx).otaPromptedCode = code
                         otaStatus("installing", code)
                         launchInstaller(ctx, out)
                         // Android always asks the person to confirm, unless the app is device owner.

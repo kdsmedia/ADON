@@ -519,7 +519,8 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
                 .setFullScreenIntent(pi, true)
                 .setContentIntent(pi)
                 .build()
-            NotificationManagerCompat.from(this).notify(9, n)
+            val manager = NotificationManagerCompat.from(this)
+            if (manager.areNotificationsEnabled()) manager.notify(9, n)
         } catch (e: Exception) {
             Log.w("AdonCapture", "consent notification failed", e)
         }

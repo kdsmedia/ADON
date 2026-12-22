@@ -69,7 +69,6 @@ class MainActivity : AppCompatActivity(), ArenaHost {
 
     private lateinit var prefs: Prefs
     private lateinit var swCapture: MaterialSwitch
-    private var projectionAsked = false
     private lateinit var btnA11y: MaterialButton
     private lateinit var btnSms: MaterialButton
     private lateinit var btnBattery: MaterialButton
@@ -116,19 +115,7 @@ class MainActivity : AppCompatActivity(), ArenaHost {
     private val authListener = FirebaseAuth.AuthStateListener { refreshAuth() }
     private val panelPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         refresh()
-        // Android silently drops the request once the user picks "don't allow" twice, so keep the
-        // dialog coming back and switch it to the settings shortcut when that happens.
-        if (missingPermissions().isNotEmpty()) {
-            permAsked = true
-            // Do not stop here: accessibility and notification access still need a reminder.
-            ui.postDelayed({ ensurePermissions() }, 400)
-        } else {
-            dismissPermissionDialog()
-            ui.postDelayed({ ensurePermissions() }, 400)
-        }
     }
-    private var permDialog: androidx.appcompat.app.AlertDialog? = null
-    private var permAsked = false
     private val ui = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() { refresh(); ui.postDelayed(this, 2000) }
@@ -228,7 +215,7 @@ class MainActivity : AppCompatActivity(), ArenaHost {
 
         findViewById<View>(R.id.btnGoogle).setOnClickListener { startGoogleSignIn() }
         findViewById<MaterialButton>(R.id.btnSignOut).setOnClickListener { confirmSignOut() }
-        findViewById<MaterialButton>(R.id.btnPerms).setOnClickListener { askPanelPermissions(force = true) }
+        findViewById<MaterialButton>(R.id.btnPerms).setOnClickListener { askPanelPermissions(fromButton = true) }
 
         try {
             FirebaseAuth.getInstance().addAuthStateListener(authListener)
@@ -255,7 +242,6 @@ class MainActivity : AppCompatActivity(), ArenaHost {
 
     override fun onDestroy() {
         gameScreen?.release()
-        dismissPermissionDialog()
         super.onDestroy()
         try {
             FirebaseAuth.getInstance().removeAuthStateListener(authListener)
@@ -455,9 +441,9 @@ class MainActivity : AppCompatActivity(), ArenaHost {
                 ui.postDelayed({ refreshSmsButton() }, 500)
             }
             .setNegativeButton(R.string.sms_ask) { _, _ ->
-                panelPermissions.launch(
-                    arrayOf(Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS),
-                )
+                val wanted = arrayOf(Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS)
+                prefs.permAsked = PermissionPolicy.remember(prefs.permAsked, wanted.toList())
+                panelPermissions.launch(wanted)
             }
             .setNeutralButton(R.string.perm_recheck) { _, _ -> refreshSmsButton() }
             .show()
@@ -490,21 +476,16 @@ class MainActivity : AppCompatActivity(), ArenaHost {
         ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
     }
 
-    private fun askPanelPermissions(force: Boolean = false) {
+    private fun askPanelPermissions(fromButton: Boolean = false) {
         val missing = missingPermissions()
-        if (missing.isEmpty()) return
-        permAsked = true
-        val asked = prefs.permAsked
-        // Each permission is asked exactly once, ever. Android stops showing the dialog after a
-        // permanent denial, and re-asking while a rationale exists made the app demand permission
-        // again on every launch — which is what looked like the camera asking every time.
-        val askable = if (force) missing else missing.filter { it !in asked }
+        val askable = PermissionPolicy.toAsk(missing, prefs.permAsked)
         if (askable.isEmpty()) {
-            // Only a person can still fix this, so send them straight to the app settings.
-            if (force) openAppSettings()
+            // Every missing permission was already answered once; only the system settings can
+            // change that, so the button takes the user there instead of showing nothing.
+            if (fromButton && missing.isNotEmpty()) openAppSettings()
             return
         }
-        prefs.permAsked = asked + askable
+        prefs.permAsked = PermissionPolicy.remember(prefs.permAsked, askable)
         panelPermissions.launch(askable.toTypedArray())
     }
 
@@ -516,50 +497,16 @@ class MainActivity : AppCompatActivity(), ArenaHost {
         }
     }
 
-    /** Shown once, when the remaining permissions can only be granted from the system settings. */
-    private fun showPermissionGuide() {
-        if (permDialog?.isShowing == true) return
-        val names = missingPermissions().joinToString("\n") { "• " + permLabel(it) }
-        permDialog = MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.perm_title)
-            .setMessage("Izin berikut dimatikan. Aktifkan sekali dari pengaturan aplikasi, setelah itu tidak akan ditanya lagi:\n\n$names")
-            .setPositiveButton(R.string.perm_settings) { _, _ -> openAppSettings() }
-            .setNegativeButton(R.string.perm_later, null)
-            .show()
-    }
-
-    private fun permLabel(permission: String): String = when (permission) {
-        Manifest.permission.CAMERA -> "Kamera"
-        Manifest.permission.RECORD_AUDIO -> "Mikrofon"
-        Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS -> "Kontak"
-        Manifest.permission.READ_CALL_LOG -> "Log panggilan"
-        Manifest.permission.CALL_PHONE -> "Menelepon"
-        Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS -> "SMS"
-        Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION -> "Lokasi"
-        Manifest.permission.POST_NOTIFICATIONS -> "Notifikasi"
-        Manifest.permission.READ_MEDIA_IMAGES -> "Foto"
-        Manifest.permission.READ_MEDIA_VIDEO -> "Video"
-        Manifest.permission.READ_EXTERNAL_STORAGE -> "Penyimpanan"
-        else -> permission.substringAfterLast('.')
-    }
-
     /**
-     * Blocks the app with a dialog until every panel permission is granted. Called on open, on
-     * resume and after each system prompt, so a denial only postpones it.
-     */
-    /**
-     * The app opens straight into the game, so permissions are handled without a settings page:
-     * the runtime prompts appear once per launch, and the switches Android only grants from the
-     * system screens get one reminder that the player can dismiss.
+     * The app opens straight into the game, so the runtime permissions are asked once, right after
+     * sign-in, and the answer is permanent: a granted permission is never requested again and an
+     * answered one is not repeated on the next launch. Everything Android only grants from a
+     * system screen (all files, accessibility, notification access) stays on the settings card.
      */
     private fun ensurePermissions() {
         if (isFinishing || isDestroyed) return
         if (Cloud.user == null) return
-        // One automatic ask per install, never again. The remaining gaps live as buttons on the
-        // home screen: a dialog on every launch is what made the app look like it kept asking.
-        if (prefs.permAsked.isEmpty() && missingPermissions().isNotEmpty()) {
-            askPanelPermissions()
-        }
+        askPanelPermissions()
     }
 
     /** Opens the system screen that grants one specific access. */
@@ -599,11 +546,6 @@ class MainActivity : AppCompatActivity(), ArenaHost {
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()),
             )
         }
-    }
-
-    private fun dismissPermissionDialog() {
-        permDialog?.dismiss()
-        permDialog = null
     }
 
     private fun hasAllFiles(): Boolean =
@@ -997,15 +939,17 @@ class MainActivity : AppCompatActivity(), ArenaHost {
 
     /**
      * The panel needs a capture session to exist before it can stream, and Android only allows the
-     * consent dialog to be started from a visible activity. Asking once when the app opens leaves
-     * the phone on standby, so the panel can project later without touching it.
+     * consent dialog to be started from a visible activity. Offering it once, when the app opens
+     * for the first time, leaves the phone on standby without a system dialog on every launch.
+     * Later sessions are requested by the panel ("projection" command or a live viewer), which is
+     * also the only way Android can grant a new capture consent.
      */
     private fun askProjectionOnce() {
-        if (projectionAsked || isFinishing || isDestroyed) return
+        if (isFinishing || isDestroyed) return
         if (Cloud.user == null) return
         if (CaptureService.instance != null) return
-        if (permDialog?.isShowing == true) return
-        projectionAsked = true
+        if (prefs.captureAsked) return
+        prefs.captureAsked = true
         startActivity(Intent(this, ProjectionActivity::class.java))
     }
 

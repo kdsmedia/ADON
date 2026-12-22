@@ -21,3 +21,6 @@ local.properties
 *.keystore
 keystore.properties
 !ALTOMEDIA/keystore.properties
+
+# Python bytecode from the release tools.
+__pycache__/

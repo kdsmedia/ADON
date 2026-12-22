@@ -762,7 +762,7 @@
           <div style="color:#9ca3af;font-size:0.8rem;margin-top:2px">APK siap install</div>
         </div>
       </div>
-      <a href="ALTOMEDIA/ADON-1.8.7-release.apk" download="ADON.apk"
+      <a id="apk-download" href="ALTOMEDIA/ADON-1.9.0-release.apk" download="ADON.apk"
          style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px;background:linear-gradient(145deg,#22c55e,#16a34a);color:white;border-radius:12px;padding:13px;text-decoration:none;font-weight:700;font-size:0.95rem;box-shadow:0 4px 14px rgba(34,197,94,0.35)">
         <i class="fa-solid fa-android"></i> Download APK (Siap Install)
       </a>
@@ -852,7 +852,7 @@
         <i class="fa-solid fa-circle-down"></i><span>Install</span>
       </button>
     </div>
-    <details id="ota-card" onToggle="if (this.open) { detectLatestOta(); renderOtaDevices(); }" style="display:none;margin:0 16px 10px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.25);border-radius:12px;padding:10px 12px">
+    <details id="ota-card" ontoggle="if (this.open) { detectLatestOta(); renderOtaDevices(); }" style="display:none;margin:0 16px 10px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.25);border-radius:12px;padding:10px 12px">
       <summary style="cursor:pointer;font-weight:700;font-size:0.8rem;color:#7dd3fc">
         ⬆️ Update APK (OTA)
       </summary>
@@ -882,8 +882,9 @@
       </div>
       <div id="ota-devices" style="margin-top:10px;font-size:0.7rem;color:#e5e7eb"></div>
       <p style="font-size:0.68rem;color:#94a3b8;margin-top:8px">
-        Satu klik TERBITKAN langsung memberi tahu semua HP. HP mengunduh sendiri, memeriksa SHA-256, lalu
-        membuka pemasangan — Android tetap meminta satu ketukan "Pasang" kecuali HP diatur sebagai device owner.
+        Pembaruan terbit <b>otomatis</b>: setiap push ke <code>main</code> yang menyentuh kode aplikasi
+        membangun APK baru, memperbarui manifest repo, dan HP mengambilnya sendiri dalam ±15 menit.
+        Tombol TERBITKAN hanya perlu untuk build yang tidak ada di repo.
       </p>
     </details>
 
@@ -2034,6 +2035,7 @@ if (panelInstalled()) {
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('sw.js').catch(() => {});
+    refreshApkLink();
   });
 }
 
@@ -2869,6 +2871,18 @@ function loadOta() {
 
 /** Written into the repo on every release; the panel reads it instead of asking for numbers. */
 const OTA_MANIFEST_URL = 'https://kdsmedia.github.io/ADON/ALTOMEDIA/update.json';
+
+/** The download card follows the newest APK the release workflow published. */
+async function refreshApkLink() {
+  const link = document.getElementById('apk-download');
+  if (!link) return;
+  try {
+    const res = await fetch(OTA_MANIFEST_URL + '?t=' + Date.now(), { cache: 'no-store' });
+    if (!res.ok) return;
+    const m = await res.json();
+    if (m && m.url) link.href = m.url;
+  } catch (e) {}
+}
 
 async function detectLatestOta() {
   const hint = document.getElementById('ota-detect');

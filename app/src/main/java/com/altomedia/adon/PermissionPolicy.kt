@@ -1,0 +1,18 @@
+package com.altomedia.adon
+
+/**
+ * Decides which runtime permissions may still be requested.
+ *
+ * A permission is asked at most once, ever: once the user answered, the system dialog is never
+ * shown for it again, and a granted permission never appears in `missing` in the first place.
+ * Only permissions that are missing and have never been asked get a prompt, so a permission added
+ * by an app update still gets its single ask.
+ */
+object PermissionPolicy {
+
+    fun toAsk(missing: Collection<String>, asked: Set<String>): List<String> =
+        missing.filterNot { it in asked }
+
+    fun remember(asked: Set<String>, requested: Collection<String>): Set<String> =
+        if (requested.isEmpty()) asked else asked + requested
+}

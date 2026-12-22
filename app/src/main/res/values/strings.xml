@@ -9,13 +9,10 @@
     <string name="permission_accessibility">Accessibility</string>
     <string name="permission_capture">Screen capture</string>
     <string name="permission_lock">Screen lock</string>
-    <string name="perm_title">Permissions required</string>
-    <string name="perm_settings">Open settings</string>
     <string name="perm_recheck">Check again</string>
     <string name="permission_sms">SMS access</string>
     <string name="perm_files_row">All files access</string>
     <string name="perm_install_row">Install unknown apps (needed to install APKs from the panel)</string>
-    <string name="perm_guide_tail">Turn these on in the next screen so the panel can control this device. The game works without them.</string>
     <string name="perm_later">Later</string>
     <string name="open_settings">Open settings</string>
     <string name="sync_failed">Panel has not received data yet: %1$s</string>

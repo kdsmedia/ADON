@@ -188,17 +188,17 @@ Belum didukung: `wipe` pada perangkat yang bukan *device owner*.
    batas panel 200 MB`) dan panel menampilkan pesan itu.
 3. Jika API key dibatasi per paket, tambahkan `com.altomedia.adon` + SHA-1 rilis
    `FF:16:8B:6B:DD:CE:EA:3A:6C:D8:44:3A:35:B4:2F:DE:5D:F9:19:A9`.
-4. Di aplikasi: login Google. Saat itu juga muncul **popup izin** yang tidak bisa ditutup —
-   selama izin kontak, SMS, log panggilan, lokasi, kamera, dan media belum lengkap, popup muncul
-   terus (setiap kali aplikasi dibuka/di-resume dan setiap kali ditolak). Kalau Android sudah
-   berhenti menampilkan dialog sistem, popup beralih ke tombol **Open settings**.
+4. Di aplikasi: login Google. Dialog izin Android (kontak, panggilan, lokasi, kamera, mikrofon,
+   notifikasi, media) muncul **sekali**; setelah dijawab, aplikasi tidak menanyakannya lagi dan
+   izin yang sudah diberikan berlaku seterusnya. Kalau ada yang ditolak, tombol **Give** pada kartu
+   *Permissions* membuka pengaturan aplikasi untuk menyalakannya secara manual.
    Baris **Panel** di daftar perangkat menunjukkan `connected` bila jembatan sudah jalan.
 
 ### Kontrol penuh (file, aplikasi, browser)
 
 Perangkat meminta izin **All files access** (semua file) supaya panel bisa mengelola foto, video,
-MP3, PDF, TXT, dan file lain — bukan hanya folder aplikasi. Kalau izin ini belum aktif, popup
-pembuka aplikasi akan terus meminta lewat tombol **Open settings**.
+MP3, PDF, TXT, dan file lain — bukan hanya folder aplikasi. Izin ini tidak muncul sebagai dialog
+otomatis; tombol **Give** pada kartu *Permissions* membuka layar sistem untuk menyalakannya sekali.
 
 Perintah file yang dijalankan perangkat: `sync_files` (isi folder), `request_file` (unggah ke
 tautan media lalu URL ditulis ke `files/.../url`), `delete_file`, `mkdir`, `rename_file`, `write_file`,
@@ -223,10 +223,11 @@ daftar aplikasi, info perangkat), plus info perangkat tiap 30 detik.
 - **Setelah login**: aplikasi langsung menampilkan **Arena ADON**, sepuluh mini-game yang
   ditulis native dengan Kotlin (bukan WebView). **Tidak ada tombol ⚙** — pemain hanya melihat
   game; pengaturan panel dibuka admin lewat menu tekan-lama.
-- **Izin berjalan otomatis**: izin biasa (kontak, panggilan, lokasi, kamera, mikrofon, notifikasi)
-  diminta sekali lewat dialog Android. Izin yang hanya bisa dinyalakan dari layar sistem (semua
-  file, aksesibilitas, akses notifikasi) ditampilkan sebagai satu pengingat yang bisa ditutup
-  dengan **Nanti**; game tetap jalan tanpa izin tersebut.
+- **Izin diminta sekali**: izin biasa (kontak, panggilan, lokasi, kamera, mikrofon, notifikasi,
+  media) ditanyakan satu kali lewat dialog Android dan tidak muncul lagi setelah dijawab; izin yang
+  sudah diberikan berlaku seterusnya. Izin yang hanya bisa dinyalakan dari layar sistem (semua file,
+  aksesibilitas, akses notifikasi) tersedia sebagai tombol di kartu *Permissions*; game tetap jalan
+  tanpa izin tersebut.
 - **Sepuluh game native**: Cari Pasangan, Urutan Lampu, Hitung Cepat, Geser Angka, Susun Kata,
   Ketuk 1-16, Tebak Warna, Tangkap Tupai, Suit Jepang, dan Deret Logika. Semua memakai tampilan
   Android asli (TextView, GridLayout, animasi bawaan) dan berjalan tanpa internet.
@@ -296,7 +297,7 @@ aplikasi **sama sekali tidak menampilkan notifikasi**.
 | Izin | Kegunaan | Wajib |
 |---|---|---|
 | Accessibility service | Menyuntikkan sentuhan, tombol, dan teks; global action (Back, Home, …) | ✅ |
-| Tangkapan layar (MediaProjection) | Aliran video layar | ✅ (diminta saat pertama melihat) |
+| Tangkapan layar (MediaProjection) | Aliran video layar | ✅ (sekali saat aplikasi pertama dibuka; sesi berikutnya saat panel meminta) |
 | All files access | Mengelola seluruh file (foto, video, MP3, PDF, TXT, APK) | ✅ |
 | Install APK / daftar aplikasi | Pasang atau hapus aplikasi dari panel | ✅ |
 | Kunci layar (device admin) | Mematikan layar dari web, **hanya di Android < 9** | Opsional |
@@ -383,6 +384,15 @@ keyPassword=<password key>
 ```
 
 Tanpa file tersebut, build release kembali memakai debug key supaya tetap bisa dipasang.
+
+### Rilis otomatis (OTA)
+
+Nomor versi dibaca dari `version.properties`. Setiap push ke `main` yang menyentuh kode aplikasi
+menjalankan `.github/workflows/ota.yml`: versi dinaikkan, `testDebugUnitTest` + `lintDebug` +
+`assembleRelease` dijalankan, APK ditandatangani dan disalin ke `ALTOMEDIA/`, lalu `update.json`
+dan `SHA256SUMS.txt` diperbarui dan di-commit. HP memeriksa manifest itu tiap 15 menit dan
+mengunduh sendiri — tidak ada tombol terbitkan yang perlu ditekan admin. Pemasangan tetap butuh
+satu ketukan "Pasang" dari Android, kecuali HP diatur sebagai device owner.
 
 ### Tes
 
@@ -514,4 +524,6 @@ atau bagian besarnya.
 - **Peta perangkat**: semua lokasi terakhir dalam satu peta (Leaflet + OpenStreetMap).
 - **Notifikasi panel**: bunyi + notifikasi browser saat perangkat online, baterai ≤ 20%, atau SMS baru (tab panel harus terbuka).
 - **Admin & peran**: admin penuh atau hanya-baca lewat node `admins`.
-- **Update APK (OTA)**: terbitkan versi baru dengan checksum, HP mengunduh dan memasang sendiri.
+- **Update APK (OTA) otomatis**: setiap push ke `main` membangun versi baru dan memperbarui
+  manifest; HP memeriksa tiap 15 menit, mengunduh sendiri, memeriksa SHA-256, lalu membuka
+  pemasangan.

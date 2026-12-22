@@ -1,0 +1,68 @@
+name: OTA release
+
+# Every push that touches the app builds a signed release, refreshes ALTOMEDIA/update.json and
+# commits it. Phones poll that manifest, so an update reaches them without anyone pressing a
+# publish button in the panel.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - 'version.properties'
+      - 'tools/ota.py'
+      - 'tools/build.sh'
+      - '.github/workflows/ota.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ota-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.actor != 'github-actions[bot]' && !contains(github.event.head_commit.message, '[skip ota]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # A writable SDK keeps tools/build.sh in charge of the exact platform 37 toolchain.
+      ANDROID_HOME: ${{ runner.temp }}/android-sdk
+      ANDROID_SDK_ROOT: ${{ runner.temp }}/android-sdk
+      JAVA_HOME: /usr/lib/jvm/java-21-openjdk-amd64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bump version
+        id: version
+        run: |
+          python3 tools/ota.py bump
+          echo "name=$(sed -n 's/^versionName=//p' version.properties)" >> "$GITHUB_OUTPUT"
+          echo "code=$(sed -n 's/^versionCode=//p' version.properties)" >> "$GITHUB_OUTPUT"
+
+      - name: Test and build release APK
+        run: bash tools/build.sh testDebugUnitTest lintDebug assembleRelease
+
+      - name: Publish manifest
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk \
+            "ALTOMEDIA/ADON-${{ steps.version.outputs.name }}-release.apk"
+          python3 tools/ota.py manifest
+
+      - name: Verify signing key
+        run: |
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs \
+            "ALTOMEDIA/ADON-${{ steps.version.outputs.name }}-release.apk" | grep -q 'CN=ALTOMEDIA'
+
+      - name: Commit release
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add version.properties ALTOMEDIA
+          git commit -m "release: ${{ steps.version.outputs.name }} (${{ steps.version.outputs.code }}) [skip ota]"
+          git push

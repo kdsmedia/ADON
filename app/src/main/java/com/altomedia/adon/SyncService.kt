@@ -172,7 +172,8 @@ class SyncService : Service(), RelayHost, VideoSink {
                 .setFullScreenIntent(pi, true)
                 .setContentIntent(pi)
                 .build()
-            androidx.core.app.NotificationManagerCompat.from(this).notify(9, n)
+            val manager = androidx.core.app.NotificationManagerCompat.from(this)
+            if (manager.areNotificationsEnabled()) manager.notify(9, n)
         } catch (e: Exception) {
         }
         try { startActivity(intent) } catch (e: Exception) { }

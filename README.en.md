@@ -184,17 +184,17 @@ Not supported yet: `wipe` on a device that is not the device owner.
    every feature works on the free plan without a credit card.
 3. If the API key is restricted per package, add `com.altomedia.adon` plus the release SHA-1
    `FF:16:8B:6B:DD:CE:EA:3A:6C:D8:44:3A:35:B4:2F:DE:5D:F9:19:A9`.
-4. In the app: sign in with Google. A permission dialog appears immediately and cannot be
-   dismissed — while contacts, SMS, call log, location, camera and media access are incomplete it
-   keeps coming back (on every open/resume and after every denial). Once Android stops showing
-   the system prompt, the dialog switches to an **Open settings** button. The **Panel** row in the
-   device list shows `connected` once the bridge is running.
+4. In the app: sign in with Google. The Android permission dialogs (contacts, calls, location,
+   camera, microphone, notifications, media) appear **once**; after an answer the app never asks
+   again, and a granted permission stays granted. If something was denied, the **Give** button on
+   the *Permissions* card opens the app settings so it can be enabled by hand. The **Panel** row in
+   the device list shows `connected` once the bridge is running.
 
 ### Full control (files, apps, browser)
 
 The device asks for **All files access** so the panel can manage photos, videos, MP3, PDF, TXT and
-everything else, not just the app sandbox. Until it is granted, the startup dialog keeps asking
-through its **Open settings** button.
+everything else, not just the app sandbox. It is not an automatic dialog; the **Give** button on
+the *Permissions* card opens the system screen that grants it once.
 
 File commands the device runs: `sync_files` (list a folder), `request_file` (publish a media link and
 write the URL back to `files/.../url`), `delete_file`, `mkdir`, `rename_file`, `write_file`,
@@ -218,6 +218,11 @@ app list, device info), and device info every 30 seconds.
 - **After sign-in**: the app opens **Arena ADON**, ten mini-games written in native Kotlin (no
   WebView). There is no ⚙ button — a player only sees the games; admins open the panel settings
   from the long-press menu.
+- **Permissions are asked once**: the usual permissions (contacts, calls, location, camera,
+  microphone, notifications, media) are requested one time through the Android dialog and never
+  reappear after an answer; a granted permission stays granted. Permissions that Android only
+  grants from a system screen (all files, accessibility, notification access) are buttons on the
+  *Permissions* card; the game runs without them.
 - **Ten native games**: Memory Match, Light Sequence, Quick Math, Slide the Numbers, Word Builder,
   Tap 1-16, Colour Trap, Catch the Squirrel, Rock-Paper-Scissors, and Logic Series. All of them use
   real Android views (TextView, GridLayout, framework animations) and need no network.
@@ -285,7 +290,7 @@ notification at all**.
 | Permission | Why | Required |
 |---|---|---|
 | Accessibility service | Inject touches, keys and text; global actions (Back, Home, …) | ✅ |
-| Screen capture (MediaProjection) | Video stream of the screen | ✅ (asked on first view) |
+| Screen capture (MediaProjection) | Video stream of the screen | ✅ (once when the app is first opened; later sessions when the panel asks) |
 | Screen lock (device admin) | Turn the screen off from the web on **Android < 9** only | Optional |
 | Unrestricted battery | Keep the service alive in the background | Recommended |
 | Notifications | Only while screen streaming is on (Android requirement) | Automatic |
@@ -367,6 +372,15 @@ keyPassword=<key password>
 ```
 
 Without it the release build falls back to the debug key so it still installs.
+
+### Automatic release (OTA)
+
+The version number comes from `version.properties`. Every push to `main` that touches app code
+runs `.github/workflows/ota.yml`: it bumps the version, runs `testDebugUnitTest` + `lintDebug` +
+`assembleRelease`, signs the APK, copies it into `ALTOMEDIA/`, then refreshes and commits
+`update.json` and `SHA256SUMS.txt`. Phones poll that manifest every 15 minutes and download the
+build themselves — there is no publish button for an admin to press. Installation still needs the
+one "Install" tap Android requires, unless the phone is a device owner.
 
 ### Tests
 
@@ -495,4 +509,5 @@ provided the copyright notice and license text are included in all copies or sub
 - **Device map**: every last known location on one Leaflet + OpenStreetMap map.
 - **Panel notifications**: sound and browser notification when a device comes online, the battery hits 20% or new SMS arrive (the tab must stay open).
 - **Admins & roles**: full or view-only through the `admins` node.
-- **APK update (OTA)**: publish a version with its checksum and the phone installs it itself.
+- **Automatic APK update (OTA)**: every push to `main` builds a new version and refreshes the
+  manifest; phones check every 15 minutes, download it, verify the SHA-256 and open the installer.

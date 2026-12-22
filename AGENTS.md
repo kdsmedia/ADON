@@ -52,6 +52,11 @@ missing) and no instrumented tests, so on-device behaviour has to be verified by
   express the reason (a device quirk, an ordering constraint, a deliberate trade-off).
 - Any change to the protocol, the SPS rewriter or the JSON encoder needs a test in
   `app/src/test/`. Mutation-check it: revert the fix locally and confirm the test fails.
+- Permissions are asked once per permission, ever. `PermissionPolicy` filters the missing set
+  against `Prefs.permAsked`, so a granted permission never reopens a dialog and an answered one is
+  not repeated on the next launch; only a permission added by an update gets one new ask. The
+  screen-capture consent is offered once per install (`Prefs.captureAsked`), later sessions are
+  requested by the panel. Do not add a dialog that blocks every launch.
 - Accounts: Google sign-in via Firebase Auth (`com.google.gms.google-services` + `firebase-auth`).
   `Auth.ADMIN_EMAIL` decides who may serve the panel: `RemoteService.applyConfig()` returns early
   unless `Cloud.isAdmin`, so a non-admin device never opens the port. The user list is Firestore
@@ -123,6 +128,13 @@ plain https URL instead. Path matches `rules/storage.rules`. `compressVideos` tr
 own, downloads, verifies `sha256` when present and hands the APK to the system installer.
 `check_update` forces a check. The panel card publishes the node.
 
+Publishing is automatic: `.github/workflows/ota.yml` runs on every push to `main` that touches app
+code. It bumps `version.properties` (the only source of `versionCode`/`versionName`), runs the
+tests + lint + `assembleRelease`, copies the APK into `ALTOMEDIA/`, regenerates `update.json` and
+`SHA256SUMS.txt` with `tools/ota.py manifest`, verifies the `CN=ALTOMEDIA` signature and commits
+with `[skip ota]`. The app polls the manifest every 15 minutes (`OTA_MS`), so a merge is enough — no
+panel action. The panel node stays a fallback for builds outside the repo.
+
 ## Panel roles
 
 `admins/<email with dots as underscores>` = `"full"` | `"view"`. A view-only admin can read
@@ -131,10 +143,12 @@ everything but `sendCommand` refuses anything outside `VIEW_ONLY_ALLOWED`. The t
 
 ## Build artifacts
 
-`tools/build.sh` only runs Gradle. Copy `app/build/outputs/apk/release/app-release.apk`,
-`.../bundle/release/app-release.aab` and `app/build/outputs/apk/debug/app-debug.apk` into `ALTOMEDIA/`
-with the version in the name, refresh `SHA256SUMS.txt`, and update the links in `README.md`,
-`README.en.md` and `admin.html`.
+`tools/build.sh` only runs Gradle. The OTA workflow copies the release APK, refreshes
+`ALTOMEDIA/update.json` + `SHA256SUMS.txt` and commits them. For a manual release, bump
+`version.properties`, build, copy `app/build/outputs/apk/release/app-release.apk`,
+`.../bundle/release/app-release.aab` and `app/build/outputs/apk/debug/app-debug.apk` into
+`ALTOMEDIA/` with the version in the name, then run `python3 tools/ota.py manifest`. The panel's
+download link follows the manifest, so no versioned link needs editing.
 
 ## Cloudflare R2 (optional, free 10 GB + free egress)
 

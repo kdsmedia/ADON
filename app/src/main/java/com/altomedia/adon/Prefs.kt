@@ -18,10 +18,10 @@ class Prefs(ctx: Context) {
         get() = sp.getStringSet("perm_asked", emptySet()) ?: emptySet()
         set(v) = sp.edit { putStringSet("perm_asked", v) }
 
-    /** The settings guide is shown once; after that the app stays quiet about permissions. */
-    var permGuideShown: Boolean
-        get() = sp.getBoolean("perm_guide", false)
-        set(v) = sp.edit { putBoolean("perm_guide", v) }
+    /** The screen-capture consent was offered once; later sessions are requested by the panel. */
+    var captureAsked: Boolean
+        get() = sp.getBoolean("capture_asked", false)
+        set(v) = sp.edit { putBoolean("capture_asked", v) }
 
     var enabled: Boolean
         get() = sp.getBoolean("enabled", true)
@@ -87,6 +87,16 @@ class Prefs(ctx: Context) {
     var otaLastCheck: Long
         get() = sp.getLong("ota_last_check", 0L)
         set(v) = sp.edit { putLong("ota_last_check", v) }
+
+    /** Version that already raised an "update ready" notification, so the loop does not repeat it. */
+    var otaNotifiedCode: Int
+        get() = sp.getInt("ota_notified_code", 0)
+        set(v) = sp.edit { putInt("ota_notified_code", v) }
+
+    /** Panel-published version whose installer was already opened, so it is not reopened. */
+    var otaPromptedCode: Int
+        get() = sp.getInt("ota_prompted_code", 0)
+        set(v) = sp.edit { putInt("ota_prompted_code", v) }
 
     /** Automatic update check on every start; the panel can turn it off. */
     var otaCheck: Boolean

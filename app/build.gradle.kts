@@ -12,6 +12,13 @@ val keystoreProps = Properties().apply {
     if (keystorePropsFile.exists()) keystorePropsFile.inputStream().use { load(it) }
 }
 
+// The OTA workflow bumps version.properties before every release build, so a published APK is
+// always newer than the one already installed. Reading it through providers keeps the
+// configuration cache honest when the file changes.
+val versionText = providers.fileContents(rootProject.layout.projectDirectory.file("version.properties"))
+    .asText.getOrElse("")
+val versionProps = Properties().apply { if (versionText.isNotBlank()) load(versionText.reader()) }
+
 android {
     namespace = "com.altomedia.adon"
     compileSdk {
@@ -22,8 +29,8 @@ android {
         applicationId = "com.altomedia.adon"
         minSdk = 24
         targetSdk = 37
-        versionCode = 38
-        versionName = "1.9.0"
+        versionCode = versionProps.getProperty("versionCode")?.toIntOrNull() ?: 38
+        versionName = versionProps.getProperty("versionName") ?: "1.9.0"
     }
 
     signingConfigs {

@@ -9,7 +9,7 @@ const val DEFAULT_R2_WORKER = "https://adon-media.appsidhanie.workers.dev"
  */
 data class DeviceSettings(
     val infoMs: Long = 30_000L,
-    val backupMs: Long = 120_000L,
+    val backupMs: Long = 300_000L,
     val wifiOnly: Boolean = false,
     /** Hours a chunk set may stay in the database before rotation removes it. */
     val mediaKeepHours: Int = 48,
@@ -57,7 +57,7 @@ data class DeviceSettings(
             fun flag(key: String) = (sync?.get(key) as? Boolean) ?: true
             return DeviceSettings(
                 infoMs = seconds(map["infoSeconds"], 30, 10, 3600),
-                backupMs = seconds(map["backupSeconds"], 120, 30, 86_400),
+                backupMs = seconds(map["backupSeconds"], 300, 60, 86_400),
                 wifiOnly = (map["wifiOnly"] as? Boolean) ?: false,
                 mediaKeepHours = count(map["mediaKeepHours"], 48, 1, 720),
                 localKeepFiles = count(map["localKeepFiles"], 30, 1, 500),
