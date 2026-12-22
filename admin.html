@@ -3672,7 +3672,7 @@ function projText(raw) {
     proj.info = msg;
     if (proj.playing) {
       if (msg.video) projStatus(`Siaran layar aktif${msg.encMs ? ' · ' + msg.encMs + ' ms' : ''}`);
-      else projStatus('HP belum mengizinkan siaran layar. Setujui notifikasi "Izinkan siaran layar" di HP.');
+      else projStatus('Mode gambar aktif — proyeksi jalan tanpa izin. Video halus opsional, sekali dari notifikasi di HP.');
     }
   } else if (msg.t === 'ok') {
     if (msg.m) projStatus(msg.m);
@@ -3837,7 +3837,7 @@ function projToggleStream() {
   projSend('i');
   projSend('V:' + quality);
   projSyncPlayButton();
-  projStatus('Meminta layar HP… setujui dialog di HP bila muncul.');
+  projStatus('Meminta layar HP…');
   clearTimeout(proj.waitTimer);
   proj.mirrorFrames = 0;
   if (proj.keepTimer) clearInterval(proj.keepTimer);
@@ -3851,7 +3851,7 @@ function projToggleStream() {
     const m = proj.mirrorFrames || 0;
     projStatus(m
       ? `Video belum jalan (0 frame). Cadangan database: ${m} frame — HP mengirim gambar, jalur video yang bermasalah.`
-      : 'HP tidak mengirim gambar sama sekali. Periksa izin siaran layar di HP, lalu tekan Mulai lagi.');
+      : 'HP tidak mengirim gambar. Periksa koneksi HP dan pastikan aksesibilitas ADON aktif.');
   }, 12000);
 }
 
