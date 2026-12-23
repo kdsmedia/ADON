@@ -238,7 +238,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
         try {
             // Anything that can move focus or change content invalidates the cached text.
             // 'x'/'b' continue typing, 'i'/'p' are polls and must not break a typing session.
-            if (msg[0] != 'x' && msg[0] != 'b' && msg[0] != 'i' && msg[0] != 'p') typedText = null
+            if ("xbipk".indexOf(msg[0]) < 0) typedText = null
             when (msg[0]) {
                 'a' -> globalAct(c, arg)
                 't' -> { val p = nums(arg); gesture(p[0], p[1], p[0], p[1], 40) }
@@ -271,6 +271,8 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
                     }
                     updateCapture()
                 }
+                // Keyframe on demand: the panel asks after a reconnect or a stalled decoder.
+                'k' -> CaptureService.instance?.requestKeyFrame()
                 'p' -> c.send("{\"t\":\"pong\"}")
             }
         } catch (e: Exception) {

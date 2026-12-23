@@ -3,6 +3,9 @@
 // ============================================================
 /* ================= PROYEKSI: layar HP tampil di panel ================= */
 const proj = { ws: null, dec: null, w: 0, h: 0, key: false, ts: 0, playing: false, frames: 0, online: false, tries: 0, bound: false };
+/** Two sockets on the same room fight each other: only the live one may reconnect. */
+const PROJ_PING_MS = 20000;
+const PROJ_SILENT_MS = 60000;
 
 function projStatus(text) {
   const el = document.getElementById('proj-status');
@@ -58,13 +61,22 @@ function openProjection() {
   projShow(null);
   projBindTouch();
   projMirrorStart();
+  projKeepAlive(true);
   projConnect();
+  if (!proj.netBound) {
+    proj.netBound = true;
+    // A phone that changes network, or a tab that was asleep, must not need the Mulai button.
+    window.addEventListener('online', () => projTick());
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) projTick();
+    });
+  }
 }
 
 function closeProjection() {
   projStop();
-  try { if (proj.ws) proj.ws.close(); } catch (e) {}
-  proj.ws = null;
+  projKeepAlive(false);
+  projClose();
   showScreen('screen-device-home');
 }
 
@@ -104,65 +116,121 @@ function projHeal() {
 function projReconnect() {
   sendCommand('relay_restart', true);
   projStatus('Menyambungkan ulang relay di HP… tunggu ±5 detik.');
-  setTimeout(() => {
-    try { if (proj.ws) proj.ws.close(); } catch (e) {}
-    projConnect();
-  }, 5000);
+  projClose();
+  projRetry(5000);
+}
+
+/** One reconnect timer, one socket. Without the guard a stale onclose keeps killing the live
+ *  socket, which is what made the picture drop every few seconds. */
+function projRetry(ms) {
+  if (proj.retry) clearTimeout(proj.retry);
+  proj.retry = setTimeout(() => {
+    proj.retry = null;
+    const screen = document.getElementById('screen-proyeksi');
+    if (screen && screen.classList.contains('active')) projConnect();
+  }, ms);
+}
+
+function projClose() {
+  const ws = proj.ws;
+  proj.ws = null;
+  if (proj.retry) { clearTimeout(proj.retry); proj.retry = null; }
+  if (ws) { try { ws.close(); } catch (e) {} }
 }
 
 async function projConnect() {
-  const di = deviceInfoCache || {};
-  if (di.relay !== 'on') {
-    if (di.a11y === false) {
-      projStatus('Aksesibilitas ADON belum aktif di HP — aktifkan sekali di pengaturan HP.');
+  if (proj.connecting) return;
+  const open = document.getElementById('screen-proyeksi');
+  if (open && !open.classList.contains('active')) return;
+  proj.connecting = true;
+  try {
+    const di = deviceInfoCache || {};
+    if (di.relay !== 'on') {
+      if (di.a11y === false) {
+        projStatus('Aksesibilitas ADON belum aktif di HP — aktifkan sekali di pengaturan HP.');
+      } else {
+        projStatus('Menunggu HP menyambung… relay dicoba ulang otomatis.');
+        projHeal();
+      }
+    } else if (di.video === true) {
+      projStatus('HP standby dan siap diproyeksikan — tekan Mulai.');
     } else {
-      projStatus('Menunggu HP menyambung… relay dicoba ulang otomatis.');
+      projStatus('Menyambung ke relay…');
+    }
+    let token = '';
+    try { token = await auth.currentUser.getIdToken(); } catch (e) {}
+    if (!token) { projStatus('Sesi login habis — masuk ulang.'); return; }
+    projClose();
+    const ws = new WebSocket(projRelayUrl() + encodeURIComponent(token));
+    ws.binaryType = 'arraybuffer';
+    proj.ws = ws;
+    proj.lastRx = Date.now();
+    ws.onopen = () => {
+      if (proj.ws !== ws) return;
+      proj.tries = 0;
+      proj.lastRx = Date.now();
+      projStatus('Tersambung. Menunggu HP…');
+      // The info message carries `touch`, which decides between streamed d/m/u and one-shot taps.
+      try { ws.send('i'); } catch (e) {}
+      // A stream request sent before the socket was up is lost, and a reconnect needs it again.
+      if (proj.playing) {
+        const q = (document.getElementById('proj-quality') || {}).value || '720,2000,60';
+        try { ws.send('V:' + q); } catch (e) {}
+      }
+    };
+    ws.onerror = () => {
+      if (proj.ws !== ws) return;
+      projStatus('Menyambung ulang ke relay…');
       projHeal();
-    }
-  } else if (di.video === true) {
-    projStatus('HP standby dan siap diproyeksikan — tekan Mulai.');
-  } else {
-    projStatus('Menyambung ke relay…');
+    };
+    ws.onclose = () => {
+      // Keep the intent to watch: a dropped socket reconnects and resumes on its own, so the user
+      // never has to press Mulai again.
+      if (proj.ws !== ws) return;
+      proj.ws = null;
+      projSyncPlayButton();
+      const screen = document.getElementById('screen-proyeksi');
+      if (!screen || !screen.classList.contains('active')) return;
+      proj.tries = Math.min(proj.tries + 1, 4);
+      projStatus('Terputus — menyambung ulang…');
+      projRetry(500 * proj.tries);
+    };
+    ws.onmessage = (ev) => {
+      proj.lastRx = Date.now();
+      if (typeof ev.data === 'string') { projText(ev.data); return; }
+      projBinary(new Uint8Array(ev.data));
+    };
+  } catch (e) {
+    projStatus('Gagal menyambung ke relay — dicoba lagi.');
+    projRetry(2000);
+  } finally {
+    proj.connecting = false;
   }
-  let token = '';
-  try { token = await auth.currentUser.getIdToken(); } catch (e) {}
-  if (!token) { projStatus('Sesi login habis — masuk ulang.'); return; }
-  try { if (proj.ws) proj.ws.close(); } catch (e) {}
-  const ws = new WebSocket(projRelayUrl() + encodeURIComponent(token));
-  ws.binaryType = 'arraybuffer';
-  proj.ws = ws;
-  ws.onopen = () => {
-    proj.tries = 0;
-    projStatus('Tersambung. Menunggu HP…');
-    // The info message carries `touch`, which decides between streamed d/m/u and one-shot taps.
-    try { ws.send('i'); } catch (e) {}
-    // A stream request sent before the socket was up is lost, and a reconnect needs it again.
-    if (proj.playing) {
-      const q = (document.getElementById('proj-quality') || {}).value || '720,2000,60';
-      try { ws.send('V:' + q); } catch (e) {}
-    }
-  };
-  ws.onerror = () => {
-    projStatus('Menyambung ulang ke relay…');
-    projHeal();
-  };
-  ws.onclose = () => {
-    // Keep the intent to watch: a dropped socket reconnects and resumes on its own, so the user
-    // never has to press Mulai again.
-    projSyncPlayButton();
-    const screen = document.getElementById('screen-proyeksi');
-    if (!screen || !screen.classList.contains('active')) return;
-    proj.tries = Math.min(proj.tries + 1, 5);
-    projStatus('Terputus — menyambung ulang…');
-    setTimeout(() => {
-      const again = document.getElementById('screen-proyeksi');
-      if (again && again.classList.contains('active')) projConnect();
-    }, 1000 * proj.tries);
-  };
-  ws.onmessage = (ev) => {
-    if (typeof ev.data === 'string') { projText(ev.data); return; }
-    projBinary(new Uint8Array(ev.data));
-  };
+}
+
+/** A socket in front of the phone can go silent without ever sending a close frame, so the page
+ *  pings and replaces it when nothing arrives: the stream comes back without a click. */
+function projTick() {
+  const screen = document.getElementById('screen-proyeksi');
+  if (!screen || !screen.classList.contains('active')) return;
+  const ws = proj.ws;
+  if (!ws) {
+    if (!proj.retry && !proj.connecting) projRetry(1000);
+    return;
+  }
+  // Connecting or closing: onclose owns the next step, a second socket here would fight it.
+  if (ws.readyState !== 1) return;
+  if (proj.playing && Date.now() - (proj.lastRx || 0) > PROJ_SILENT_MS) {
+    projStatus('Sambungan diam — menyambung ulang…');
+    try { ws.close(); } catch (e) {}
+    return;
+  }
+  try { ws.send('p'); } catch (e) {}
+}
+
+function projKeepAlive(on) {
+  if (proj.tickTimer) { clearInterval(proj.tickTimer); proj.tickTimer = null; }
+  if (on) proj.tickTimer = setInterval(projTick, PROJ_PING_MS);
 }
 
 function projText(raw) {
@@ -360,7 +428,10 @@ function projToggleStream() {
   // Repeating the request is harmless and heals a phone that lost its stream state.
   proj.keepTimer = setInterval(() => {
     if (!proj.playing) return;
-    if (proj.ws && proj.ws.readyState === 1) projSend('V:' + quality);
+    if (!proj.ws || proj.ws.readyState !== 1) return;
+    projSend('V:' + quality);
+    // A keyframe every 10 s costs almost nothing and recovers a decoder that lost its config.
+    projSend('k');
   }, 10000);
   proj.waitTimer = setTimeout(() => {
     if (!proj.playing || proj.frames) return;

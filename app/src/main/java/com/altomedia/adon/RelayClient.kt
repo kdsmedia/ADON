@@ -28,6 +28,9 @@ class RelayClient(
         private const val QUEUE_LIMIT = 3
         private const val PING_EVERY_MS = 25_000L
 
+        /** A half-open link accepts writes forever and never delivers: silence this long is dead. */
+        private const val SILENT_LIMIT_MS = 120_000L
+
         /** Generous ceiling: 1080p keyframes reach a few hundred kilobytes. */
         private const val MAX_FRAME = 8L * 1024 * 1024
     }
@@ -43,6 +46,12 @@ class RelayClient(
     @Volatile private var out: OutputStream? = null
     @Volatile private var needKey = true
     @Volatile private var lastPing = 0L
+
+    /** Time of the last inbound frame; a ping that never comes back means the socket is gone. */
+    @Volatile private var lastRx = 0L
+
+    /** Last video frame handed to the socket: no viewers means no traffic and nothing to probe. */
+    @Volatile private var lastTx = 0L
 
     private val video = LinkedBlockingQueue<ByteArray>(QUEUE_LIMIT)
     private val writeLock = Any()
@@ -115,6 +124,7 @@ class RelayClient(
         out = os
         needKey = true
         lastPing = System.currentTimeMillis()
+        lastRx = lastPing
         owner.onRelayOpen(this)
         Thread({ pumpVideo() }, "adon-relay-vid").apply { isDaemon = true }.start()
         val self = tcp
@@ -160,6 +170,7 @@ class RelayClient(
             val mask = if (masked) ByteArray(4).also { readFully(input, it) } else null
             val payload = ByteArray(length.toInt())
             readFully(input, payload)
+            lastRx = System.currentTimeMillis()
             if (mask != null) {
                 for (i in payload.indices) payload[i] = (payload[i].toInt() xor mask[i and 3].toInt()).toByte()
             }
@@ -193,6 +204,13 @@ class RelayClient(
                 return
             }
             if (!running || socket !== owner) return
+            val silent = System.currentTimeMillis() - lastRx > SILENT_LIMIT_MS
+            val streaming = System.currentTimeMillis() - lastTx < 60_000
+            if (silent && streaming) {
+                Log.w(TAG, "relay diam ${System.currentTimeMillis() - lastRx} ms — menyambung ulang")
+                closeSocket()
+                return
+            }
             writeFrame(0x9, ByteArray(0))
         }
     }
@@ -202,6 +220,7 @@ class RelayClient(
             while (running) {
                 val frame = video.take()
                 writeFrame(0x2, frame)
+                lastTx = System.currentTimeMillis()
             }
         } catch (e: Exception) {
             // Socket gone: the main loop reconnects and re-queues nothing, the panel asks again.
