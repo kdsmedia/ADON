@@ -64,10 +64,14 @@ object A11yWatch {
             done()
             return
         }
+        val signedIn = Cloud.user != null
         // The foreground service holds the process open so the system can bind into it again.
-        if (Cloud.user != null) runCatching { SyncService.start(ctx) }
+        if (signedIn) runCatching { SyncService.start(ctx) }
+        // One grace, not a loop: a receiver that lingers past ten seconds is an ANR.
         Handler(Looper.getMainLooper()).postDelayed({
-            runCatching { if (needsOwner(A11y.enabled(ctx), A11y.connected())) remind(ctx) }
+            runCatching {
+                if (signedIn && needsOwner(A11y.enabled(ctx), A11y.connected())) remind(ctx)
+            }
             done()
         }, BIND_GRACE_MS)
     }
