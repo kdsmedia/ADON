@@ -45,6 +45,9 @@ missing) and no instrumented tests, so on-device behaviour has to be verified by
   queue and resumes the stream when the phone returns.
 - The projection page is a flex column (topbar, one-line status, stage, two icon-only bars) and the
   bottom nav is hidden there, so the controls fit a 360x640 screen; keep buttons icon-only.
+- `minSdk` is 24, so Android 8 and newer are supported: every API-30+ call (`takeScreenshot`,
+  `foregroundServiceType`, `POST_NOTIFICATIONS`, media permissions) stays behind a `SDK_INT`
+  check, and `lintDebug` treats a missing guard as an error.
 - Two web pages, do not mix them up: `index.html` at the repository root is the browser game,
   while `app/src/main/assets/index.html` is the remote-control client `WebServer` serves on the
   LAN (fMP4 muxer for MSE, WebCodecs when the page is a secure context — the HTTPS listener on
@@ -79,7 +82,14 @@ missing) and no instrumented tests, so on-device behaviour has to be verified by
 - Permissions are asked once, ever. `PermissionPolicy` filters the missing set against
   `Prefs.permAsked`, and `Prefs.permBatchDone` lets the automatic batch run once in the app
   lifetime, so no launch or update reopens a dialog. Accessibility gets a single ask
-  (`Prefs.a11yAsked`); afterwards only the settings card can reopen it. Screen capture is a
+  (`Prefs.a11yAsked`); afterwards only the settings card can reopen it.
+- Accessibility is a switch the owner flips once and keeps. `A11y.enabled()` reads
+  `Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES` (pure `A11y.listed()` is unit tested) and
+  `A11y.connected()` reports the live binding; the info message carries both as `a11y` and
+  `a11yOn`, so the panel can say "menyambung" instead of asking for the switch again. Nothing may
+  call `disableSelf()`, and `onServiceConnected` wraps its work in `runCatching`, because a
+  service that crashes on connect is one the system stops offering. `onUnbind` returns true so a rebind
+  re-initialises instead of leaving a dead service. Screen capture is a
   per-session Android grant: the transparent `ProjectionActivity` opens only on an explicit
   projection request, finishes without a dialog when a session exists, and `Prefs.screenDenied`
   stops automatic re-prompts. Never add a dialog or activity start that fires on launch.

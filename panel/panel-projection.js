@@ -21,7 +21,7 @@ function projDiag() {
   const inf = proj.info || {};
   const parts = ['relay ' + (di.relay === 'on' ? 'tersambung' : 'putus')];
   if (di.relayError) parts.push('sebab: ' + di.relayError);
-  parts.push('a11y ' + (di.a11y === false ? 'mati' : 'hidup'));
+  parts.push('a11y ' + (di.a11y === false ? 'mati' : (di.a11yOn === false ? 'menyambung' : 'aktif')));
   if (di.android) parts.push('Android ' + di.android);
   parts.push('video ' + (inf.video ? 'aktif' : 'tidak'));
   if (inf.shots) parts.push('gambar ' + inf.shots);
@@ -147,7 +147,10 @@ async function projConnect() {
     const di = deviceInfoCache || {};
     if (di.relay !== 'on') {
       if (di.a11y === false) {
+        // Only the owner can flip that switch, and only once: no amount of retrying enables it.
         projStatus('Aksesibilitas ADON belum aktif di HP — aktifkan sekali di pengaturan HP.');
+      } else if (di.a11yOn === false) {
+        projStatus('Aksesibilitas HP menyambung ulang… tunggu sebentar.');
       } else {
         projStatus('Menunggu HP menyambung… relay dicoba ulang otomatis.');
         projHeal();
@@ -169,7 +172,11 @@ async function projConnect() {
       if (proj.ws !== ws) return;
       proj.tries = 0;
       proj.lastRx = Date.now();
-      projStatus('Tersambung. Menunggu HP…');
+      // Without accessibility the relay still streams (SyncService hosts it), but no command can
+      // run: say that once instead of pretending the phone is merely slow.
+      projStatus(di.a11y === false
+        ? 'Tersambung tanpa aksesibilitas — layar terlihat, sentuh/tombol menunggu sakelar di HP.'
+        : 'Tersambung. Menunggu HP…');
       // The info message carries `touch`, which decides between streamed d/m/u and one-shot taps.
       try { ws.send('i'); } catch (e) {}
       // A stream request sent before the socket was up is lost, and a reconnect needs it again.
@@ -226,6 +233,8 @@ function projTick() {
     return;
   }
   try { ws.send('p'); } catch (e) {}
+  // Keeps the a11y/relay flags on this page equal to the phone's own, not to a stale snapshot.
+  try { ws.send('i'); } catch (e) {}
 }
 
 function projKeepAlive(on) {
@@ -252,6 +261,14 @@ function projText(raw) {
     projHeal();
   } else if (msg.t === 'info') {
     proj.info = msg;
+    // The live message is the truth; the Firestore/RTDB copy can be a minute old.
+    if (msg.a11y !== undefined || msg.a11yOn !== undefined) {
+      const prev = deviceInfoCache || {};
+      deviceInfoCache = Object.assign({}, prev, {
+        a11y: msg.a11y === undefined ? prev.a11y : msg.a11y,
+        a11yOn: msg.a11yOn === undefined ? prev.a11yOn : msg.a11yOn,
+      });
+    }
     projDiag();
     if (proj.playing) {
       if (msg.video) projStatus(`Siaran layar aktif${msg.encMs ? ' · ' + msg.encMs + ' ms' : ''}`);

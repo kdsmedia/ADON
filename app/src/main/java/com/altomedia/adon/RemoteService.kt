@@ -77,9 +77,20 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
         instance = this
         SyncService.instance?.stopRelay()
         prefs = Prefs(this)
-        applyConfig()
-        Bridge.start(this)
+        // A service that throws while connecting is a service the system stops offering: a busy
+        // port or a missing asset must cost the panel, never the accessibility binding.
+        runCatching { applyConfig() }.onFailure { lastError = it.message }
+        runCatching { Bridge.start(this) }
         heartbeat()
+    }
+
+    /** Keep the binding across a system unbind so the next bind re-initialises this instance. */
+    override fun onUnbind(intent: Intent?): Boolean = true
+
+    override fun onRebind(intent: Intent?) {
+        instance = this
+        runCatching { applyConfig() }
+        super.onRebind(intent)
     }
 
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {}

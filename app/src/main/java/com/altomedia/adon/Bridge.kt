@@ -375,8 +375,10 @@ object Bridge {
         info["appCode"] = appVersionCode(ctx)
         info["allFiles"] = hasAllFiles(ctx)
         info["relay"] = if (RemoteService.relayState == "on" || SyncService.relayState == "on") "on" else "off"
-        // The accessibility service is what carries projection; without it the relay is dead.
-        info["a11y"] = RemoteService.instance != null
+        // `a11y` is the owner's switch and `a11yOn` is the live binding: a boot makes them differ
+        // for a few seconds, and the panel must not mistake that for "enable it again".
+        info["a11y"] = A11y.enabled(ctx)
+        info["a11yOn"] = A11y.connected()
         info["smsRead"] = granted(ctx, Manifest.permission.READ_SMS)
         info["notificationAccess"] =
             NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)

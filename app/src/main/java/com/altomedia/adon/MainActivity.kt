@@ -980,11 +980,7 @@ class MainActivity : AppCompatActivity(), ArenaHost {
 
     private fun urls() = Prefs.localIps().map { "http://$it:${prefs.port}" }
 
-    private fun a11yEnabled(): Boolean {
-        val s = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
-        val me = ComponentName(this, RemoteService::class.java)
-        return s.split(':').any { ComponentName.unflattenFromString(it) == me }
-    }
+    private fun a11yEnabled(): Boolean = A11y.enabled(this)
 
     private fun batteryOk() =
         (getSystemService(POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(packageName)
@@ -1002,9 +998,12 @@ class MainActivity : AppCompatActivity(), ArenaHost {
         val svc = RemoteService.instance
         Cloud.touch()
         val a11y = a11yEnabled()
+        val a11yOn = A11y.connected()
         val running = svc?.running == true
         val (status, ok) = when {
             !a11y -> "Inactive" to false
+            // The switch is on, the system has not bound the service yet: it is coming up.
+            !a11yOn -> "Menyambung…" to false
             !prefs.enabled -> "Server off" to false
             !running -> (RemoteService.lastError?.let { "Port busy" } ?: "Starting") to false
             else -> (if (svc!!.clientCount > 0) "${svc.clientCount} connected" else "Ready") to true

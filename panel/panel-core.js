@@ -1017,7 +1017,8 @@ function selectDevice(id, d) {
     const battStr = batt !== undefined ? ` · 🔋 ${batt}%` : '';
     const android = info.android ? ` · ${info.android}` : '';
     const relayStr = (info.relay === 'on' ? ' · relay aktif' : ' · relay mati') +
-      (info.video ? ' · standby' : '');
+      (info.video ? ' · standby' : '') +
+      (info.a11y === false ? ' · a11y mati' : (info.a11yOn === false ? ' · a11y menyambung' : ''));
     if (syncText) syncText.textContent = `Firebase aktif${battStr}${android}${relayStr}`;
     // Update online status dynamically
     const ls = info.lastSeen || 0;
