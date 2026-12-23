@@ -54,9 +54,6 @@ class CaptureService : Service() {
         const val MSG_CONFIG = 3 // [3][w:2][h:2][SPS+PPS annex-B]
         const val MSG_FRAME = 4  // [4][key:1][annex-B access unit]
         const val MSG_JPEG = 5   // [5][jpeg bytes]
-
-        /** Set to true to stream H.264 again; false uses the always-compatible JPEG path. */
-        private const val USE_ENCODER = false
     }
 
     private val thread = HandlerThread("vit-enc").apply { start() }
@@ -206,9 +203,6 @@ class CaptureService : Service() {
     private fun reconfigureInner() {
         val p = projection ?: return
         if (wantW <= 0) { release(); return }
-        // The encoder is what failed on real devices; the direct grabber below is the same proven
-        // approach droidVNC-NG uses, and it needs nothing but the projection consent.
-        if (!USE_ENCODER) { startJpegFallback("mode gambar"); return }
         val sz = DeviceInfo.screenSize(this)
         // Encoders want multiples of 16
         val tw = (minOf(wantW, sz.x) / 16 * 16).coerceAtLeast(160)

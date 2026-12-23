@@ -28,13 +28,16 @@ missing) and no instrumented tests, so on-device behaviour has to be verified by
 - `CaptureService.kt` (MediaProjection + hardware H.264) is the video path; `RemoteService.kt`
   (AccessibilityService) is the fallback JPEG path plus every command. `updateCapture()` picks
   the backend from the viewers' requested widths.
-- Screen-capture consent is per session, an Android rule that cannot be stored. No projection
-  action may open it: `requestProjection()` and `updateCapture()` use the accessibility screenshots
-  (API 30+), which need no grant, and the video path is offered **once** by notification
-  (`PermissionPolicy.shouldOfferCapture`, `Prefs.captureOffered`) labelled "Main & Belajar
-  Sekarang" to match the game hub, never with capture wording. Only the Capture switch in the
-  app opens `ProjectionActivity`; a denial stays in `Prefs.screenDenied` and nothing re-prompts. The
-  panel never stops a live `CaptureService`, so later projections reuse the grant.
+- Screen-capture consent is per session and cannot be stored. It is asked **once**, and only while
+  no session exists and the owner never refused: `requestProjection()` and `updateCapture()` call
+  `promptGrant()`, which opens `ProjectionActivity` (the system dialog) and falls back to the
+  "Main & Belajar Sekarang" notification when Android blocks a background activity start. A denial
+  lands in `Prefs.screenDenied` and nothing re-prompts until the panel's `capture_grant` command or
+  the Capture switch clears it. No picture is sent before the grant. The panel never stops a live
+  `CaptureService`, so every later projection reuses the session instead of asking again.
+- `CaptureService` encodes H.264 (MediaProjection -> VirtualDisplay -> hardware encoder); the
+  panel decodes `[3]` config + `[4]` frames through WebCodecs. `startJpegFallback()` takes over when
+  the encoder throws or emits nothing for 3 s and streams `[5][jpeg]`, which needs no decoder.
 - The relay heals itself: `applyConfig` retries `relayWhenSignedIn` until Firebase restores the
   session after boot, `AdonApp`'s auth listener calls `ensureRelay`, and the panel's `relay_restart`
   command forces a fresh socket through `RemoteService` or `SyncService`. The projection page must

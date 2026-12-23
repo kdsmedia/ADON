@@ -255,6 +255,7 @@ async function projJpeg(u8) {
     proj.frames++;
     projShow('canvas');
     if (proj.frames === 1) projStatus(`Layar HP ${proj.w}×${proj.h}`);
+    else if (proj.frames % 60 === 0) projDiag();
   } catch (e) {
   } finally {
     projJpegBusy = false;
