@@ -14,7 +14,11 @@
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+  <link rel="dns-prefetch" href="https://www.gstatic.com">
+  <link rel="dns-prefetch" href="https://unpkg.com">
+  <link rel="preload" as="font" type="font/woff2" href="panel/icons-solid.woff2" crossorigin>
+  <link rel="stylesheet" href="panel/icons.css">
 <link rel="stylesheet" href="panel/panel.css">
 </head>
 <body>
@@ -79,7 +83,7 @@
       </div>
       <a id="apk-download" href="ALTOMEDIA/ADON-1.9.0-release.apk" download="ADON.apk"
          style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px;background:linear-gradient(145deg,#22c55e,#16a34a);color:white;border-radius:12px;padding:13px;text-decoration:none;font-weight:700;font-size:0.95rem;box-shadow:0 4px 14px rgba(34,197,94,0.35)">
-        <i class="fa-solid fa-android"></i> Download APK (Siap Install)
+        <i class="fa-solid fa-download"></i> Download APK (Siap Install)
       </a>
       <div style="display:flex;gap:8px;margin-top:8px">
         <a href="/p/privacy_policy.html" target="_blank"
@@ -752,10 +756,10 @@
         </button>
       </div>
       <div class="control-card">
-        <div class="control-icon ic-red"><i class="fa-solid fa-siren-on" style="color:white"></i></div>
+        <div class="control-icon ic-red"><i class="fa-solid fa-tower-broadcast" style="color:white"></i></div>
         <div class="control-info"><h4>Alarm Keras</h4><p>Bunyikan alarm anti-maling</p></div>
         <button class="ctrl-btn btn-red" style="background:#e53e3e;color:white" onclick="ringAlarm()">
-          <i class="fa-solid fa-siren-on"></i> ALARM!
+          <i class="fa-solid fa-tower-broadcast"></i> ALARM!
         </button>
       </div>
       <div class="control-card">
@@ -1018,12 +1022,40 @@
 <div id="toast"></div>
 
 <!-- ========== FIREBASE SDK ========== -->
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
+<script>
+  // Leaflet is one screen out of fifteen and 140 KB of JavaScript: it is fetched the first time the
+  // map opens, never on launch. Everything else ships with the page.
+  const lazyLibs = {};
+  const LAZY_LIBS = {
+    leaflet: {
+      css: 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
+      js: 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
+      ready: () => typeof L !== 'undefined',
+    },
+  };
+  function needLib(name) {
+    const spec = LAZY_LIBS[name];
+    if (!spec) return Promise.resolve(false);
+    if (spec.ready()) return Promise.resolve(true);
+    if (lazyLibs[name]) return lazyLibs[name];
+    lazyLibs[name] = new Promise(resolve => {
+      const css = document.createElement('link');
+      css.rel = 'stylesheet';
+      css.href = spec.css;
+      document.head.appendChild(css);
+      const js = document.createElement('script');
+      js.src = spec.js;
+      js.onload = () => resolve(spec.ready());
+      js.onerror = () => resolve(false);
+      document.body.appendChild(js);
+    });
+    return lazyLibs[name];
+  }
+</script>
 
 <script src="panel/panel-core.js"></script>
 <script src="panel/panel-projection.js"></script>

@@ -29,6 +29,8 @@ const isAdminEmail = email => ADMIN_EMAILS.includes((email || '').trim().toLower
 
 // ── REAL-TIME LISTENER MANAGEMENT ──────────────────────────────────────
 const activeDataListeners = {};
+/** Screen that opened the listeners being attached; `null` before the first navigation. */
+let currentScreen = null;
 function attachDataListener(key, ref, callback) {
   if (activeDataListeners[key]) {
     try { activeDataListeners[key].ref.off('value', activeDataListeners[key].fn); } catch(e){}
@@ -41,7 +43,19 @@ function attachDataListener(key, ref, callback) {
         ? 'Rules database belum dipublikasikan, atau akun ini tidak punya izin. Buka RULES.txt.'
         : ((err && err.message) || 'Koneksi ke database gagal.'));
   });
-  activeDataListeners[key] = { ref, fn };
+  // Tagged with the screen that opened it: a listener left behind keeps re-rendering a page the
+  // owner already left, which is what made the panel slower the longer it stayed open.
+  activeDataListeners[key] = { ref, fn, screen: currentScreen };
+}
+
+/** Drops every listener that belongs to another screen; `null` (boot) listeners are kept. */
+function detachScreenListeners(keep) {
+  Object.keys(activeDataListeners).forEach(key => {
+    const l = activeDataListeners[key];
+    if (!l || l.screen === null || l.screen === keep) return;
+    try { l.ref.off('value', l.fn); } catch(e){}
+    delete activeDataListeners[key];
+  });
 }
 function detachDataListeners() {
   Object.keys(activeDataListeners).forEach(key => {
@@ -134,6 +148,8 @@ function restoreView() {
 }
 
 function showScreen(id) {
+  currentScreen = id;
+  detachScreenListeners(id);
   // A projection left running in the background burns the phone's battery and data.
   if (id !== 'screen-proyeksi' && typeof projStop === 'function') projStop();
   // Reset delete mode when leaving dashboard
@@ -208,6 +224,15 @@ function showFeature(feature) {
   showScreen(map[feature]);
   rememberView(map[feature]);
   loadFeatureData(feature);
+}
+
+/** Typing must not rebuild a few thousand rows on every keystroke. */
+function debounce(fn, ms = 160) {
+  let timer = 0;
+  return (...args) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), ms);
+  };
 }
 
 // ============================================================
@@ -657,7 +682,16 @@ function writeDeviceCache(list) {
 async function loadDevices() {
   if (!currentUser) return;
   const el = document.getElementById('device-list');
-  if (el) el.innerHTML = '<div class="loader"><div class="spinner"></div></div>';
+  // The ids from the last visit are enough to paint the list; the names, battery and last-seen
+  // arrive from the per-device listeners while the REST read below is still in flight.
+  const warm = readDeviceCache();
+  if (warm.length) {
+    devicesCache = warm;
+    watchDeviceInfo();
+    renderDeviceList();
+  } else if (el) {
+    el.innerHTML = '<div class="loader"><div class="spinner"></div></div>';
+  }
   const isAdmin = isAdminEmail(currentUser.email);
   try {
     const owners = isAdmin ? await shallowKeys('phoneset/users') : [currentUser.uid];
@@ -749,7 +783,18 @@ function watchDeviceInfo() {
   });
 }
 
+/** Every device writes `info` on its own clock; one paint per frame is enough for all of them. */
+let deviceRenderQueued = false;
 function renderDeviceList() {
+  if (deviceRenderQueued) return;
+  deviceRenderQueued = true;
+  requestAnimationFrame(() => {
+    deviceRenderQueued = false;
+    renderDeviceListNow();
+  });
+}
+
+function renderDeviceListNow() {
   const el = document.getElementById('device-list');
   if (!el) return;
   const isAdmin = currentUser && isAdminEmail(currentUser.email);
@@ -827,12 +872,14 @@ function renderDeviceList() {
 // ============================================================
 let deviceQuery = '';
 
+const repaintDeviceList = debounce(() => renderDeviceList());
+
 function onDeviceSearch() {
   const box = document.getElementById('device-search-box');
   const input = document.getElementById('device-search');
   deviceQuery = ((input && input.value) || '').trim().toLowerCase();
   if (box) box.classList.toggle('has-text', !!deviceQuery);
-  renderDeviceList();
+  repaintDeviceList();
 }
 
 function clearDeviceSearch() {
@@ -987,6 +1034,8 @@ async function deleteSelectedDevices() {
 function selectDevice(id, d) {
   // Detach all previous real-time listeners before switching device
   detachDataListeners();
+  // Shown first: the listeners below belong to this screen, and leaving it must drop them.
+  showScreen('screen-device-home');
 
   currentDevice = { id, ...d };
   rememberDevice();
@@ -1049,8 +1098,6 @@ function selectDevice(id, d) {
       if (cmdId) waitCommand(cmdId, 60000).then(done); else done();
     }
   }, 1500);
-
-  showScreen('screen-device-home');
 }
 
 
@@ -1215,7 +1262,9 @@ async function refreshApkLink() {
   const link = document.getElementById('apk-download');
   if (!link) return;
   try {
-    const res = await fetch(OTA_MANIFEST_URL + '?t=' + Date.now(), { cache: 'no-store' });
+    // Plain fetch: GitHub Pages already caps this file's age, and a cache-buster here meant one
+    // extra round trip on every launch just to refresh a download link.
+    const res = await fetch(OTA_MANIFEST_URL);
     if (!res.ok) return;
     const m = await res.json();
     if (m && m.url) link.href = m.url;
@@ -1501,7 +1550,11 @@ let deviceMap = null;
 let mapMarkers = [];
 function openDeviceMap() {
   showScreen('screen-map');
-  setTimeout(() => { initMap(); refreshMap(); }, 80);
+  needLib('leaflet').then(ok => {
+    if (!ok) { mapStatus('Peta tidak bisa dimuat — periksa koneksi.'); return; }
+    initMap();
+    refreshMap();
+  });
 }
 function initMap() {
   if (deviceMap || typeof L === 'undefined') return;

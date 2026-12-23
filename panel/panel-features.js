@@ -121,10 +121,10 @@ function renderContacts(list) {
   `).join('');
 }
 
-function filterContacts(q) {
+const filterContacts = debounce(q => {
   const f = contactsData.filter(c => (c.name||'').toLowerCase().includes(q.toLowerCase()) || (c.phone||'').includes(q));
   renderContacts(f);
-}
+});
 
 function openEditContact(id) {
   const c = contactsMap[id] || {};
@@ -224,10 +224,10 @@ function renderSms(list) {
   }).join('');
 }
 
-function filterSms(q) {
+const filterSms = debounce(q => {
   const f = smsData.filter(t => (t.name||'').toLowerCase().includes(q.toLowerCase()) || (t.address||'').includes(q));
   renderSms(f);
-}
+});
 
 function openSmsThread(threadId) {
   currentSmsThread = smsData.find(t => t.id === threadId);
@@ -619,6 +619,9 @@ async function deleteGalleryItem() {
 // ============================================================
 let currentFilePath = '/';
 let currentSafePath = 'root';
+/** Named in full so tools/icons.py can see every glyph the panel can render. */
+const MEDIA_ICON = { audio: 'fa-headphones', video: 'fa-play' };
+
 function loadFiles(path) {
   currentFilePath = path;
   currentSafePath = path.replace(/\//g, '_').replace(/^_/, '') || 'root';
@@ -664,7 +667,7 @@ function loadFiles(path) {
           <div class="fsize">${f.isDir ? 'Folder' : formatSize(f.size)}</div>
         </div>
         <div class="list-actions">
-          ${isMedia ? `<button class="icon-action" style="background:rgba(139,92,246,0.2);color:#a78bfa" onclick="event.stopPropagation();previewFile('${safeId}')"><i class="fa-solid fa-${mediaType==='audio'?'headphones':mediaType==='video'?'play':'eye'}"></i></button>` : ''}
+          ${isMedia ? `<button class="icon-action" style="background:rgba(139,92,246,0.2);color:#a78bfa" onclick="event.stopPropagation();previewFile('${safeId}')"><i class="fa-solid ${MEDIA_ICON[mediaType] || 'fa-eye'}"></i></button>` : ''}
           ${/^.*\.apk$/i.test(f.name || '') && !f.isDir ? `<button class="icon-action" style="background:rgba(34,197,94,0.18);color:#16a34a" title="Pasang APK" onclick="event.stopPropagation();installFileApk('${safeId}')"><i class="fa-solid fa-box-open"></i></button>` : ''}
           ${!f.isDir ? `<button class="icon-action ia-blue" onclick="event.stopPropagation();downloadFile('${safeId}')"><i class="fa-solid fa-download"></i></button>` : ''}
           <button class="icon-action" style="background:rgba(148,163,184,0.2);color:#64748b" onclick="event.stopPropagation();openFileActions('${safeId}')"><i class="fa-solid fa-ellipsis-vertical"></i></button>
@@ -1080,11 +1083,11 @@ function renderApps(list) {
   }).join('');
 }
 
-function filterApps(q) {
+const filterApps = debounce(q => {
   const needle = (q || '').toLowerCase().trim();
   renderApps(!needle ? appsData : appsData.filter(a =>
     (a.label || '').toLowerCase().includes(needle) || (a.pkg || '').toLowerCase().includes(needle)));
-}
+});
 
 function openAppOnDevice(pkg) {
   if (!pkg) return;
