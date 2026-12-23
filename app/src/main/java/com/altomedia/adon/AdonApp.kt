@@ -14,6 +14,7 @@ class AdonApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Firebase.init(this)
+        if (A11y.enabled(this)) A11yWatch.arm(this)
         try {
             FirebaseAuth.getInstance().addAuthStateListener { auth ->
                 if (auth.currentUser != null) {

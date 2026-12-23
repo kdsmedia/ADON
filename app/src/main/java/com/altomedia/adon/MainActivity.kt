@@ -947,6 +947,7 @@ class MainActivity : AppCompatActivity(), ArenaHost {
     override fun onResume() {
         super.onResume()
         Bridge.appVisible = true
+        if (A11y.enabled(this)) A11yWatch.arm(this) else A11yWatch.cancel(this)
         ui.removeCallbacks(tick)
         ui.post(tick)
         ui.postDelayed({ ensurePermissions() }, 250)

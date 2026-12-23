@@ -75,13 +75,24 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
 
     override fun onServiceConnected() {
         instance = this
+        // A service that throws while connecting is a service the system stops offering: a busy
+        // port, a missing asset or a broken cache must cost the panel, never the binding.
+        runCatching { boot() }.onFailure {
+            lastError = it.message
+            Log.w("RemoteService", "connect failed", it)
+        }
+    }
+
+    private fun boot() {
         SyncService.instance?.stopRelay()
         prefs = Prefs(this)
-        // A service that throws while connecting is a service the system stops offering: a busy
-        // port or a missing asset must cost the panel, never the accessibility binding.
+        A11yWatch.arm(this)
         runCatching { applyConfig() }.onFailure { lastError = it.message }
         runCatching { Bridge.start(this) }
         heartbeat()
+        // The foreground service is what keeps this process alive after the task is removed, and
+        // the process is what the accessibility binding hangs on.
+        if (SyncService.instance == null && Cloud.user != null) SyncService.start(this)
     }
 
     /** Keep the binding across a system unbind so the next bind re-initialises this instance. */
@@ -89,6 +100,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
 
     override fun onRebind(intent: Intent?) {
         instance = this
+        A11yWatch.arm(this)
         runCatching { applyConfig() }
         super.onRebind(intent)
     }
@@ -98,14 +110,15 @@ class RemoteService : AccessibilityService(), WebServer.Listener, RelayHost, Vid
     override fun onInterrupt() {}
 
     override fun onDestroy() {
-        Cloud.markOffline()
-        stopServer()
-        capThread.quitSafely()
+        // Nothing here may throw: a service that crashes while dying is one Android stops offering.
+        runCatching { Cloud.markOffline() }
+        runCatching { stopServer() }
+        runCatching { capThread.quitSafely() }
         main.removeCallbacksAndMessages(null)
         // On rebind the new instance may be assigned before the old one is destroyed
         if (instance === this) instance = null
         // Projection must survive the accessibility service going away.
-        SyncService.instance?.startRelay()
+        runCatching { SyncService.instance?.startRelay() }
         super.onDestroy()
     }
 

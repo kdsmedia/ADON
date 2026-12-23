@@ -89,7 +89,15 @@ missing) and no instrumented tests, so on-device behaviour has to be verified by
   `a11yOn`, so the panel can say "menyambung" instead of asking for the switch again. Nothing may
   call `disableSelf()`, and `onServiceConnected` wraps its work in `runCatching`, because a
   service that crashes on connect is one the system stops offering. `onUnbind` returns true so a rebind
-  re-initialises instead of leaving a dead service. Screen capture is a
+  re-initialises instead of leaving a dead service.
+- Closing the app must not cost the binding. The process is what Android binds into, so
+  `onServiceConnected` also re-arms the foreground `SyncService` when it is not running, and every
+  service callback (`onServiceConnected`, `onRebind`, `onDestroy`) is wrapped in `runCatching`.
+  `A11yWatch` is the safety net: a 15-minute inexact alarm (armed from `AdonApp`, `BootReceiver`,
+  `MainActivity.onResume` and the service itself) wakes the process, restarts the foreground
+  service, and — only when the switch is on with nothing bound — posts one notification that opens
+  the accessibility settings. `needsOwner()` is the tested decision; do not notify while the system
+  is still binding. Screen capture is a
   per-session Android grant: the transparent `ProjectionActivity` opens only on an explicit
   projection request, finishes without a dialog when a session exists, and `Prefs.screenDenied`
   stops automatic re-prompts. Never add a dialog or activity start that fires on launch.

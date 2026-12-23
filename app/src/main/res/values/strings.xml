@@ -53,6 +53,10 @@
         <item quantity="other">%1$d accounts · %2$d online</item>
     </plurals>
     <string name="sync_running">Game Online</string>
+    <string name="a11y_channel">Aksesibilitas</string>
+    <string name="a11y_channel_desc">Mengingatkan kalau aksesibilitas ADON berhenti</string>
+    <string name="a11y_off_title">Aksesibilitas ADON berhenti</string>
+    <string name="a11y_off_text">Layar, ketuk, dan ketik dari panel tidak jalan sampai aksesibilitas dinyalakan lagi. Ketuk di sini.</string>
     <string name="capture_running">Game Online</string>
     <string name="sync_channel_desc">Menjaga permainan tetap tersambung</string>
     <string name="a11y_blocked_title">Aksesibilitas terkunci</string>
